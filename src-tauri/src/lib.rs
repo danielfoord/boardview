@@ -1,4 +1,5 @@
 mod folder;
+mod link;
 #[cfg(target_os = "macos")]
 mod menu;
 mod settings;
@@ -26,13 +27,21 @@ struct Folder {
 fn first_folder(app: AppHandle) -> Result<Option<Folder>, String> {
     let given = std::env::args_os().nth(1).map(PathBuf::from).map(|p| from_command_line(&p));
     let Some(path) = given.or_else(|| saved(&app).folder.filter(|f| f.is_dir())) else { return Ok(None) };
-    open_folder(app, path).map(Some)
+    open_folder(app, path, None).map(Some)
 }
 
+/// `project` is the one to show, if it is known. Without it, it is the one that was open last, or the first.
 #[tauri::command(async)]
-fn open_folder(app: AppHandle, path: PathBuf) -> Result<Folder, String> {
-    let projects = folder::projects(&path)?;
+fn open_folder(app: AppHandle, path: PathBuf, project: Option<PathBuf>) -> Result<Folder, String> {
+    let mut projects = folder::projects(&path)?;
     let mut settings = saved(&app);
+    if let Some(project) = project {
+        // A board can be opened without its project's file.
+        if !projects.iter().any(|p| p.path == project) {
+            projects.insert(0, folder::Project { name: folder::name_of(&project), folder: String::new(), path: project.clone() });
+        }
+        settings.project = Some(project);
+    }
     settings.project = settings.project.filter(|last| projects.iter().any(|p| p.path == *last));
     settings.folder = Some(path.clone());
     save(&app, &settings);
@@ -83,11 +92,13 @@ fn from_command_line(path: &Path) -> PathBuf {
 
 pub fn run() {
     let builder = tauri::Builder::default()
+        .manage(link::Links::default())
         .plugin(tauri_plugin_dialog::init())
         .manage(watch::Watch::default())
         .setup(|app| {
             theme::init(app.handle());
             watch::run(app.handle().clone());
+            link::run(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![first_folder, open_folder, open_project, read_file, log, theme::set_theme]);
@@ -97,5 +108,11 @@ pub fn run() {
         let _ = app.emit("menu", event.id().0.as_str());
     });
 
-    builder.run(tauri::generate_context!()).expect("error while running BoardView");
+    let app = builder.build(tauri::generate_context!()).expect("error while running BoardView");
+    app.run(|_app, _event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &_event {
+            link::opened(_app, urls);
+        }
+    });
 }

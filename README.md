@@ -26,6 +26,16 @@ devbox run dev                      # the last folder
 devbox run dev /path/to/a/folder    # a folder
 ```
 
+### Links from other apps
+
+`boardview://open?file=/full/path/main.kicad_pcb&part=U3&net=GND` opens the board, selects the part and the net, and
+moves to the part. `file` is a board, a sheet or a project of KiCad (`.kicad_pcb`, `.kicad_sch` or `.kicad_pro`).
+`part` is a reference and can be repeated; it and `net` can be left out. As in any link, spaces and signs such as `/`,
+`+` and `&` in names are written as `%20`, `%2F`, `%2B` and `%26`.
+
+A link only opens. It is refused if it isn't the full path of such a file, and what it names but isn't there is said.
+macOS only, and only once the app has been built and opened.
+
 ## What isn't there
 
 - Rule checks, 3D and measuring. KiCad does those.

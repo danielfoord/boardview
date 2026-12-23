@@ -202,7 +202,7 @@ export class Scene {
   private selected(of: Selection, flipped: boolean): Batch[] {
     if (this.found?.of !== of || this.found.flipped !== flipped) {
       const all = new Batches(this.doc, flipped);
-      if (of.type !== "sheet") for (const i of this.doc.items) if (i[of.type] === of.key) all.add(i, true);
+      for (const { type, key } of [of, ...(of.also ?? [])]) if (type !== "sheet") for (const i of this.doc.items) if (i[type] === key) all.add(i, true);
       this.found = { of, flipped, batches: all.done(), box: null };
     }
     return this.found.batches;
@@ -255,9 +255,10 @@ export class Scene {
       ctx.lineWidth = (2 * pixel) / scale;
       ctx.strokeRect(block.x, block.y, block.w, block.h);
     }
-    if (selection?.type === "ref") {
+    const refs = new Set(selection ? [selection, ...(selection.also ?? [])].filter((s) => s.type === "ref").map((s) => s.key) : []);
+    if (refs.size) {
       ctx.lineWidth = (1.5 * pixel) / scale;
-      for (const p of doc.parts) if (p.ref === selection.key) ctx.strokeRect(p.x - p.w / 2 - 0.6, p.y - p.h / 2 - 0.6, p.w + 1.2, p.h + 1.2);
+      for (const p of doc.parts) if (refs.has(p.ref)) ctx.strokeRect(p.x - p.w / 2 - 0.6, p.y - p.h / 2 - 0.6, p.w + 1.2, p.h + 1.2);
     }
   }
 }
