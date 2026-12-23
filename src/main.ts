@@ -342,7 +342,8 @@ function showFolder(next: Folder | null, keep = false, link: Link | null = null)
   const some = Boolean(next?.projects.length);
   $("#nav").hidden = !some;
   $("#empty").hidden = some;
-  $("#empty p").textContent = next ? `There are no KiCad projects in ${next.name}.` : "Open a folder with KiCad projects to see their boards and schematics.";
+  $("#empty p").textContent = next ? `There are no KiCad projects in ${next.name}.` : "";
+  if (!some) void showRecent();
   void getCurrentWindow().setTitle(next ? `${next.name} — BoardView` : "BoardView");
   $("#projects").replaceChildren(
     ...(next?.projects ?? []).map((p) => {
@@ -364,11 +365,26 @@ function showFolder(next: Folder | null, keep = false, link: Link | null = null)
   void load(next.project, keep && next.project === path, link);
 }
 
+/** On the start card. Folders that are gone are not among them. */
+async function showRecent(): Promise<void> {
+  const recent = await invoke<{ path: string; name: string; within: string }[]>("recent_folders");
+  $("#recent").hidden = !recent.length;
+  $("#recent ul").replaceChildren(
+    ...recent.map(({ path, name, within }) => {
+      const b = el("button", { title: path }, el("span", { class: "name" }, name), el("span", { class: "muted name" }, within));
+      b.addEventListener("click", () => void openFolder(path));
+      return el("li", {}, b);
+    }),
+  );
+}
+$("#recent .small").addEventListener("click", () => void invoke("clear_recent_folders").then(showRecent, (e) => notice(String(e))));
+
 async function openFolder(from: string): Promise<void> {
   try {
     showFolder(await invoke<Folder>("open_folder", { path: from }), from === folder?.path);
   } catch (e) {
     notice(String(e));
+    if (!$("#empty").hidden) void showRecent();
   }
 }
 async function choose(): Promise<void> {
@@ -464,7 +480,7 @@ const commands: Record<string, () => void> = {
 };
 void listen<string>("menu", ({ payload }) => commands[payload]?.());
 $("#open").addEventListener("click", () => commands.open!());
-$("#empty button").addEventListener("click", () => commands.open!());
+$("#empty .primary").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
 for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEventListener("click", () => showLayout(b.dataset.layout as Layout));
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
