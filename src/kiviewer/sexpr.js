@@ -1,3 +1,4 @@
+import { readPicture } from "../picture.ts";
 import { arc, dist, path } from "./model.js";
 
 // Read KiCad S-expressions and the values shared by boards and schematics.
@@ -78,6 +79,8 @@ const dashes = {
   dash_dot: [11, 4, 0.2, 4],
   dash_dot_dot: [11, 4, 0.2, 4, 0.2, 4],
 };
+export const dashOf = (stroke, width) =>
+  dashes[val(stroke, "type")]?.map((k) => k * width);
 export function graphic(n, move, attrs) {
   let a = xy(n, "start"),
     b = xy(n, "end"),
@@ -126,7 +129,7 @@ export function graphic(n, move, attrs) {
   const fill = get(n, "fill"),
     stroke = get(n, "stroke"),
     width = +val(stroke, "width") || +val(n, "width") || 0.1524;
-  const dash = dashes[val(stroke, "type")]?.map((k) => k * width);
+  const dash = dashOf(stroke, width);
   if (p.length)
     return path(p.map(move), layer(n) || "Symbols", width, {
       fill:
@@ -135,6 +138,30 @@ export function graphic(n, move, attrs) {
       ...(dash && { dash }),
       ...attrs,
     });
+}
+
+// A picture, in the middle of its place. "problems" gets why one isn't shown.
+export function pictureOf(n, layer, problems, move = (p) => p) {
+  try {
+    const old = get(n, "pngdata"),
+      data = old
+        ? all(old, "data").flatMap((d) => d.slice(1))
+        : (get(n, "data") || []).slice(1),
+      picture = readPicture(data, !!old),
+      scale = +val(n, "scale") || 1,
+      [x, y] = move(xy(n)),
+      size = (pixels) => (pixels * 25.4 * scale) / picture.ppi;
+    return {
+      layer,
+      x,
+      y,
+      picture,
+      wide: size(picture.width),
+      high: size(picture.height),
+    };
+  } catch (e) {
+    problems.push(e.message);
+  }
 }
 
 const set = (n, k) => n?.includes(k) || val(n, k) === "yes";

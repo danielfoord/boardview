@@ -1,3 +1,4 @@
+import { cellText, cornersFrom, inBox, tableLines } from "../boxes.ts";
 import { connectSchematic } from "./connectivity.js";
 import { leaf, stem } from "./project-files.js";
 import {
@@ -15,11 +16,13 @@ import { textWidth } from "./stroke-font.js";
 import {
   all,
   angle,
+  dashOf,
   fontOf,
   get,
   graphic,
   hidden,
   justifyOf,
+  pictureOf,
   properties,
   propertyList,
   props,
@@ -204,58 +207,84 @@ function plainText(n, str, attrs) {
   };
 }
 
-// A frame with text wrapped to fit between its margins.
-function textBox(n) {
+const square = (n) => {
   const [x, y] = xy(n),
-    [w, h] = xy(n, "size"),
-    vertical = angle(n) % 180 !== 0,
-    style = { ...textStyle(n), ...justifyOf(n) },
-    [left, top, right, bottom] = (get(n, "margins") || []).slice(1).map(Number),
-    frame = {
-      left: x + (left ?? style.size * 0.75),
-      top: y + (top ?? style.size * 0.75),
-      right: x + w - (right ?? style.size * 0.75),
-      bottom: y + h - (bottom ?? style.size * 0.75),
-    };
-  const room = vertical ? frame.bottom - frame.top : frame.right - frame.left;
-  const lines = [];
-  for (const paragraph of n[1].split("\n")) {
-    let line = "";
-    for (const word of paragraph.split(" ")) {
-      const longer = line ? line + " " + word : word;
-      if (line && textWidth({ ...style, str: longer }) > room) {
-        lines.push(line);
-        line = word;
-      } else line = longer;
-    }
-    lines.push(line);
-  }
-  const pick = (side, a, b) =>
-    side === "center" ? (a + b) / 2 : side === "left" || side === "top" ? a : b;
-  const place = vertical
-    ? {
-        x: pick(style.valign, frame.left, frame.right),
-        y: pick(style.align, frame.bottom, frame.top),
-      }
-    : {
-        x: pick(style.align, frame.left, frame.right),
-        y: pick(style.valign, frame.top, frame.bottom),
-      };
+    [w, h] = xy(n, "size");
+  return [
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+  ];
+};
+// A frame with text wrapped to fit between its margins, or a cell of a table.
+function textBox(n, str = n[1], cell = false) {
+  const points = square(n),
+    style = { ...textStyle(n), ...justifyOf(n), mirror: false },
+    width = +val(get(n, "stroke"), "width") || 0,
+    margin = Math.max(width, 0) / 2 + style.size * 0.75,
+    [left, top, right, bottom] = get(n, "margins")?.slice(1).map(Number) || [
+      margin,
+      margin,
+      margin,
+      margin,
+    ];
   const border = drawing(
-    ["rectangle", ["start", x, y], ["end", x + w, y + h], ...n.slice(2)],
+    ["rectangle", ["start", ...points[0]], ["end", ...points[2]], ...n.slice(2)],
     (p) => p,
     { layer: "Drawings" },
-  );
-  if (!n[1]) return border;
+  ).filter((i) => !cell || i.fill);
+  if (!str) return border;
+  const text = {
+    ...style,
+    str,
+    angle: angle(n) % 180 ? UP : 0,
+    layer: "Text",
+  };
   return [
     ...border,
+    inBox(text, points, { left, top, right, bottom }, style.extent),
+  ];
+}
+function table(n) {
+  const cells = all(get(n, "cells"), "table_cell"),
+    columns = +val(n, "column_count") || 1,
+    border = get(n, "border"),
+    separators = get(n, "separators"),
+    texts = cells.map((c) => ({ text: c[1] })),
+    turn = angle(cells[0]) % 180 ? UP : 0;
+  const stroke = (of) => {
+    const width = +val(get(of, "stroke"), "width") || rules.line;
+    return { width, dash: dashOf(get(of, "stroke"), width) };
+  };
+  const spans = cells.map(
+    (c) => get(c, "span")?.slice(1).map(Number) || [1, 1],
+  );
+  const lines = tableLines(
+    cells.map((c, i) => ({
+      text: c[1],
+      span: spans[i],
+      corners: cornersFrom(square(c), turn),
+    })),
     {
-      ...style,
-      ...place,
-      str: lines.join("\n"),
-      angle: vertical ? UP : 0,
-      layer: "Text",
+      columns,
+      outside: val(border, "external") === "yes",
+      header: val(border, "header") === "yes",
+      betweenRows: val(separators, "rows") === "yes",
+      betweenColumns: val(separators, "cols") === "yes",
+      border: stroke(border),
+      separators: stroke(separators),
     },
+  );
+  return [
+    ...cells.flatMap((c, i) =>
+      spans[i][0] && spans[i][1]
+        ? textBox(c, cellText(texts, columns, i), true)
+        : [],
+    ),
+    ...lines.map(({ points, stroke: { width, dash } }) =>
+      path(points, "Drawings", width, dash && { dash }),
+    ),
   ];
 }
 
@@ -732,6 +761,15 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
       if (t) items.push(t);
     } else if (k === "text_box") {
       items.push(...textBox(n));
+    } else if (k === "table") {
+      items.push(...table(n));
+    } else if (k === "image") {
+      const picture = pictureOf(n, "Drawings", doc.problems);
+      // Up to KiCad 7 its size didn't depend on the resolution it says.
+      if (picture && +val(root, "version") <= 20230121)
+        for (const side of ["wide", "high"])
+          picture[side] *= picture.picture.ppi / 300;
+      if (picture) items.push(picture);
     } else if (k === "no_connect") {
       items.push({
         layer: "No-connect flags",

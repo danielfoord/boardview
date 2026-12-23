@@ -29,10 +29,10 @@ devbox run dev /path/to/a/folder    # a folder
 ## What isn't there
 
 - Rule checks, 3D and measuring. KiCad does those.
-- Links to and from StepView and JobView, and MCP.
-- Installers and updates. So far it is started from its source.
-- Pads and vias with another shape on each layer: the front's shape is drawn on all of them.
-- Pictures in schematics or on boards, tables and dimensions.
+- MCP, and links to other apps.
+- Pictures other than PNG and JPEG, and very large ones. It says so where there is one.
+- Sums in cells of tables (`@{…}`), and tables and boxes with text inside a symbol.
+- Dimensions from KiCad 5 say what the file says. KiCad now writes them in inches.
 - Text in a font of the system can look a little different from KiCad's.
 - Sheets that are used more than once need files of KiCad 7 or later. Older files show, with one sheet's references on all of them.
 - Without a board, a net has the name of its label on each sheet.
@@ -52,6 +52,7 @@ npm run smoke       # starts the real app with the example
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).
 - `examples/night-light` is a made-up board that the tests use. It has a sheet that is used twice, a part in three units, and pads that are custom, cut, slanted or beside their hole.
+- `examples/test-card` is another, with every kind of dimension, tables, boxes with text, pictures, and pads and vias with their own copper on each layer.
 
 ## Licence
 

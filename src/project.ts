@@ -1,4 +1,5 @@
 // Reads a project: its board, and its schematic with every sheet as often as it is used.
+import { wrap } from "./boxes.ts";
 import { linkNets, readDesign } from "./kiviewer/kicad.js";
 import { finish } from "./kiviewer/model.js";
 import { leaf, stem } from "./kiviewer/project-files.js";
@@ -130,7 +131,7 @@ export async function openProject(path: string, read: Read): Promise<Project> {
   }
   const fill = (doc: Raw) => {
     const filled = (s: string) => expand(expand(s, doc.fields), doc.fields);
-    for (const i of doc.items) if (i.str) i.str = filled(i.str);
+    for (const i of doc.items) if (i.str) i.str = i.room === undefined ? filled(i.str) : wrap(i, filled(i.str));
     for (const p of doc.parts) {
       if (p.value) p.value = filled(p.value);
       for (const field of p.properties) field[1] = filled(field[1]);
@@ -147,10 +148,11 @@ export async function openProject(path: string, read: Read): Promise<Project> {
   for (const s of sheets) for (const p of s.parts) symbols.set(p.ref, (symbols.get(p.ref) ?? new Set()).add(p.symbolId!));
   for (const s of sheets) {
     s.fields["##"] = String(sheets.length);
-    s.items.push(...(frame(border, s.page as never, fill(s), s.pageNumber === "1") as never[]));
+    s.items.push(...(frame(border, s.page as never, fill(s), s.pageNumber === "1", s.problems) as never[]));
     if (board) linkNets(s, board, symbols);
     else finish(s);
   }
+  for (const doc of board ? [board, ...sheets] : sheets) for (const p of new Set(doc.problems)) if (!problems.includes(`${doc.name}: ${p}`)) problems.push(`${doc.name}: ${p}`);
   if (!board && !sheets.length && !problems.length) problems.push(`There is no board or schematic next to ${leaf(path)}.`);
   return { name, board, sheets, problems };
 }

@@ -4,6 +4,7 @@
 import { INK, layerColour, type Theme } from "./colours.ts";
 import { lettering, writeText } from "./kiviewer/draw.js";
 import { contours, rad } from "./kiviewer/model.js";
+import { unpacked } from "./picture.ts";
 import type { Box, Doc, Item, Selection } from "./types.ts";
 
 /** Items drawn in one go. Lengths are in millimetres. */
@@ -23,6 +24,7 @@ interface Batch {
   box: Box4;
   /** Text in a font of the system. It can't be put together with others. */
   text?: Item;
+  picture?: Item;
 }
 type Box4 = [left: number, top: number, right: number, bottom: number];
 
@@ -61,6 +63,7 @@ class Batches {
 
   /** Drawn from the back to the front, as seen from the side that is shown. */
   private order(i: Item): number {
+    if (i.picture) return -3;
     if (i.layer === "Drawing sheet") return -2;
     if (i.body) return -1;
     const copper = this.doc.copper;
@@ -71,7 +74,7 @@ class Batches {
     if (i.zone) return 10 * depth(i.layer);
     if (i.track) return 10 * depth(i.layer) + 1;
     if (i.layer === "Pads") return i.side?.endsWith(".Cu") && copper.includes(i.side) ? 10 * depth(i.side) + 2 : 900;
-    if (i.layer === "Vias") return 901;
+    if (i.layer === "Vias") return i.side ? 10 * depth(i.side) + 3 : 901;
     const far = !this.doc.schematic && i.layer.startsWith(this.flipped ? "F." : "B.");
     return (far ? 5 : 1000) + (i.noConnect ? 3 : i.str !== undefined ? 2 : 1);
   }
@@ -85,7 +88,10 @@ class Batches {
     const other = i.side && i.side !== (this.flipped ? "B.Cu" : "F.Cu");
     const look = { order: this.order(i), layers, ink: found ? "found" : (i.ink ?? (other ? i.side! : i.layer)), fill: false, alpha, width: 0, least: 0, dash: [] as number[] };
 
-    if (i.noConnect) {
+    if (i.picture) {
+      const w = i.wide! / 2, h = i.high! / 2;
+      this.all.set(`picture ${this.all.size}`, { ...look, path: new Path2D(), box: [i.x - w, i.y - h, i.x + w, i.y + h], picture: i });
+    } else if (i.noConnect) {
       const r = 0.61, path = this.get({ ...look, width: 0.1524, least: 1.25 }, around(i.x, i.y, r));
       path.moveTo(i.x - r, i.y - r); path.lineTo(i.x + r, i.y + r);
       path.moveTo(i.x - r, i.y + r); path.lineTo(i.x + r, i.y - r);
@@ -178,9 +184,12 @@ export class Scene {
   private board: Path2D | null = null;
 
   readonly doc: Doc;
+  /** When there is more to draw than before. */
+  private changed: () => void;
 
-  constructor(doc: Doc) {
+  constructor(doc: Doc, changed: () => void = () => {}) {
     this.doc = doc;
+    this.changed = changed;
     if (doc.schematic) return;
     this.board = new Path2D();
     const edges = contours(doc.items);
@@ -231,7 +240,10 @@ export class Scene {
         if (b.box[0] > seen[2] || b.box[2] < seen[0] || b.box[1] > seen[3] || b.box[3] < seen[1]) continue;
         if (b.layers.some((l) => hidden.has(l))) continue;
         ctx.globalAlpha = b.alpha * (b.ink === "hole" || b.ink === "body" ? 1 : dim);
-        if (b.text) {
+        if (b.picture) {
+          const { x, y, wide, high, picture } = b.picture, bitmap = unpacked(picture!, this.changed);
+          if (bitmap) ctx.drawImage(bitmap, x - wide! / 2, y - high! / 2, wide!, high!);
+        } else if (b.text) {
           writeText(ctx, b.text, colour(b.ink));
         } else if (b.fill) {
           ctx.fillStyle = colour(b.ink);

@@ -63,6 +63,7 @@ export function bounds(items) {
   }
   for (let i of items)
     if (i.points) i.points.forEach(([x, y]) => add(x, y));
+    else if (i.picture) add(i.x, i.y, i.wide / 2, i.high / 2);
     else if (i.shapes || i.shift) {
       // A pad whose copper is not around its middle.
       const [dx, dy] = i.shift || [0, 0];
@@ -86,7 +87,7 @@ export function bounds(items) {
   };
 }
 export function sheet(name, schematic = false) {
-  return { name, schematic, parts: [], items: [], copper: [] };
+  return { name, schematic, parts: [], items: [], copper: [], problems: [] };
 }
 export function finish(doc) {
   const edges = doc.items.filter((i) => i.layer === "Edge.Cuts" && i.points);

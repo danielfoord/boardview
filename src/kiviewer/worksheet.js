@@ -1,5 +1,5 @@
 import { closed, path, rotate } from "./model.js";
-import { all, get, parse, pts, val } from "./sexpr.js";
+import { all, get, parse, pictureOf, pts, val } from "./sexpr.js";
 
 // The page border, grid references and title block around a schematic, as set
 // out by a .kicad_wks drawing sheet. Positions are distances from a corner of
@@ -124,7 +124,7 @@ export function titleFields(root, page) {
 }
 
 // Draw a drawing sheet around a page. "expand" fills in the ${FIELDS}.
-export function frame(sheet, page, expand, first = true) {
+export function frame(sheet, page, expand, first = true, problems = []) {
   const setup = get(sheet, "setup"),
     number = (n, key, fallback) => +(val(n, key) ?? fallback),
     margin = (side) => number(setup, side + "_margin", 10),
@@ -180,6 +180,11 @@ export function frame(sheet, page, expand, first = true) {
           if (points.length)
             items.push(path(closed(points), LAYER, width, { fill: true }));
         }
+      } else if (n[0] === "bitmap") {
+        const [x, y] = place(get(n, "pos"), dx, dy);
+        if (i && !inside([x, y])) break;
+        const picture = pictureOf(n, LAYER, problems, () => [x, y]);
+        if (picture) items.push(picture);
       } else if (n[0] === "tbtext") {
         const [x, y] = place(get(n, "pos"), dx, dy);
         if (i && !inside([x, y])) break;
