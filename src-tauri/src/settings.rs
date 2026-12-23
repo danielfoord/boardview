@@ -1,15 +1,40 @@
-//! What the app remembers: the folder and the project that were open last. Kept in `settings.json`, in the folder
+//! What the app remembers: the folder and the project that were open last, and the folders before that. Kept in `settings.json`, in the folder
 //! with the app's data. Nothing is ever written next to the KiCad files.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
+/// Folders that are remembered. The start card has room for them.
+const RECENT: usize = 6;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub folder: Option<PathBuf>,
     pub project: Option<PathBuf>,
+    /// Folders with projects, the last one first.
+    pub recent: Vec<PathBuf>,
+}
+
+/// A folder that was open before, as the page gets it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Recent {
+    path: PathBuf,
+    name: String,
+    /// The folder that it is in.
+    within: String,
+}
+
+#[tauri::command(async)]
+pub fn recent_folders(app: AppHandle) -> Vec<Recent> {
+    dir(&app).map(|d| Settings::read(&d).recent()).unwrap_or_default()
+}
+
+#[tauri::command(async)]
+pub fn clear_recent_folders(app: AppHandle) -> Result<(), String> {
+    let Some(dir) = dir(&app) else { return Ok(()) };
+    Settings { recent: Vec::new(), ..Settings::read(&dir) }.write(&dir).map_err(|e| format!("Can't clear the recent folders: {e}"))
 }
 
 /// The folder with the app's data. The smoke test sets one of its own.
@@ -18,6 +43,19 @@ pub fn dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 impl Settings {
+    pub fn remember(&mut self, folder: &Path) {
+        self.recent.retain(|f| f != folder);
+        self.recent.insert(0, folder.to_path_buf());
+        self.recent.truncate(RECENT);
+    }
+
+    /// Those that are there now. The others stay remembered: they can be on a disk that is plugged in again.
+    fn recent(&self) -> Vec<Recent> {
+        let text = |p: Option<&Path>| p.map(|p| p.display().to_string()).unwrap_or_default();
+        let there = self.recent.iter().filter(|f| f.is_dir());
+        there.map(|f| Recent { path: f.clone(), name: text(f.file_name().map_or(Some(f), |n| Some(Path::new(n)))), within: text(f.parent()) }).collect()
+    }
+
     /// Without a file, or with one that can't be read, nothing is set.
     pub fn read(data: &Path) -> Self {
         std::fs::read(data.join("settings.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
@@ -39,11 +77,43 @@ mod tests {
     fn settings_are_read_back_and_a_damaged_file_counts_as_none() {
         let dir = std::env::temp_dir().join(format!("boardview-settings-{}", std::process::id()));
         assert_eq!(Settings::read(&dir), Settings::default());
-        let settings = Settings { folder: Some("/a".into()), project: Some("/a/b.kicad_pro".into()) };
+        let settings = Settings { folder: Some("/a".into()), project: Some("/a/b.kicad_pro".into()), recent: vec!["/a".into()] };
         settings.write(&dir).unwrap();
         assert_eq!(Settings::read(&dir), settings);
         std::fs::write(dir.join("settings.json"), "{").unwrap();
         assert_eq!(Settings::read(&dir), Settings::default());
+        // As it was written before there was a list.
+        std::fs::write(dir.join("settings.json"), r#"{"folder": "/a", "project": null}"#).unwrap();
+        assert_eq!(Settings::read(&dir), Settings { folder: Some("/a".into()), ..Default::default() });
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn recent_folders_are_there_once_the_last_first_and_only_a_few() {
+        let mut settings = Settings::default();
+        for n in 0..RECENT + 2 {
+            settings.remember(Path::new(&format!("/{n}")));
+        }
+        settings.remember(Path::new("/3"));
+        settings.remember(Path::new("/3/"));
+        assert_eq!(settings.recent, ["/3", "/7", "/6", "/5", "/4", "/2"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_recent_folder_that_is_gone_is_not_listed_until_it_is_back() {
+        let root = std::env::temp_dir().join(format!("boardview-recent-{}", std::process::id()));
+        let (stays, goes) = (root.join("stays"), root.join("goes"));
+        std::fs::create_dir_all(&stays).unwrap();
+        std::fs::create_dir_all(&goes).unwrap();
+        let mut settings = Settings::default();
+        settings.remember(&stays);
+        settings.remember(&goes);
+        let names = |s: &Settings| s.recent().into_iter().map(|r| r.name).collect::<Vec<_>>();
+        assert_eq!(names(&settings), ["goes", "stays"]);
+        std::fs::remove_dir(&goes).unwrap();
+        assert_eq!(settings.recent(), [Recent { path: stays, name: "stays".into(), within: root.display().to_string() }]);
+        std::fs::create_dir(&goes).unwrap();
+        assert_eq!(names(&settings), ["goes", "stays"]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

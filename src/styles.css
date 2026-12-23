@@ -169,6 +169,29 @@ main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidde
 .pane canvas.moving { cursor: grabbing; }
 .pane .none, .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--muted); background: var(--bg); text-align: center; padding: 20px; }
 
+/* ---------------------------------------------------------- the start card */
+
+/* Above the line between the drawings. */
+.empty { z-index: 7; }
+.card { width: 420px; max-width: 100%; overflow: hidden; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; text-align: left; }
+.card header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; color: var(--on-brand); background: var(--brand); }
+.card header svg { width: 58px; height: 58px; }
+.card h1 { font-family: var(--archivo); font-stretch: 112%; font-weight: 800; font-size: 19px; line-height: 1.3; }
+.card .open { padding: 11px 16px; }
+.card .open p { margin-bottom: 8px; overflow-wrap: anywhere; }
+.card .open p:empty { display: none; }
+.card section { border-top: 1px solid var(--line); padding-bottom: 6px; }
+.card .head { justify-content: space-between; padding-right: 4px; }
+.card .head h2 { font: inherit; }
+.card .head button { color: var(--muted); background: none; border-color: transparent; font-weight: 400; letter-spacing: 0; }
+.card .head button:hover { color: var(--text); background: var(--hover); }
+.card li button { width: 100%; height: 26px; padding: 0 12px; gap: 16px; border: 0; border-radius: 0; background: none; }
+.card li button:hover { background: var(--hover-soft); }
+.card li button:active { transform: none; }
+.card li button:focus-visible { outline-offset: -2px; }
+.card li .name:first-child { flex: 0 1 auto; }
+.card li .muted { flex: 1 1 0; min-width: 30%; font-size: 12px; text-align: right; }
+
 /* ------------------------------------------------------ search and details */
 
 .finder { position: relative; flex: 0 1 230px; min-width: 90px; }

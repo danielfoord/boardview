@@ -45,6 +45,9 @@ fn open_folder(app: AppHandle, path: PathBuf, project: Option<PathBuf>) -> Resul
     }
     settings.project = settings.project.filter(|last| projects.iter().any(|p| p.path == *last));
     settings.folder = Some(path.clone());
+    if !projects.is_empty() {
+        settings.remember(&path);
+    }
     save(&app, &settings);
     let project = settings.project.or_else(|| projects.first().map(|p| p.path.clone()));
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -114,7 +117,9 @@ pub fn run() {
             updates::about_updates,
             updates::set_auto_update,
             updates::check_update,
-            updates::install_update
+            updates::install_update,
+            settings::recent_folders,
+            settings::clear_recent_folders
         ]);
 
     #[cfg(target_os = "macos")]

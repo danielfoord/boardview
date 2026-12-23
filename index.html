@@ -47,7 +47,13 @@
         <section id="board" class="pane" aria-label="Board"><canvas></canvas><p class="none">This project has no board.</p></section>
         <div class="split" id="split"></div>
         <section id="schematic" class="pane" aria-label="Schematic"><canvas></canvas><p class="none">This project has no schematic.</p></section>
-        <div id="empty" class="empty" hidden><p></p><button class="primary">Open Folder…</button></div>
+        <div id="empty" class="empty" hidden>
+          <div class="card">
+            <header><svg viewBox="30 22 140 156" aria-hidden="true"><use href="#mark"/></svg><div><h1>Open a KiCad folder</h1>BoardView only reads: your files are never changed</div></header>
+            <div class="open"><p></p><button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button></div>
+            <section id="recent" hidden><div class="head"><h2>Recent folders</h2><button class="small">Clear</button></div><ul></ul></section>
+          </div>
+        </div>
       </main>
       <aside id="detail" class="side" aria-label="Details" hidden></aside>
     </div>
