@@ -6,7 +6,32 @@ It is the third of a set: [StepView](https://github.com/danielfoord/stepview) sh
 
 ![A board and its schematic, with one part selected](docs/dark.png)
 
-It only reads. Your KiCad files are never changed, nothing leaves the computer, and KiCad doesn't have to be installed.
+It only reads. Your KiCad files are never changed, nothing of them leaves the computer, and KiCad doesn't have to be installed.
+
+## Install
+
+Download BoardView from [Releases](https://github.com/danielfoord/boardview/releases):
+
+| System | File |
+| --- | --- |
+| macOS 14.5 or later, Apple silicon and Intel | `.dmg` |
+| Windows 10 or later, 64-bit | `-setup.exe` |
+| Linux, 64-bit | `.AppImage` (make it executable, then run it), `.deb` or `.rpm` |
+
+The files are not signed by a registered developer, so the first start needs your permission:
+
+- **macOS**: open BoardView once, then choose Open Anyway under System Settings ▸ Privacy & Security.
+- **Windows**: in the SmartScreen window, choose More info, then Run anyway.
+
+`SHA256SUMS` in each release has the checksums. `LICENSES.txt`, installed with the app, has the licences of
+everything in it.
+
+It is made and used on macOS. On Windows and Linux it is only tested automatically: the tests run, and the app
+starts and shows a board.
+
+BoardView looks for a new version on GitHub when it starts and then once a day, and shows a button when there is one.
+It installs nothing until you say so, and only what is signed with its own key. That look asks GitHub for one public
+file. To turn it off, choose BoardView ▸ Check for Updates… (in the status bar on Windows and Linux) and untick it.
 
 ## Use
 
@@ -42,16 +67,19 @@ devbox run dev /path/to/a/folder    # a folder
 [Devbox](https://www.jetify.com/devbox) brings the tools.
 
 ```sh
-devbox run test     # what CI runs, and the linter
-devbox run dev      # the app, following changes to the source
-devbox run build    # an app to install
-npm run smoke       # starts the real app with the example
+devbox run test         # what CI runs, and the linter
+devbox run dev          # the app, following changes to the source
+devbox run build        # an app to install
+npm run smoke           # starts the real app with the example
+devbox run changelog    # what the next release will say
 ```
 
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).
 - `examples/night-light` is a made-up board that the tests use. It has a sheet that is used twice, a part in three units, and pads that are custom, cut, slanted or beside their hole.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has how to send a change, and how a release is made.
 
 ## Licence
 

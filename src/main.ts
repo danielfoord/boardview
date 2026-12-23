@@ -10,6 +10,7 @@ import { search } from "./search.ts";
 import type { View } from "./scene.ts";
 import { themeButton } from "./theme.ts";
 import type { Box, Doc, Item, Part, Selection } from "./types.ts";
+import { offerUpdates } from "./updates.ts";
 
 interface Folder {
   path: string;
@@ -391,7 +392,9 @@ const setTheme = themeButton($("#theme"), () => {
   showLayers();
   look();
 });
+const checkForUpdates = offerUpdates("BoardView", $(".finder"));
 const commands: Record<string, () => void> = {
+  updates: () => void checkForUpdates(),
   open: () => void choose(),
   reload: () => folder && void openFolder(folder.path),
   find: () => field.focus(),
@@ -415,6 +418,8 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEven
 // On macOS the menu has these.
 const KEYS: Record<string, string> = { o: "open", r: "reload", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 const mac = navigator.platform.startsWith("Mac");
+$("#updates").hidden = mac;
+$("#updates").addEventListener("click", () => commands.updates!());
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") select(null);
   if (mac || !e.ctrlKey || e.altKey) return;

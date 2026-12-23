@@ -1,14 +1,14 @@
 // Starts a built app with the example, and fails unless its window reads and draws it, and does so again after a file
 // was saved.
-//   node scripts/smoke.mjs <program>
-import { spawn } from "node:child_process";
+//   node scripts/smoke.mjs <program> [screenshot.png]
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const [program] = process.argv.slice(2);
+const [program, shot] = process.argv.slice(2);
 const dir = mkdtempSync(join(tmpdir(), "boardview-"));
 cpSync(fileURLToPath(new URL("../examples", import.meta.url)), join(dir, "boards"), { recursive: true });
 const sheet = join(dir, "boards", "night-light", "channel.kicad_sch");
@@ -30,6 +30,22 @@ if (!wrong) {
   writeFileSync(sheet, original.replaceAll('"330"', '"470"'));
   if (!(await until(2))) wrong = "a saved file was not read again";
 }
+
+const powershell = `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+[System.Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
+$b.Save("${shot}")`;
+const [tool, args] = {
+  darwin: ["screencapture", ["-x", shot]],
+  win32: ["powershell", ["-NoProfile", "-Command", powershell]],
+  linux: ["import", ["-window", "root", shot]],
+}[process.platform];
+if (shot) {
+  await sleep(3000); // to draw it
+  if (spawnSync(tool, args, { stdio: "inherit" }).status !== 0) console.warn("no screenshot");
+}
+
 if (!wrong && /error:|not shown|problems:/.test(output)) wrong = "the page reported a problem";
 if (!wrong && ended) wrong = "the app ended early";
 const files = JSON.parse(readFileSync(join(dir, "data", "settings.json"), "utf8"));

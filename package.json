@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "app": "tauri dev",
     "bundle": "tauri build",
-    "test:unit": "node --test \"src/**/*.test.ts\"",
+    "test:unit": "node --test \"src/**/*.test.ts\" \"scripts/*.test.mjs\"",
     "test": "npm run test:unit && cargo test --manifest-path src-tauri/Cargo.toml",
     "ci": "npm run build && npm test && cargo fmt --check --manifest-path src-tauri/Cargo.toml && cargo clippy --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings",
     "tauri": "tauri",

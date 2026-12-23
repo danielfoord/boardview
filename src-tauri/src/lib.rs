@@ -3,6 +3,7 @@ mod folder;
 mod menu;
 mod settings;
 mod theme;
+mod updates;
 mod watch;
 
 use serde::Serialize;
@@ -85,12 +86,25 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(watch::Watch::default())
+        .manage(updates::Offer::default())
         .setup(|app| {
             theme::init(app.handle());
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             watch::run(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![first_folder, open_folder, open_project, read_file, log, theme::set_theme]);
+        .invoke_handler(tauri::generate_handler![
+            first_folder,
+            open_folder,
+            open_project,
+            read_file,
+            log,
+            theme::set_theme,
+            updates::about_updates,
+            updates::set_auto_update,
+            updates::check_update,
+            updates::install_update
+        ]);
 
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::create).on_menu_event(|app, event| {
