@@ -28,6 +28,8 @@
   --on: #06302a;
   --on-line: #2fc79b;
   --on-text: #c2f5e3;
+  /* What is selected, as in colours.ts, and nothing else. */
+  --select: #ffb020;
 
   --floating: rgba(26, 30, 39, 0.94);
   --scrim: rgba(14, 16, 21, 0.55);
@@ -68,6 +70,7 @@
   --on: #c2f5e3;
   --on-line: #0f7561;
   --on-text: #06302a;
+  --select: #c87400;
 
   --floating: rgba(255, 255, 255, 0.95);
   --scrim: rgba(60, 72, 92, 0.35);
@@ -178,6 +181,7 @@ main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidde
 .side { flex-basis: 270px; border-left: 1px solid var(--line); }
 .side header { display: flex; align-items: flex-start; gap: 8px; padding: 10px 6px 8px 12px; }
 .side h2 { overflow-wrap: anywhere; font-family: var(--archivo); font-stretch: 112%; font-weight: 700; }
+.side h2::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 2px; background: var(--select); }
 .side header .grow { padding-top: 3px; }
 .facts { display: grid; grid-template-columns: minmax(70px, auto) 1fr; gap: 5px 12px; padding: 0 12px 10px; }
 .facts dt { color: var(--muted); }

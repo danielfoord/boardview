@@ -99,15 +99,16 @@ class Batches {
       const letters = lettering(i);
       if (!letters) {
         const key = `text ${this.all.size}`;
-        if (i.str) this.all.set(key, { ...look, path: new Path2D(), box: around(i.x, i.y, i.size! * (i.str.length + 1)), text: i });
+        if (i.str) this.all.set(key, { ...look, ink: found ? "foundText" : look.ink, path: new Path2D(), box: around(i.x, i.y, i.size! * (i.str.length + 1)), text: i });
         return;
       }
       const { x, y, w, h } = letters.box, place = matrix(i, i.mirror), at = around(i.x, i.y, Math.hypot(Math.abs(x) + w, Math.abs(y) + h));
-      if (i.knockout) {
+      if (i.knockout || found) {
         const m = i.pen! / 2 + i.size! / 9, plate = new Path2D();
         plate.rect(x - w / 2 - m, y - h / 2 - m, w + 2 * m, h + 2 * m);
-        this.get({ ...look, fill: true }, at).addPath(plate, place);
-        look.ink = "knockout";
+        // What is selected has its ground behind its lines, so that it hides none of them.
+        this.get({ ...look, fill: true, ...(!i.knockout && { ink: "foundGround", order: -1.5 }) }, at).addPath(plate, place);
+        look.ink = !i.knockout ? "foundText" : found ? "foundKnockout" : "knockout";
         look.order += 0.5;
       }
       const strokes = new Path2D();
@@ -244,7 +245,11 @@ export class Scene {
           const { x, y, wide, high, picture } = b.picture, bitmap = unpacked(picture!, this.changed);
           if (bitmap) ctx.drawImage(bitmap, x - wide! / 2, y - high! / 2, wide!, high!);
         } else if (b.text) {
-          writeText(ctx, b.text, colour(b.ink));
+          // Its size isn't known, so the ground of what is selected is a glow.
+          ctx.shadowColor = b.ink === "foundText" ? ink.foundGround : "transparent";
+          ctx.shadowBlur = (b.text.size! * scale) / 2;
+          for (let n = b.ink === "foundText" ? 4 : 1; n--; ) writeText(ctx, b.text, colour(b.ink));
+          ctx.shadowColor = "transparent";
         } else if (b.fill) {
           ctx.fillStyle = colour(b.ink);
           ctx.fill(b.path);
