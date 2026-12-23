@@ -1,14 +1,28 @@
+import { cellText, cornersFrom, inBox, tableLines } from "../boxes.ts";
+import { dimension } from "../dimension.ts";
 import { schematic } from "./schematic.js";
-import { arc, sheet, finish, pad, path, bounds, rad, rotate } from "./model.js";
+import {
+  arc,
+  closed,
+  sheet,
+  finish,
+  pad,
+  path,
+  bounds,
+  rad,
+  rotate,
+} from "./model.js";
 import {
   all,
   angle,
+  dashOf,
   fontOf,
   get,
   graphic,
   hidden,
   justifyOf,
   layer,
+  pictureOf,
   propertyList,
   props,
   pts,
@@ -41,6 +55,186 @@ function label(n, move, str, attrs) {
 // Footprint text turns over rather than read upside down, unless unlocked.
 const upright = (a) => a - 180 * Math.floor((a + 90) / 180);
 const COPPER = /\.Cu$/;
+const yes = (n, k) => {
+  const v = get(n, k);
+  return !!v && v[1] !== "no";
+};
+// A box with text on a board, or a cell of a table. "turn" is its footprint's.
+function textBox(n, move, turn, str, attrs, frame) {
+  const [x, y] = xy(n, "start"),
+    [u, v] = xy(n, "end"),
+    own = pts(n),
+    points = (
+      own.length
+        ? own
+        : [
+            [x, y],
+            [u, y],
+            [u, v],
+            [x, v],
+          ]
+    ).map(move);
+  const stroke = get(n, "stroke"),
+    width = +val(stroke, "width") || 0,
+    spot = layer(n) || "Labels",
+    knockout = !!get(n, "layer")?.includes("knockout") || yes(n, "knockout");
+  const text = label(n, (p) => p, str || " ", attrs),
+    items = [];
+  if (knockout)
+    items.push(
+      path(closed(points), spot, 0, { ...attrs, fill: true, solid: true }),
+    );
+  if (frame && width >= 0 && yes(n, "border")) {
+    const dash = dashOf(stroke, width);
+    items.push(
+      path(closed(points), spot, width, { ...attrs, ...(dash && { dash }) }),
+    );
+  }
+  if (!text) return { items, points };
+  const margin = width / 2 + 0.75 * text.size,
+    [left, top, right, bottom] = get(n, "margins")?.slice(1).map(Number) || [
+      margin,
+      margin,
+      margin,
+      margin,
+    ];
+  text.angle = turn - (+val(n, "angle") || 0);
+  // The text keeps its distance from the outside of an upright frame.
+  const more = own.length || turn % 90 ? 0 : -Math.max(width, 0) / 2,
+    room = {
+      left: left + more,
+      top: top + more,
+      right: right + more,
+      bottom: bottom + more,
+    };
+  const placed = inBox(text, points, room, text.pen);
+  if (str)
+    items.push({
+      ...placed,
+      knockout: false,
+      ...(knockout && { ink: "knockout" }),
+    });
+  return { items, points };
+}
+function table(n, move, turn, attrs) {
+  const cells = all(get(n, "cells"), "table_cell"),
+    columns = +val(n, "column_count") || 1,
+    border = get(n, "border"),
+    separators = get(n, "separators"),
+    texts = cells.map((c) => ({ text: c[1] }));
+  const boxes = cells.map((c, i) => {
+    const span = get(c, "span")?.slice(1).map(Number) || [1, 1];
+    return {
+      span,
+      ...textBox(c, move, turn, cellText(texts, columns, i), attrs),
+    };
+  });
+  const angles = -(+val(cells[0], "angle") || 0) + turn;
+  const stroke = (of) => {
+    const width = +(val(get(of, "stroke"), "width") ?? -1);
+    return { width, dash: dashOf(get(of, "stroke"), width) };
+  };
+  const lines = tableLines(
+    boxes.map((b) => ({ ...b, corners: cornersFrom(b.points, angles) })),
+    {
+      columns,
+      outside: yes(border, "external"),
+      header: yes(border, "header"),
+      betweenRows: yes(separators, "rows"),
+      betweenColumns: yes(separators, "cols"),
+      border: stroke(border),
+      separators: stroke(separators),
+    },
+  );
+  return [
+    ...boxes.flatMap((b) => (b.span[0] && b.span[1] ? b.items : [])),
+    ...lines.map(({ points, stroke: { width, dash } }) =>
+      path(points, layer(n) || "Labels", width, {
+        ...attrs,
+        ...(dash && { dash }),
+      }),
+    ),
+  ];
+}
+// What a dimension measures and how it looks.
+// Its places are those on the board, also in a footprint.
+function dimensionItems(n, attrs) {
+  const text = label(get(n, "gr_text"), (p) => p, " ", attrs) || {
+      str: "",
+      x: 0,
+      y: 0,
+      size: 1,
+      pen: 0.15,
+      layer: layer(n),
+    },
+    format = get(n, "format"),
+    style = get(n, "style"),
+    said = get(n, "gr_text")?.[1] || "",
+    old = get(n, "feature1"),
+    number = (of, k, other) => +(val(of, k) ?? other),
+    // Without a unit it takes the one of the program, which the text tells.
+    fromText = / in\b|"/.test(said) ? "in" : / mils\b/.test(said) ? "mils" : "mm",
+    [from, to] = old
+      ? [pts(old)[0], pts(get(n, "feature2"))[0]]
+      : pts(n);
+  if (!from || !to) return [];
+  const kind = old ? "aligned" : val(n, "type");
+  let height = number(n, "height", 0);
+  if (old) {
+    // Files of KiCad 5 have the line with the arrows itself.
+    const [b, a] = pts(get(n, "crossbar"));
+    if (!a) return [];
+    const [hx, hy] = [a[0] - from[0], a[1] - from[1]];
+    const side = hx * (b[1] - a[1]) - hy * (b[0] - a[0]);
+    height = Math.hypot(hx, hy) * (side > 0 ? -1 : 1);
+  }
+  const drawn = dimension(
+    {
+      kind,
+      start: from,
+      end: to,
+      height,
+      upright: val(n, "orientation") === "1",
+      leader: number(n, "leader_length", 0),
+      prefix: val(format, "prefix") ?? "",
+      suffix: val(format, "suffix") ?? "",
+      units: { 0: "in", 1: "mils", 2: "mm" }[val(format, "units")] || fromText,
+      unitsFormat: old ? 0 : number(format, "units_format", 1),
+      precision: number(format, "precision", 4),
+      // What the file says, where KiCad would now write inches.
+      override: old ? said : val(format, "override_value"),
+      noZeroes: yes(format, "suppress_zeroes"),
+      thickness: number(style, "thickness", +val(n, "width") || 0.2),
+      arrow: number(style, "arrow_length", 1.27),
+      inward: val(style, "arrow_direction") === "inward",
+      position: number(style, "text_position_mode", 0),
+      extension: number(style, "extension_height", 0.58642),
+      offset: number(style, "extension_offset", 0),
+      aligned: !!old || yes(style, "keep_text_aligned"),
+      frame: number(style, "text_frame", 0),
+    },
+    text,
+  );
+  const width = number(style, "thickness", +val(n, "width") || 0.2);
+  return [
+    ...drawn.lines.map((points) => path(points, layer(n), width, attrs)),
+    ...(drawn.text ? [{ ...drawn.text, layer: layer(n) }] : []),
+  ];
+}
+// The copper of a pad or via on each layer, if the file has it by layer: with
+// a shape for all inner layers, or for each layer. The front has the usual one.
+function stack(n, copper, spec) {
+  const more = get(n, "padstack");
+  if (!more) return null;
+  const by = new Map(all(more, "layer").map((l) => [l[1], l]));
+  return copper.map((side) => {
+    const own =
+      side === copper[0]
+        ? null
+        : by.get(side) || (side === "B.Cu" ? null : by.get("Inner"));
+    return { side, ...spec(own) };
+  });
+}
 // The copper outlines of a pad that is not a plain rectangle, circle or oval,
 // in its own directions and around its own position.
 function padShapes(n, w, h, [ox, oy]) {
@@ -121,6 +315,19 @@ const drillSizes = (drill) =>
 function pcb(root, name) {
   let doc = sheet(name),
     items = doc.items;
+  // What boards and footprints have alike, beside lines and text.
+  const others = (n, move, turn, attrs, filled = (s) => s) => {
+    const k = n[0].replace(/^(gr|fp)_/, "");
+    if (k === "text_box")
+      items.push(...textBox(n, move, turn, filled(n[1]), attrs, true).items);
+    else if (k === "table") items.push(...table(n, move, turn, attrs));
+    else if (k === "dimension")
+      items.push(...dimensionItems(n, attrs));
+    else if (k === "image") {
+      const picture = pictureOf(n, layer(n), doc.problems);
+      if (picture) items.push(picture);
+    }
+  };
   doc.fields = { ...titleFields(root, {}), FILENAME: name };
   // Layers can have a name of the user's.
   doc.names = Object.fromEntries(
@@ -156,13 +363,28 @@ function pcb(root, name) {
       );
     if (k === "via") {
       let d = +val(n, "size");
+      const [from, to] = (get(n, "layers")?.slice(1) || [])
+          .map((l) => doc.copper.indexOf(l))
+          .sort((a, b) => a - b),
+        through = doc.copper.slice(
+          Math.max(from ?? 0, 0),
+          (to ?? doc.copper.length) + 1,
+        );
+      const lands =
+        stack(n, through, (own) => {
+          const size = +val(own, "size") || d;
+          return { w: size, h: size };
+        }) || [];
       items.push(
         pad(...xy(n), d, d, "", net(n), {
           layer: "Vias",
           round: true,
           hole: +val(n, "drill") || d * 0.48,
+          ...lands[0],
         }),
       );
+      const via = items.at(-1);
+      items.push(...lands.slice(1).map((land) => ({ ...via, ...land })));
     }
     if (k === "zone") {
       let fill = all(n, "filled_polygon");
@@ -185,6 +407,7 @@ function pcb(root, name) {
       let shape = graphic(n, (p) => p, {});
       if (shape) items.push(shape);
     }
+    others(n, (p) => p, 0, {});
     if (k !== "footprint" && k !== "module") continue;
     const [x, y] = xy(n),
       ang = angle(n),
@@ -223,11 +446,35 @@ function pcb(root, name) {
           ref,
           npth: sub[2] === "np_thru_hole",
         });
+        // Another shape on each layer: one piece of copper for each.
+        const on = layers.includes("*.Cu")
+          ? doc.copper
+          : doc.copper.filter((l) => layers.includes(l));
+        const lands = land.npth
+          ? null
+          : stack(sub, on, (own) => {
+              if (!own) return {};
+              const [w, h] = xy(own, "size"),
+                kind = val(own, "shape"),
+                shift = xy(own, "offset");
+              return {
+                w,
+                h,
+                shift,
+                round: ["circle", "oval"].includes(kind),
+                radius: Math.min(w, h) * (+val(own, "roundrect_rratio") || 0),
+                shapes: padShapes(["pad", "", "", kind, ...own], w, h, shift),
+              };
+            });
+        if (lands) Object.assign(land, lands[0]);
         // An opening for paste or mask alone has no copper.
         if (!copper.length && layers.length && !land.npth)
           land.layer = layers[0];
         pads.push(land);
-        items.push(land);
+        items.push(
+          land,
+          ...(lands || []).slice(1).map((other) => ({ ...land, ...other })),
+        );
       } else if (key === "fp_text" || key === "property") {
         if (!layer(sub)) continue;
         let t = label(
@@ -249,8 +496,13 @@ function pcb(root, name) {
         if (s) {
           items.push(s);
           shapes.push(s);
-        }
-      }
+        } else if (key === "fp_text_box")
+          others(sub, move, ang, { ref }, (s) =>
+            s
+              .replaceAll("$" + "{REFERENCE}", ref)
+              .replaceAll("$" + "{VALUE}", value),
+          );
+      } else others(sub, move, ang, { ref });
     }
     const fab = shapes.filter((s) => s.layer.endsWith(".Fab"));
     let box = bounds(fab.length ? fab : pads.length ? pads : shapes);

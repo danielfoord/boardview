@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "filename": "test-card.kicad_pro",
+    "version": 3
+  },
+  "board": {},
+  "schematic": {},
+  "sheets": [
+    [
+      "50b53a27-1bb2-5670-bf98-820631fbd3e6",
+      "Root"
+    ]
+  ],
+  "text_variables": {
+    "MAKER": "nobody in particular"
+  }
+}

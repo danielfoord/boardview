@@ -9,6 +9,16 @@ export interface Box {
   h: number;
 }
 
+/** A picture that is stored in the file. */
+export interface Picture {
+  bytes: Uint8Array<ArrayBuffer>;
+  type: "image/png" | "image/jpeg";
+  width: number;
+  height: number;
+  /** Pixels for each inch. */
+  ppi: number;
+}
+
 export interface Item {
   layer: string;
   x: number;
@@ -32,12 +42,21 @@ export interface Item {
   ref?: string;
   reference?: boolean;
   net?: string;
-  /** Text. */
+  /** A picture around x, y. */
+  picture?: Picture;
+  wide?: number;
+  high?: number;
+  /** Text. Its height, and its width if that is another. */
   str?: string;
   size?: number;
   pen?: number;
   angle?: number;
   mirror?: boolean;
+  italic?: boolean;
+  align?: string;
+  valign?: string;
+  /** Longer lines go on in the next one. */
+  room?: number;
   knockout?: boolean;
   /** A pad or via. Its hole is at x, y, and its copper `shift` away from there. */
   num?: string;
@@ -51,7 +70,7 @@ export interface Item {
   hole?: number;
   slot?: number;
   npth?: boolean;
-  /** The copper layer of a pad that is on one side only. */
+  /** The copper layer of a pad that is on one side only, or that has another shape on each. */
   side?: string;
 }
 
@@ -98,6 +117,8 @@ export interface Doc {
   nets: string[];
   /** Names that the user gave to layers. */
   names?: Record<string, string>;
+  /** What could not be shown. */
+  problems: string[];
 }
 
 export type Selection = { type: "ref" | "net" | "sheet"; key: string; /** Found together with it, for a link that names more than one. */ also?: Selection[] };

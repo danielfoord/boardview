@@ -1,0 +1,888 @@
+(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "50b53a27-1bb2-5670-bf98-820631fbd3e6")
+	(paper "A5")
+	(title_block
+		(title "Test card")
+		(date "2026-12-23")
+		(rev "1")
+		(comment 1 "Made up, to compare the drawing with KiCad's")
+	)
+	(lib_symbols
+		(symbol "card:Header"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "J"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Value" "Header"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Description" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(symbol "Header_1_1"
+				(rectangle
+					(start -1.27 -5.08)
+					(end 3.81 5.08)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+				(pin passive line
+					(at -5.08 2.54 0)
+					(length 3.81)
+					(name "IN"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 0 0)
+					(length 3.81)
+					(name "OUT"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 -2.54 0)
+					(length 3.81)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+	)
+	(text_box "A box with more text than fits in one line of it"
+		(exclude_from_sim no)
+		(at 130 82 0)
+		(size 34 14)
+		(margins 1 1 1 1)
+		(stroke
+			(width 0.2)
+			(type dash)
+		)
+		(fill
+			(type none)
+		)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left top)
+		)
+		(uuid "47e15d44-134e-548c-8ab2-8fe4c9d18f1a")
+	)
+	(image
+		(at 95 40)
+		(scale 0.5)
+		(uuid "827362f8-f4a3-5128-80a0-e068c796cbef")
+		(data "iVBORw0KGgoAAAANSUhEUgAAANIAAACWCAIAAAAkMkFvAAAFpElEQVR42u3U/S/WexzH8VJDJhaf"
+			"VpkwNyOtNGJFwnIzMWLJilZZqRVDVlk3lpiYu6ElDS001ZJWmtQiS+0ii6hMNdG6WdGSuWloTufs"
+			"nJ06R+Xm+71+ej73+gfe22PvaaMx05S5t80WU5+FolmmWZe7yzTFqiqZ1mxtLdOs3RUyTanmhBCw"
+			"g51S2Ym/gh3slMdO/BPsYKckduK7YAc7ZbATPwY72MnOTvwv2MFOXnZirGAHOxnZiZ8EO9jJxU78"
+			"PNjBThZ24pfBDnbSsxO/C3awk5idGEewg52U7MT4gh3sJGMnxh3sYCcNOzGRYAc7CdiJCQY72E2V"
+			"nZh4sIPdlNiJSQU72E2enZhssIPdJNmJKQQ72E2GnZhasIPdhNmJKQc72E2MnZAi2MFuAuyERMEO"
+			"duNlJ6QLdrAbFzshabCD3e/ZCamDHex+w07IEOxg9yt2Qp5gB7ufshOyBTvYjc1OyBnsYDcGOyFz"
+			"sIPdf9kJ+YMd7H5gJ5QS7GD3LzuhrGAHu7/ZCSUGO9j9ye6tfEkhDHawgx3sYAc72MEOdrCDHexg"
+			"BzvYwQ52sIMd7GAHO9jBDnawgx3sYAc72MEOdrCDHexgBzvYwQ52sIMd7GAHO9jBDnawgx3sYAc7"
+			"2MEOdrCDHexgBzvYwQ52sIMd7GAHO9jBDnawgx3sYAc72MEOdrCDHexgBzvYwQ52sIMd7GAHO9jB"
+			"Dnawgx3sYAc72MEOdrCDHexgBzvYwQ52sIMd7GAHO9jBDnawgx3sYAc72MEOdrCDHexgBzvYwQ52"
+			"sIMd7GAHO9jBDnawgx3sYAc72MEOdrCDHexgBzvYwQ52sIMd7GAHO9jBDnawgx3sYAc72MEOdrCD"
+			"HexgBzvYwQ52ErD71vTp01VUVGbMmDFz5kxVVVU1NTV1dfVZs2ZpaGhoamrOnj1bS0tLW1t7zpw5"
+			"Ojo6urq6Qoi5c+fOmzdv/vz5CxYs0NPT09fXX7hwoYGBgaGhoZGRkbGxsYmJiampqZmZmbm5uYWF"
+			"xaJFiywtLRcvXrxkyZKlS5daWVktW7bs2102NjbLly+3tbW1s7NbsWLFypUr7e3tHRwcHB0dV69e"
+			"7eTk5Ozs7OLismbNGldXVzc3N3d3dw8PD09Pz7Vr13p5eXl7e/v4+Pj6+q5bt87Pz8/f33/9+vUB"
+			"AQEbNmwIDAzcuHHjpk2bgoKCgoODN2/evGXLlq1bt27bti0kJGT79u07duwIDQ3duXPnrl27du/e"
+			"vWfPnrCwsPDw8IiIiMjIyKioqL1790ZHR+/bt2///v0HDhyIiYk5ePDgoUOHDh8+fOTIkdjY2KNH"
+			"j8bFxR07diw+Pj4hISExMfH48eNJSUnJyckpKSmpqalpaWnp6ekZGRmZmZlZWVnZ2dknTpw4efJk"
+			"Tk7OqVOncnNzT58+nZeXl5+fX1BQcObMmbNnzxYWFhYVFRUXF587d66kpOT8+fMXLly4ePHipUuX"
+			"SktLL1++XFZWduXKlatXr167dq28vPz69esVFRU3btyorKy8efPmrVu3bt++XVVVVV1dfefOnZqa"
+			"mrt379bW1t67d+/+/fsKhaKurq6+vv7BgwcNDQ0PHz5sbGxsamp69OhRS0vL48ePnzx58vTp09bW"
+			"1ra2tmfPnj1//vzFixft7e0vX77s6Ojo7Ox89erV69ev37x58+2rvHv37v379x8+fOjq6uru7v74"
+			"8eOnT596eno+f/7c29vb19fX398/MDAwODj45cuXoaGh4eHhkZGRr1+/jo6Owg52sIMd7GAHO9jB"
+			"Dnawgx3sYAc72MEOdrCDHexgBzvYwQ52sIMd7GAHO9jBDnawgx3sYAc72MEOdrCDHexgBzvYwQ52"
+			"sIMd7GAHO9jBDnawgx3sYAc72MEOdrCDHexgBzvYwQ52sIMd7GAHO9jBDnawgx3sYAc72H3P7g9E"
+			"D3KYUjsC1AAAAABJRU5ErkJggg=="
+		)
+	)
+	(image
+		(at 45 40)
+		(uuid "b2dcdcd3-7ec0-5875-96ce-79afe678ce80")
+		(data "iVBORw0KGgoAAAANSUhEUgAAAIwAAABkCAIAAADbtU+GAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD"
+			"OElEQVR42u3RjSvcARyA8UmSSNI3kiSSLpGcRLokQhJJEkkSSRJJMpIkkiSSJJIkkiQySXRJ8pIk"
+			"lySRJC9JEkmSbmu12tps936/1vP0/AefT/rPnyz1lU5l+KotncmrvySb/JZGa/I6tdrk1clbJm8x"
+			"IREBSdFI8j2QlIskPwJJoUjyUyApEUl+DSTFIclvgaQsJPlTICkIST4IJKUgyceBpAgk+Wsg2R9J"
+			"/hVIdkYSAwLJnkhiWCDZDUkMDiT7IIkxgWQHJDEykGyNJMYHkk2RxKRAsh2SmBpINkISMwLJFkhi"
+			"XiBZHUnMDiTrIoklAsmKSGKhQLIW0pU5GaMCEkgggQQSSCCBBBJIIIEEEkgggQQSSCCBBBJIIIEE"
+			"EkgggQQSSCCBBBJIIIEEEkgggQQSSCCBBBJIIIEEEkgggQQSSCCBBBJIIIEEEkgggQQSSCCBBBJI"
+			"IIEEEkgggQQSSCCBBBJI/x/StxwcHBwdHZ2cnJydnV1cXFxdXd3c3Nzd3T08PDw9PUXEy8vL29vb"
+			"x8fH19fXz8/P398/ICAgMDAwKCgoODhYpVKFhISEhoaGhYWFh4dHRERERkZGRUVFR0fHxMTExsZq"
+			"NJq4uLj4+PiEhITExMSkpKSUlJTU1NS0tLT09PSMjIzMzMysrKzs7OycnJzc3Ny8vLz8/PyCgoLC"
+			"wsKioqLi4uKSkpLS0tKysrLy8vKKiorKysqqqqrq6uqampra2tq6urr6+vqGhobGxsampqbm5uaW"
+			"lpbW1ta2trb29vaOjo7Ozs6urq7u7u6enp7e3t6+vr7+/v6BgYHBwcGhoaHh4eGRkZHR0dGxsbHx"
+			"8fGJiYnJycmpqanp6emZmZnZ2dm5ubn5+fmFhYXFxcWlpaXl5eWVlRWtVru6urq2tra+vr6xsbG5"
+			"ubm9vb2zs7O7u7u3t7e/v6/T6Q4ODg4PD4+Ojo6Pj09OTk5PT8/Ozs7Pzy8uLi4vL6+vr29ubm5v"
+			"b+/u7u7v7x8eHh4fH5+enp6fn19eXl5fX9/e3t7f3/V6PUgggQQSSCCBBBJIIIEEEkgggQQSSCCB"
+			"BBJIIIEEEkgggQQSSCCBBBJIIIEEEkiKQfoKnyYWv9CILpsAAAAASUVORK5CYII="
+		)
+	)
+	(image
+		(at 140 40)
+		(scale 0.6)
+		(uuid "ff8488ec-6524-5e60-81cd-0a637d53744b")
+		(data "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAA"
+			"A6ABAAMAAAABAAEAAKACAAQAAAABAAAAjKADAAQAAAABAAAAZAAAAAD/7QA4UGhvdG9zaG9wIDMu"
+			"MAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAZACMAwEiAAIR"
+			"AQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAAB"
+			"fQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5"
+			"OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeo"
+			"qaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMB"
+			"AQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYS"
+			"QVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNU"
+			"VVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5"
+			"usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICBAICBAYEBAQG"
+			"CAYGBgYICggICAgICgwKCgoKCgoMDAwMDAwMDA4ODg4ODhAQEBAQEhISEhISEhISEv/bAEMBAwMD"
+			"BQQFCAQECBMNCw0TExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMT"
+			"ExMTE//dAAQACf/aAAwDAQACEQMRAD8A9Moor5Y/aG/aGtfhpav4V8Kuk3iCZOTwyWiMMh3B4MhH"
+			"KIeMYZht2q/8aZTlOJzTExweDjeT+5Lq2+iX9an9eZrmuHyzDyxeLlaK+9vsu7f9aB+0N+0Na/DS"
+			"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"
+			"KAP/2Q=="
+		)
+	)
+	(table
+		(column_count 3)
+		(border
+			(external yes)
+			(header no)
+			(stroke
+				(width 0)
+				(type dot)
+			)
+		)
+		(separators
+			(rows no)
+			(cols yes)
+			(stroke
+				(width 0.15)
+				(type solid)
+			)
+		)
+		(column_widths 18 24 18)
+		(row_heights 8 8)
+		(uuid "7ddfa310-cbf3-4fa9-99fc-31436e8c1894")
+		(cells
+			(table_cell "${ADDR}"
+				(exclude_from_sim no)
+				(at 100 60 0)
+				(size 18 8)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+					(justify left bottom)
+				)
+				(uuid "c4dd3fb7-7739-5ef2-b668-2604b712b873")
+			)
+			(table_cell "${CELL(\"A0\")} again"
+				(exclude_from_sim no)
+				(at 118 60 0)
+				(size 24 8)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+					(justify right top)
+				)
+				(uuid "6e6fb1fe-3dda-5429-967a-62fe108e9b4a")
+			)
+			(table_cell "${ROW}, ${COL}"
+				(exclude_from_sim no)
+				(at 142 60 0)
+				(size 18 8)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+				)
+				(uuid "fa7e8076-40ce-5528-9955-f41fce04727e")
+			)
+			(table_cell "a"
+				(exclude_from_sim no)
+				(at 100 68 0)
+				(size 18 8)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left bottom)
+				)
+				(uuid "691b5075-5eeb-54bb-8524-a515b5603cbf")
+			)
+			(table_cell "b"
+				(exclude_from_sim no)
+				(at 118 68 0)
+				(size 24 8)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify right top)
+				)
+				(uuid "1b732808-0bc9-5d71-be91-d592064af967")
+			)
+			(table_cell "c"
+				(exclude_from_sim no)
+				(at 142 68 0)
+				(size 18 8)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+				(uuid "a88b3af7-6e60-5ff0-97aa-ae918a77ca16")
+			)
+		)
+	)
+	(table
+		(column_count 2)
+		(border
+			(external yes)
+			(header yes)
+			(stroke
+				(width 0.5)
+				(type solid)
+			)
+		)
+		(separators
+			(rows yes)
+			(cols no)
+			(stroke
+				(width 0.2)
+				(type dash_dot)
+			)
+		)
+		(column_widths 13 13)
+		(row_heights 10 10)
+		(uuid "dc7c0868-cd74-4ce4-8288-8c98a85c7bca")
+		(cells
+			(table_cell "Up"
+				(exclude_from_sim no)
+				(at 100 94 90)
+				(size 10 13)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+					(justify left top)
+				)
+				(uuid "11bb5d45-a4f7-5336-ab44-145bb778357c")
+			)
+			(table_cell "the"
+				(exclude_from_sim no)
+				(at 100 81 90)
+				(size 10 13)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+				)
+				(uuid "5b4fb92b-3762-5727-970d-7ced56710c61")
+			)
+			(table_cell "side"
+				(exclude_from_sim no)
+				(at 110 94 90)
+				(size 10 13)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+				(uuid "5dcf6346-f811-51d7-98f4-133065dcb8db")
+			)
+			(table_cell "of it"
+				(exclude_from_sim no)
+				(at 110 81 90)
+				(size 10 13)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+				(uuid "a8a238ba-2ab1-56dd-bad8-7631e19bfc69")
+			)
+		)
+	)
+	(table
+		(column_count 3)
+		(border
+			(external yes)
+			(header yes)
+			(stroke
+				(width 0.3)
+				(type solid)
+			)
+		)
+		(separators
+			(rows yes)
+			(cols yes)
+			(stroke
+				(width 0)
+				(type dash)
+			)
+		)
+		(column_widths 16 22 34)
+		(row_heights 7 7 7 9)
+		(uuid "fb60ff82-ec5f-4e37-8c6d-6b83bc3b174e")
+		(cells
+			(table_cell "Pin"
+				(exclude_from_sim no)
+				(at 20 60 0)
+				(size 16 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+					(justify left)
+				)
+				(uuid "9d8b6d82-f4e8-5403-af81-61cbb43c4576")
+			)
+			(table_cell "Name"
+				(exclude_from_sim no)
+				(at 36 60 0)
+				(size 22 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+				)
+				(uuid "51279ec3-283f-5dff-a77b-09cdd8d6baae")
+			)
+			(table_cell "Use, for all of it"
+				(exclude_from_sim no)
+				(at 58 60 0)
+				(size 34 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(bold yes)
+					)
+					(justify right)
+				)
+				(uuid "7ed29d79-637d-5b00-9f5f-a4367bbb2411")
+			)
+			(table_cell "1"
+				(exclude_from_sim no)
+				(at 20 67 0)
+				(size 16 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+				(uuid "33962809-02ba-568d-9ebf-eb7bf5de1d2f")
+			)
+			(table_cell "IN"
+				(exclude_from_sim no)
+				(at 36 67 0)
+				(size 22 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+				(uuid "3ceba645-b6ac-517e-8d45-7f73d5735f42")
+			)
+			(table_cell "Signals"
+				(exclude_from_sim no)
+				(at 58 67 0)
+				(size 34 14)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 2)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify right)
+				)
+				(uuid "af0c57fe-d1a4-511f-be11-cc57b7d4b99d")
+			)
+			(table_cell "2"
+				(exclude_from_sim no)
+				(at 20 74 0)
+				(size 16 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+				(uuid "6f458b34-5d28-509c-b715-619b34dbba9b")
+			)
+			(table_cell "OUT"
+				(exclude_from_sim no)
+				(at 36 74 0)
+				(size 22 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 1 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+				(uuid "209154ca-82f2-53e7-a9a5-eb534c0fc496")
+			)
+			(table_cell ""
+				(exclude_from_sim no)
+				(at 58 74 0)
+				(size 34 7)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 0 0)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify right)
+				)
+				(uuid "f6b4ad12-f354-5490-8146-6f5dc29a09af")
+			)
+			(table_cell "Everything else is ground"
+				(exclude_from_sim no)
+				(at 20 81 0)
+				(size 72 9)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 3 1)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+				(uuid "76b0b0e0-b64d-58d5-bffd-53bf7afaaf57")
+			)
+			(table_cell ""
+				(exclude_from_sim no)
+				(at 36 81 0)
+				(size 22 9)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 0 0)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+				(uuid "c760a67e-8982-5dfe-b71f-25693c0c9206")
+			)
+			(table_cell ""
+				(exclude_from_sim no)
+				(at 58 81 0)
+				(size 34 9)
+				(margins 0.9525 0.9525 0.9525 0.9525)
+				(span 0 0)
+				(fill
+					(type none)
+				)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify right)
+				)
+				(uuid "c10790a6-5b88-5456-b431-7b033b706464")
+			)
+		)
+	)
+	(global_label "IN"
+		(shape passive)
+		(at 34.92 105.46 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "13a5e582-80c7-503d-8499-732433d51ffd")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 34.92 105.46 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 34.92 110.54 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "1eb3be2d-5f29-51fc-b421-1967d1223d47")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 34.92 110.54 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(global_label "OUT"
+		(shape passive)
+		(at 34.92 108 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "ba66a894-a965-5a40-a363-b3fd96b67625")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 34.92 108 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "card:Header")
+		(at 40 108 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "6dde92fc-e94d-56ae-9f43-95fc2501bbce")
+		(property "Reference" "J1"
+			(at 38 101 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "Header"
+			(at 38 115 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "card:Header"
+			(at 40 108 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 40 108 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" ""
+			(at 40 108 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "2"
+			(uuid "cfd80528-71a0-4673-8318-cba069e6e9ad")
+		)
+		(pin "1"
+			(uuid "10b8fb67-707f-4132-83e4-a4da00e9eb49")
+		)
+		(pin "3"
+			(uuid "d7d02892-9435-4e88-8a9a-4466fbb66c9e")
+		)
+		(instances
+			(project "test-card"
+				(path "/50b53a27-1bb2-5670-bf98-820631fbd3e6"
+					(reference "J1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+)

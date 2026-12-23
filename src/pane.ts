@@ -42,7 +42,12 @@ export class Pane {
 
   /** With `keep`, the view stays as it is: for a file that was saved again. */
   show(doc: Doc | null, keep = false): void {
-    this.scene = doc && new Scene(doc);
+    this.scene =
+      doc &&
+      new Scene(doc, () => {
+        this.pictureOf = null;
+        this.draw();
+      });
     this.doc = doc;
     if (!keep) this.fit();
     this.draw();
