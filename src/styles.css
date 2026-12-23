@@ -1,4 +1,12 @@
 /* The colours, sizes and controls are those of StepView and JobView. Dark; the light theme below has to define the same colours. The drawings have theirs in colours.ts. */
+/* For names, sizes and amounts. It comes with the app: weights of 100 to 900, widths of 62 to 125 %, Latin letters. */
+@font-face {
+  font-family: "Archivo Variable";
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2") format("woff2");
+}
+
 :root {
   --bg: #14171e;
   --panel: #1a1e27;
@@ -6,17 +14,20 @@
   --line: #2b313d;
   --text: #dfe4ec;
   --muted: #8f99ab;
-  --accent: #5aa9f0;
-  --accent-2: #2a72bd;
-  --accent-2-hover: #2c77c5;
+  --brand: #2fc79b;
+  --on-brand: #06302a;
+  --accent: #2fc79b;
+  --accent-2: #2fc79b;
+  --accent-2-hover: #45d3ab;
+  --on-accent: #06302a;
 
   --hover: #283040;
   --hover-line: #3a4352;
   --hover-soft: rgba(255, 255, 255, 0.04);
   --hover-strong: rgba(255, 255, 255, 0.08);
-  --on: rgba(90, 169, 240, 0.18);
-  --on-line: rgba(90, 169, 240, 0.55);
-  --on-text: #cfe6ff;
+  --on: #06302a;
+  --on-line: #2fc79b;
+  --on-text: #c2f5e3;
 
   --floating: rgba(26, 30, 39, 0.94);
   --scrim: rgba(14, 16, 21, 0.55);
@@ -24,9 +35,10 @@
   --swatch-line: rgba(255, 255, 255, 0.25);
   --scrollbar: #2e3542;
 
-  --busy-soft: rgba(240, 191, 106, 0.16);
+  --busy-soft: rgba(229, 72, 77, 0.18);
 
   --radius: 7px;
+  --archivo: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
@@ -42,17 +54,20 @@
   --line: #d3d9e3;
   --text: #1d2430;
   --muted: #586377;
-  --accent: #1565bd;
-  --accent-2: #1f6dc2;
-  --accent-2-hover: #185ca8;
+  --brand: #2fc79b;
+  --on-brand: #06302a;
+  --accent: #0f7561;
+  --accent-2: #0f7561;
+  --accent-2-hover: #0b5748;
+  --on-accent: #ffffff;
 
   --hover: #e6eaf1;
   --hover-line: #bcc5d3;
   --hover-soft: rgba(20, 35, 60, 0.05);
   --hover-strong: rgba(20, 35, 60, 0.1);
-  --on: rgba(21, 101, 189, 0.12);
-  --on-line: rgba(21, 101, 189, 0.5);
-  --on-text: #0f4d92;
+  --on: #c2f5e3;
+  --on-line: #0f7561;
+  --on-text: #06302a;
 
   --floating: rgba(255, 255, 255, 0.95);
   --scrim: rgba(60, 72, 92, 0.35);
@@ -60,7 +75,7 @@
   --swatch-line: rgba(0, 0, 0, 0.25);
   --scrollbar: #c2cad6;
 
-  --busy-soft: rgba(214, 140, 0, 0.18);
+  --busy-soft: rgba(200, 40, 50, 0.12);
 
   color-scheme: light;
 }
@@ -87,7 +102,7 @@ button {
 button:hover { background: var(--hover); border-color: var(--hover-line); }
 button:active { transform: translateY(0.5px); }
 button:disabled { opacity: 0.45; pointer-events: none; }
-button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #fff; font-weight: 600; }
+button.primary { background: var(--accent-2); border-color: var(--accent-2); color: var(--on-accent); font-weight: 600; }
 button.primary:hover { background: var(--accent-2-hover); }
 button.small { height: 24px; padding: 0 8px; font-size: 12px; }
 button.link { display: inline; height: auto; padding: 0; border: 0; background: none; color: inherit; text-align: left; white-space: normal; }
@@ -110,9 +125,10 @@ input[type="checkbox"] { width: 15px; height: 15px; flex: none; margin: 1px 0 0;
 /* ------------------------------------------------------------------ layout */
 
 .toolbar { display: flex; align-items: center; gap: 6px; flex: none; min-height: 46px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 7px; margin-right: 10px; font-weight: 700; letter-spacing: 0.2px; color: var(--accent); }
-.brand span { color: var(--text); }
-.brand svg { width: 20px; height: 20px; }
+/* As tall as the row, up to the edges of the window. */
+.brand { display: flex; align-items: center; align-self: stretch; gap: 4px; margin: -6px 0 -6px -12px; padding: 0 9px 0 7px; font-family: var(--archivo); font-stretch: 112%; color: var(--on-brand); background: var(--brand); }
+.brand b { font-weight: 800; }
+.brand svg { width: 26px; height: 26px; }
 .spacer { flex: 1; }
 .columns { flex: 1; display: flex; min-height: 0; }
 .columns > * { min-height: 0; overflow: auto; overscroll-behavior: none; }
@@ -161,11 +177,12 @@ main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidde
 #results li[aria-selected="true"] { background: var(--on); color: var(--on-text); }
 .side { flex-basis: 270px; border-left: 1px solid var(--line); }
 .side header { display: flex; align-items: flex-start; gap: 8px; padding: 10px 6px 8px 12px; }
-.side h2 { overflow-wrap: anywhere; }
+.side h2 { overflow-wrap: anywhere; font-family: var(--archivo); font-stretch: 112%; font-weight: 700; }
 .side header .grow { padding-top: 3px; }
 .facts { display: grid; grid-template-columns: minmax(70px, auto) 1fr; gap: 5px 12px; padding: 0 12px 10px; }
 .facts dt { color: var(--muted); }
 .facts dd { overflow-wrap: anywhere; min-width: 0; }
+.facts dd, #point { font-family: var(--archivo); font-stretch: 86%; font-variant-numeric: tabular-nums; }
 .pins { padding: 0 12px; }
 .pins li { display: flex; gap: 12px; min-height: 22px; align-items: center; }
 .pins li > :first-child { flex: 0 0 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
