@@ -63,6 +63,20 @@ export function bounds(items) {
   }
   for (let i of items)
     if (i.points) i.points.forEach(([x, y]) => add(x, y));
+    else if (i.shapes || i.shift) {
+      // A pad whose copper is not around its middle.
+      const [dx, dy] = i.shift || [0, 0];
+      const outline = i.shapes?.flat() || [
+        [dx - i.w / 2, dy - i.h / 2],
+        [dx + i.w / 2, dy - i.h / 2],
+        [dx + i.w / 2, dy + i.h / 2],
+        [dx - i.w / 2, dy + i.h / 2],
+      ];
+      for (const p of outline) {
+        const [x, y] = rotate(p, i.angle);
+        add(i.x + x, i.y + y);
+      }
+    }
     else add(i.x, i.y, (i.w || i.size || 0) / 2, (i.h || i.size || 0) / 2);
   return {
     x: (left + right) / 2,
@@ -72,7 +86,7 @@ export function bounds(items) {
   };
 }
 export function sheet(name, schematic = false) {
-  return { name, schematic, parts: [], items: [], copper: [], thickness: 1.6 };
+  return { name, schematic, parts: [], items: [], copper: [] };
 }
 export function finish(doc) {
   const edges = doc.items.filter((i) => i.layer === "Edge.Cuts" && i.points);

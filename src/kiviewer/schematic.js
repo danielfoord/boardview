@@ -49,6 +49,14 @@ export function drawingRules(config) {
 }
 // Set for each sheet by schematic(). Parsing a sheet is synchronous.
 let rules = drawingRules();
+// The ids of the sheets down to this one: "/root/sheet". A file that is used
+// for more than one sheet is read once for each.
+let here = "";
+// What the file says about this use of a symbol or a sheet.
+const instance = (n) =>
+  all(get(n, "instances"), "project")
+    .flatMap((project) => all(project, "path"))
+    .find((path) => path[1] === here);
 
 // Pen width of schematic text, and the width KiCad assumes when sizing it.
 function textStyle(n) {
@@ -402,8 +410,9 @@ function symbolItems(n, part, anchors) {
   const at = xy(n),
     id = val(n, "lib_id"),
     p = props(n),
-    ref = p.Reference || "?",
-    unit = val(n, "unit") || "1",
+    use = instance(n),
+    ref = val(use, "reference") || p.Reference || "?",
+    unit = val(use, "unit") || val(n, "unit") || "1",
     style = val(n, "body_style") || val(n, "convert") || "1",
     dnp = val(n, "dnp") === "yes",
     turn = angle(n),
@@ -483,7 +492,7 @@ function symbolItems(n, part, anchors) {
   const fields = [];
   for (const property of properties(n)) {
     const isRef = property[1] === "Reference";
-    let str = property[2];
+    let str = isRef ? ref : property[2];
     if (isRef && units.size > 1) str += unitName(+unit);
     if (val(property, "show_name") === "yes") str = property[1] + ": " + str;
     const item = fieldText(property, str, place, turned, {
@@ -538,7 +547,8 @@ function symbolItems(n, part, anchors) {
           ...box,
           ref,
           value: p.Value,
-          symbolId: val(n, "uuid"),
+          // As in the board's file, which leaves out the first sheet.
+          symbolId: here.replace(/^\/[^/]*/, "") + "/" + val(n, "uuid"),
           footprint: p.Footprint || id,
           pads,
           properties: [
@@ -573,7 +583,7 @@ function sheetItems(n, doc, anchors) {
       file,
       title: named(/^sheet\s*name$/i) || stem(leaf(file)),
       uuid: val(n, "uuid"),
-      page: val(get(get(get(n, "instances"), "project"), "path"), "page"),
+      page: val(instance(n), "page"),
     });
   items.push(
     rect(
@@ -617,7 +627,9 @@ function sheetItems(n, doc, anchors) {
       { net: pin[1] },
     );
     items.push(text, outline);
-    anchors.push({ at, item: text, name: pin[1], rank: 1 });
+    // The pins of two sheets can have the same name and be of different nets.
+    const own = doc.blocks.at(-1)?.title + "/" + pin[1];
+    anchors.push({ at, item: text, name: own, rank: 1 });
     anchors.push({ at, item: outline });
   }
   return items.filter(Boolean);
@@ -666,8 +678,10 @@ function classFlag(n) {
   ].filter(Boolean);
 }
 
-export function schematic(root, name, settings = drawingRules()) {
+// `sheetPath` has the ids of the sheets down to this one.
+export function schematic(root, name, settings = drawingRules(), sheetPath) {
   rules = settings;
+  here = sheetPath || "/" + val(root, "uuid");
   const doc = sheet(name, true),
     items = doc.items;
   doc.blocks = [];

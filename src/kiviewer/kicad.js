@@ -1,16 +1,5 @@
-import { drawingRules, schematic } from "./schematic.js";
-import {
-  ignored,
-  isProject,
-  isArchive,
-  isDesign,
-  isDrawingSheet,
-  isModel,
-  normalize,
-  stem,
-  leaf,
-} from "./project-files.js";
-import { sheet, finish, pad, path, bounds, rotate } from "./model.js";
+import { schematic } from "./schematic.js";
+import { arc, sheet, finish, pad, path, bounds, rad, rotate } from "./model.js";
 import {
   all,
   angle,
@@ -20,7 +9,6 @@ import {
   hidden,
   justifyOf,
   layer,
-  parse,
   propertyList,
   props,
   pts,
@@ -28,9 +16,7 @@ import {
   val,
   xy,
 } from "./sexpr.js";
-import { drawingSheet, frame, titleFields } from "./worksheet.js";
-import { modelLibrary } from "./model-files.js";
-import { unzipSync, strFromU8 } from "fflate";
+import { titleFields } from "./worksheet.js";
 
 // Board text: the angle is already absolute, and KiCad keeps it readable.
 function label(n, move, str, attrs) {
@@ -54,64 +40,98 @@ function label(n, move, str, attrs) {
 }
 // Footprint text turns over rather than read upside down, unless unlocked.
 const upright = (a) => a - 180 * Math.floor((a + 90) / 180);
-// Sides ("F", "B") where the solder mask leaves a pad or via open.
-function openSides(layers) {
-  return ["F", "B"].filter((s) =>
-    layers?.some((l) => l === "*.Mask" || l === s + ".Mask"),
-  );
+const COPPER = /\.Cu$/;
+// The copper outlines of a pad that is not a plain rectangle, circle or oval,
+// in its own directions and around its own position.
+function padShapes(n, w, h, [ox, oy]) {
+  const kind = n[3],
+    corners = get(n, "chamfer")?.slice(1) || [],
+    [dx, dy] = xy(n, "rect_delta").map((v) => v / 2),
+    a = w / 2,
+    b = h / 2;
+  const moved = (shapes) =>
+    shapes.map((s) => s.map(([x, y]) => [x + ox, y + oy]));
+  if (kind === "trapezoid")
+    return moved([
+      [
+        [-a - dy, b + dx],
+        [a + dy, b - dx],
+        [a - dy, -b + dx],
+        [-a + dy, -b - dx],
+      ],
+    ]);
+  if (corners.length) {
+    const least = Math.min(w, h),
+      cut = least * (+val(n, "chamfer_ratio") || 0),
+      r = least * (+val(n, "roundrect_rratio") || 0);
+    // Clockwise from the top left. Each corner is left out, cut or rounded.
+    const outline = [
+      ["top_left", -1, -1, 180],
+      ["top_right", 1, -1, 270],
+      ["bottom_right", 1, 1, 0],
+      ["bottom_left", -1, 1, 90],
+    ].flatMap(([name, sx, sy, from]) => {
+      const flat = corners.includes(name),
+        k = flat ? cut : r,
+        cx = sx * (a - k),
+        cy = sy * (b - k);
+      if (!k) return [[sx * a, sy * b]];
+      return (flat ? [0, 90] : [0, 15, 30, 45, 60, 75, 90]).map((t) => [
+        cx + k * Math.cos((from + t) * rad),
+        cy + k * Math.sin((from + t) * rad),
+      ]);
+    });
+    return moved([outline]);
+  }
+  if (kind !== "custom") return;
+  // The anchor, and the drawn shapes with the width of their lines.
+  const anchor =
+    val(get(n, "options"), "anchor") === "circle"
+      ? arc([0, 0], a)
+      : [
+          [-a, -b],
+          [a, -b],
+          [a, b],
+          [-a, b],
+        ];
+  const shapes = [anchor];
+  for (const g of (get(n, "primitives") || []).slice(1)) {
+    const s = graphic(g, (p) => p, {});
+    if (!s) continue;
+    const width = +val(g, "width") || 0,
+      points = g[0] === "gr_poly" ? [...s.points, s.points[0]] : s.points;
+    if (s.fill || g[0] === "gr_poly") shapes.push(points);
+    if (width)
+      for (let i = 1; i < points.length; i++)
+        shapes.push(thick(points[i - 1], points[i], width / 2));
+  }
+  return moved(shapes);
 }
-// Vias are covered unless the board or the via itself says otherwise.
-function bareSides(n, usual) {
-  const rule = get(n, "tenting");
-  if (!rule) return usual;
-  return ["front", "back"]
-    .filter((s) => {
-      const own = val(rule, s);
-      if (own === "none") return usual.includes(s === "front" ? "F" : "B");
-      return own ? own === "no" : !rule.includes(s);
-    })
-    .map((s) => (s === "front" ? "F" : "B"));
+// A line with round ends, as an outline.
+function thick(a, b, r) {
+  const turn = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  return [
+    ...arc(b, r, turn - Math.PI / 2, Math.PI),
+    ...arc(a, r, turn + Math.PI / 2, Math.PI),
+  ];
 }
-// 3D models are placed in mm, or in inches by KiCad 5.
-const visibleModel = (n) => val(n, "hide") !== "yes" && !n.includes("hide");
-function modelOf(n) {
-  const triple = (key, other) =>
-    get(get(n, key), "xyz")?.slice(1, 4).map(Number) || other;
-  return {
-    path: n[1],
-    offset: triple("offset") || triple("at", [0, 0, 0]).map((v) => v * 25.4),
-    scale: triple("scale", [1, 1, 1]),
-    rotate: triple("rotate", [0, 0, 0]),
-  };
-}
-// Files stored in the board are compressed and wrapped in base64 text.
-function embeddedModels(root) {
-  const found = new Map();
-  for (const n of [root, ...all(root, "footprint")])
-    for (const f of all(get(n, "embedded_files"), "file")) {
-      const data = get(f, "data");
-      if (val(f, "type") === "model" && data)
-        found.set(val(f, "name"), data.slice(1).join("").replace(/\|/g, ""));
-    }
-  return found;
-}
-// A pad seen in the footprint's own directions, with its sides swapped if it
-// stands across them.
-function quarter({ w, h }, [x, y], angle) {
-  const across = Math.abs(Math.round(angle / 90)) % 2;
-  return { x, y, w: across ? h : w, h: across ? w : h };
-}
+// Every number in a drill, which can say "oval" and have an offset too.
+const drillSizes = (drill) =>
+  drill.slice(1).flatMap((v) => (Number.isFinite(+v) ? [+v] : []));
 function pcb(root, name) {
   let doc = sheet(name),
     items = doc.items;
   doc.fields = { ...titleFields(root, {}), FILENAME: name };
-  doc.embedded = embeddedModels(root);
+  // Layers can have a name of the user's.
+  doc.names = Object.fromEntries(
+    (get(root, "layers") || [])
+      .filter((l) => typeof l[3] === "string" && l[3] !== "hide")
+      .map((l) => [l[1], l[3]]),
+  );
   doc.copper = (get(root, "layers") || [])
     .filter((l) => l[1]?.endsWith(".Cu"))
     .map((l) => l[1]);
-  doc.thickness = +val(get(root, "general"), "thickness") || 1.6;
   const nets = new Map(all(root, "net").map((n) => [n[1], n[2] ?? n[1]]));
-  const bare = bareSides(get(root, "setup"), []);
   const net = (n) => {
     let v = val(n, "net");
     return (
@@ -140,7 +160,6 @@ function pcb(root, name) {
         pad(...xy(n), d, d, "", net(n), {
           layer: "Vias",
           round: true,
-          open: bareSides(n, bare),
           hole: +val(n, "drill") || d * 0.48,
         }),
       );
@@ -183,21 +202,30 @@ function pcb(root, name) {
       const key = sub[0];
       if (key === "pad") {
         const [w, h] = xy(sub, "size"),
-          side = val(sub, "layers");
-        const drill = get(sub, "drill") || [],
-          size = drill.filter((v) => Number.isFinite(+v)).map(Number);
+          layers = get(sub, "layers")?.slice(1) || [],
+          copper = layers.filter((l) => COPPER.test(l)),
+          drill = get(sub, "drill") || [],
+          size = drillSizes(drill),
+          // The copper can sit beside the hole.
+          shift = xy(drill, "offset"),
+          shapes = padShapes(sub, w, h, shift);
         const land = pad(...move(xy(sub)), w, h, sub[1], net(sub), {
           angle: angle(sub),
           round: ["circle", "oval"].includes(sub[3]),
-          radius: w * (+val(sub, "roundrect_rratio") || 0),
+          radius: Math.min(w, h) * (+val(sub, "roundrect_rratio") || 0),
           // A slot has a second size, along the pad's own vertical axis.
           hole: size[0] || 0,
           ...(size[1] && size[1] !== size[0] && { slot: size[1] }),
-          side,
-          open: openSides(get(sub, "layers")),
+          ...((shift[0] || shift[1]) && { shift }),
+          ...(shapes && { shapes }),
+          ...(copper.length === 1 &&
+            !/[*&]/.test(copper[0]) && { side: copper[0] }),
           ref,
           npth: sub[2] === "np_thru_hole",
         });
+        // An opening for paste or mask alone has no copper.
+        if (!copper.length && layers.length && !land.npth)
+          land.layer = layers[0];
         pads.push(land);
         items.push(land);
       } else if (key === "fp_text" || key === "property") {
@@ -225,16 +253,6 @@ function pcb(root, name) {
       }
     }
     const fab = shapes.filter((s) => s.layer.endsWith(".Fab"));
-    // The body outline in the footprint's own directions, for the 3D view.
-    const silk = shapes.filter((s) => s.layer.endsWith(".SilkS"));
-    const turned = (
-      fab.length ? fab : pads.length ? [...pads, ...silk] : []
-    ).map((i) =>
-      i.points
-        ? { points: i.points.map(([a, b]) => rotate([a - x, b - y], -ang)) }
-        : quarter(i, rotate([i.x - x, i.y - y], -ang), i.angle - ang),
-    );
-    const body = turned.length ? bounds(turned) : null;
     let box = bounds(fab.length ? fab : pads.length ? pads : shapes);
     if (!Number.isFinite(box.x)) box = { x, y, w: 2, h: 2 };
     doc.parts.push({
@@ -243,11 +261,8 @@ function pcb(root, name) {
       h: Math.max(1, box.h),
       ref,
       value,
-      symbolId: val(n, "path")?.split("/").at(-1),
+      symbolId: val(n, "path"),
       footprint: n[1],
-      pose: { at: [x, y], angle: ang },
-      ...(body && { body: { ...body, fab: !!fab.length } }),
-      models: all(n, "model").filter(visibleModel).map(modelOf),
       pads,
       properties: propertyList(n),
       side: l,
@@ -255,22 +270,23 @@ function pcb(root, name) {
   }
   return finish(doc);
 }
-export function readDesign(source, name, rules) {
-  const root = parse(source.trim());
+// `root` is a parsed file.
+export function readDesign(root, name, rules, sheetPath) {
   if (root[0] === "kicad_pcb") return pcb(root, name);
-  if (root[0] === "kicad_sch") return schematic(root, name, rules);
+  if (root[0] === "kicad_sch") return schematic(root, name, rules, sheetPath);
   throw Error("Expected a modern KiCad board or schematic.");
 }
 // Reconcile local labels and the qualified names assigned by PCB Editor.
 // Use numbered component pins as evidence and keep ambiguous names separate.
-function linkNets(schematic, board) {
+// `symbols` has the ids of all symbols of a reference: one for each unit.
+export function linkNets(schematic, board, symbols) {
   const byRef = new Map(board.parts.map((p) => [p.ref, p]));
   const links = new Map();
   for (const p of schematic.parts) {
     const footprint = byRef.get(p.ref);
     if (!footprint) continue;
     // A reused designator may refer to a different part on an older board.
-    if (p.symbolId && footprint.symbolId && p.symbolId !== footprint.symbolId)
+    if (footprint.symbolId && !symbols.get(p.ref)?.has(footprint.symbolId))
       continue;
     const pins = new Map(footprint.pads.map((i) => [i.num, i.net]));
     for (const pad of p.pads) {
@@ -289,261 +305,11 @@ function linkNets(schematic, board) {
       const matches = board.nets.filter((n) => n.endsWith("/" + net));
       if (matches.length === 1) links.set(net, new Set(matches));
     }
-  for (const i of schematic.items) {
+  // Hidden pins are not among the items that are drawn.
+  const pins = schematic.parts.flatMap((p) => p.pads);
+  for (const i of new Set([...schematic.items, ...pins])) {
     const candidates = links.get(i.net);
     if (candidates?.size === 1) i.net = candidates.values().next().value;
   }
   finish(schematic);
-}
-export function projectEntries(files) {
-  const entries = new Map();
-  const archives = [];
-  let total = 0;
-  function accept(name, size) {
-    if (
-      !(isDesign(name) || isDrawingSheet(name)) ||
-      ignored(name) ||
-      !normalize(name)
-    )
-      return false;
-    total += size;
-    if (total > 60 * 1024 * 1024)
-      throw Error(
-        "KiCad design files exceed 60 MB. Choose a smaller project folder.",
-      );
-    return true;
-  }
-  function add(name, bytes) {
-    const path = normalize(name);
-    if (entries.has(path))
-      throw Error(
-        "Duplicate project path " +
-          path +
-          ". Open one folder or ZIP at a time.",
-      );
-    entries.set(path, bytes);
-  }
-  for (const { name, bytes } of files) {
-    if (isArchive(name)) {
-      archives.push(bytes);
-      const selected = unzipSync(bytes, {
-        filter: (f) => accept(f.name, f.originalSize),
-      });
-      for (const [path, content] of Object.entries(selected))
-        add(path, content);
-    } else if (accept(name, bytes.length)) add(name, bytes);
-  }
-  const projects = [...entries.keys()].filter(isProject).sort();
-  if (![...entries.keys()].some((n) => /\.kicad_(pcb|sch)$/i.test(n)))
-    throw Error(
-      projects.length
-        ? "A .kicad_pro file contains project settings. Choose the containing folder or a ZIP with the board and schematic files."
-        : "No KiCad designs found. Choose a folder or ZIP containing .kicad_pcb or .kicad_sch files.",
-    );
-  return { entries, projects, archives };
-}
-
-export function openProject({ entries, projects }, project = projects[0]) {
-  const docs = [],
-    warnings = [],
-    seen = new Set();
-  const paths = [...entries.keys()].filter(
-    (n) => !isProject(n) && !isDrawingSheet(n),
-  );
-  const lower = new Map([...entries.keys()].map((p) => [p.toLowerCase(), p]));
-  const lookup = (p) => (entries.has(p) ? p : lower.get(p.toLowerCase()));
-  const directory = (p) => p.slice(0, p.lastIndexOf("/") + 1);
-  const root = project ? stem(project) : "";
-  const projectDir = directory(root);
-  const label = leaf(root);
-  const variables = new Map();
-  let rules, border;
-  if (project) {
-    if (!projects.includes(project))
-      throw Error("Select a project from this folder.");
-    try {
-      const config = JSON.parse(
-        strFromU8(entries.get(project)).replace(/^\uFEFF/, ""),
-      );
-      rules = drawingRules(config);
-      for (const [key, value] of Object.entries(config.text_variables || {}))
-        if (typeof value === "string") variables.set(key, value);
-      border = config.schematic?.page_layout_descr_file;
-    } catch {
-      warnings.push("Could not read settings from " + leaf(project) + ".");
-    }
-    variables.set("PROJECTNAME", label);
-  }
-  function expand(s, fields) {
-    return s.replace(
-      /\$\{([^}]+)\}/g,
-      (match, key) => fields?.[key] ?? variables.get(key) ?? match,
-    );
-  }
-  function visit(path, depth = 0) {
-    if (!path || seen.has(path)) return;
-    seen.add(path);
-    let doc;
-    try {
-      doc = readDesign(strFromU8(entries.get(path)), leaf(path), rules);
-    } catch (e) {
-      warnings.push(path + " — " + e.message);
-      return;
-    }
-    doc.path = path;
-    doc.depth = depth;
-    doc.displayPath = path.startsWith(projectDir)
-      ? path.slice(projectDir.length)
-      : path;
-    docs.push(doc);
-    for (const block of doc.blocks || []) {
-      const file = block.file;
-      let child = expand(file).replaceAll("\\", "/");
-      const prefix = "${KIPRJMOD}/";
-      const fromRoot = child.startsWith(prefix);
-      if (fromRoot) child = child.slice(prefix.length);
-      const target =
-        (!fromRoot && lookup(normalize(directory(path) + child))) ||
-        lookup(normalize(projectDir + child));
-      if (target && /\.kicad_sch$/i.test(target)) {
-        block.target = target;
-        visit(target, depth + 1);
-      } else warnings.push("Missing sheet " + file + " in " + doc.name);
-    }
-  }
-  // Prefer the project board and root sheet, independent of ZIP/directory order.
-  const boardPath = lookup(root + ".kicad_pcb");
-  const sheetPath = lookup(root + ".kicad_sch");
-  if (project) {
-    visit(boardPath);
-    visit(sheetPath);
-  }
-  if (projects.length < 2) {
-    paths.sort(
-      (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
-    );
-    for (const path of paths) visit(path);
-  } else if (!docs.length && !warnings.length) {
-    throw Error(
-      "No board or schematic matches " +
-        leaf(project) +
-        ". Choose the project folder directly.",
-    );
-  }
-  if (!docs.length)
-    throw Error(warnings[0] || "No readable board or schematic found.");
-  // Number the sheets, then draw their borders and title blocks.
-  let layout = drawingSheet();
-  if (border) {
-    const file = lookup(
-      normalize(projectDir + expand(border).replace(/^\$\{KIPRJMOD\}/, "")),
-    );
-    try {
-      layout = drawingSheet(strFromU8(entries.get(file)));
-    } catch {
-      warnings.push("Could not read the drawing sheet " + border + ".");
-    }
-  }
-  const byPath = new Map(docs.map((d) => [d.path, d]));
-  for (const top of docs.filter((d) => d.schematic && !d.depth)) {
-    let count = 0;
-    const found = [];
-    function walk(doc, path, name, page, parents) {
-      if (parents.includes(doc) || ++count > 5000) return;
-      if (!doc.fields["#"]) {
-        Object.assign(doc.fields, {
-          "#": page || String(count),
-          SHEETPATH: path,
-          SHEETNAME: name,
-          FILENAME: doc.name,
-        });
-        found.push(doc);
-      }
-      for (const b of doc.blocks)
-        if (byPath.has(b.target))
-          walk(
-            byPath.get(b.target),
-            path + b.title + "/",
-            b.title,
-            b.page || top.pages.get(b.uuid),
-            [...parents, doc],
-          );
-    }
-    walk(top, "/", "", top.pages.get(""), []);
-    for (const doc of found) doc.fields["##"] = String(count);
-  }
-  for (const doc of docs) {
-    const fill = (s) => expand(expand(s, doc.fields), doc.fields);
-    for (const i of doc.items) if (i.str) i.str = fill(i.str);
-    for (const part of doc.parts) {
-      if (part.value) part.value = fill(part.value);
-      for (const field of part.properties) field[1] = fill(field[1]);
-    }
-    if (doc.schematic) {
-      doc.items.push(...frame(layout, doc.page, fill, doc.fields["#"] === "1"));
-      finish(doc);
-    }
-  }
-  const boards = docs.filter((d) => !d.schematic);
-  const sheets = docs.filter((d) => d.schematic);
-  const childPaths = new Set(
-    sheets.flatMap((d) => d.blocks.map((b) => b.target)),
-  );
-  const mainBoard = boards.find((b) => b.path === boardPath) || boards[0];
-  const mainSheet =
-    sheets.find((s) => s.path === sheetPath) ||
-    sheets.find((s) => mainBoard && stem(s.path) === stem(mainBoard.path)) ||
-    sheets.find((s) => !childPaths.has(s.path)) ||
-    sheets[0];
-  for (const b of boards) {
-    b.pair =
-      sheets.find((s) => stem(s.path) === stem(b.path))?.path ||
-      mainSheet?.path;
-  }
-  for (const s of sheets) {
-    const b = boards.find((b) => stem(s.path) === stem(b.path)) || mainBoard;
-    if (b) {
-      s.pair = b.path;
-      linkNets(s, b);
-    }
-  }
-  const main = mainBoard || mainSheet;
-  return {
-    docs: [main, ...docs.filter((d) => d !== main)],
-    warnings,
-    project: label,
-  };
-}
-// Unpack only those 3D models in a ZIP that its boards use.
-export function archivedModels({ archives }, docs) {
-  const paths = new Set(
-    docs.flatMap((d) =>
-      d.parts.flatMap((p) => (p.models || []).map((m) => m.path)),
-    ),
-  );
-  const found = [];
-  if (!paths.size) return found;
-  for (const bytes of archives) {
-    const names = [];
-    unzipSync(bytes, {
-      filter(f) {
-        if (isModel(f.name) && !ignored(f.name)) names.push({ name: f.name });
-        return false;
-      },
-    });
-    const library = modelLibrary();
-    library.add(names);
-    const used = new Set([...paths].map((p) => library.find(p)?.name));
-    let total = 0;
-    const models = unzipSync(bytes, {
-      filter: (f) =>
-        used.has(f.name) && (total += f.originalSize) < 200 * 1024 * 1024,
-    });
-    for (const [name, content] of Object.entries(models))
-      found.push({ name: normalize(name), bytes: content });
-  }
-  return found;
-}
-export function loadFiles(files) {
-  return openProject(projectEntries(files)).docs;
 }
