@@ -100,4 +100,4 @@ export interface Doc {
   names?: Record<string, string>;
 }
 
-export type Selection = { type: "ref" | "net" | "sheet"; key: string };
+export type Selection = { type: "ref" | "net" | "sheet"; key: string; /** Found together with it, for a link that names more than one. */ also?: Selection[] };

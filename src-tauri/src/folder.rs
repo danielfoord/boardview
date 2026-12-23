@@ -38,17 +38,34 @@ fn walk(root: &Path, dir: &Path, depth: usize, found: &mut Vec<Project>) {
                 walk(root, &path, depth - 1, found);
             }
         } else if extension(&path) == Some("kicad_pro") {
-            found.push(Project {
-                name: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
-                folder: dir.strip_prefix(root).unwrap_or(dir).to_string_lossy().replace('\\', "/"),
-                path,
-            });
+            found.push(Project { name: name_of(&path), folder: dir.strip_prefix(root).unwrap_or(dir).to_string_lossy().replace('\\', "/"), path });
         }
     }
 }
 
-fn extension(path: &Path) -> Option<&str> {
+pub fn extension(path: &Path) -> Option<&str> {
     path.extension()?.to_str()
+}
+
+/// The project of a board or a sheet: the one with its name, or else the only one in its folder. A sheet inside
+/// another has a name of its own.
+pub fn project_of(file: &Path) -> PathBuf {
+    let own = file.with_extension("kicad_pro");
+    if own.is_file() {
+        return own;
+    }
+    let folder = file.parent().unwrap_or(file);
+    let mut others = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+    let mut others = others.by_ref().filter(|p| extension(p) == Some("kicad_pro") && p.is_file());
+    match (others.next(), others.next()) {
+        (Some(only), None) => only,
+        _ => own,
+    }
+}
+
+/// The name of a project's file, without its ending.
+pub fn name_of(project: &Path) -> String {
+    project.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Only files of KiCad, so that the page can't ask for anything else.
@@ -76,6 +93,20 @@ mod tests {
         assert_eq!(names, [("one", "a"), ("two", "b/board/main")]);
         std::fs::remove_dir_all(&root).unwrap();
         assert!(projects(&root).is_err());
+    }
+
+    #[test]
+    fn a_sheet_belongs_to_the_only_project_beside_it() {
+        let root = std::env::temp_dir().join(format!("boardview-project-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = |name: &str| root.join(name);
+        std::fs::write(file("main.kicad_pro"), "{}").unwrap();
+        assert_eq!(project_of(&file("main.kicad_pcb")), file("main.kicad_pro"));
+        assert_eq!(project_of(&file("power.kicad_sch")), file("main.kicad_pro"));
+        std::fs::write(file("other.kicad_pro"), "{}").unwrap();
+        assert_eq!(project_of(&file("other.kicad_pcb")), file("other.kicad_pro"));
+        assert_eq!(project_of(&file("power.kicad_sch")), file("power.kicad_pro"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

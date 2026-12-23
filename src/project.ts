@@ -50,7 +50,8 @@ export async function openProject(path: string, read: Read): Promise<Project> {
   try {
     config = JSON.parse((await text(path)).replace(/^\uFEFF/, ""));
   } catch (e) {
-    problem(leaf(path), e);
+    // It only has settings. A link can be to a board alone.
+    if (!/No such file|cannot find/i.test(String(e))) problem(leaf(path), e);
   }
   const variables: Fields = { PROJECTNAME: name };
   for (const [key, value] of Object.entries(config.text_variables ?? {})) if (typeof value === "string") variables[key] = value;

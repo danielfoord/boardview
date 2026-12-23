@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { layerColour, type Theme } from "./colours.ts";
+import { chosen, type Link } from "./link.ts";
 import { Pane } from "./pane.ts";
 import { at, blockAt } from "./pick.ts";
 import { openProject, type Project } from "./project.ts";
@@ -91,11 +92,15 @@ function look(): void {
 const sheet = () => panes.schematic.doc;
 const has = (doc: Doc, s: Selection) => (s.type === "net" ? doc.nets.includes(s.key) : s.type === "ref" ? doc.parts.some((p) => p.ref === s.key) : false);
 
-function boxOf(doc: Doc, s: Selection): Box | null {
-  const boxes: Box[] = s.type === "ref" ? doc.parts.filter((p) => p.ref === s.key) : [];
-  if (s.type === "net")
+const all = (s: Selection): Selection[] => [s, ...(s.also ?? [])];
+
+function boxOf(doc: Doc, selected: Selection): Box | null {
+  const keys = (type: Selection["type"]) => new Set(all(selected).filter((s) => s.type === type).map((s) => s.key));
+  // A net can be all over the board. With a part, the part is where to look.
+  const refs = keys("ref"), nets = keys("net"), boxes: Box[] = doc.parts.filter((p) => refs.has(p.ref));
+  if (!boxes.length)
     for (const i of doc.items as Item[]) {
-      if (i.net !== s.key || i.zone) continue;
+      if (!i.net || !nets.has(i.net) || i.zone) continue;
       for (const [x, y] of i.points ?? [[i.x, i.y]]) boxes.push({ x: x!, y: y!, w: 0, h: 0 });
     }
   if (!boxes.length) return null;
@@ -145,17 +150,18 @@ function showDetail(): void {
   const side = $("#detail");
   side.hidden = !selection;
   if (!selection || !project) return;
-  const { type, key } = selection;
+  const { type, key, also = [] } = selection;
   const close = el("button", { class: "icon", title: "Close (Esc)", "aria-label": "Close" });
   close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   close.addEventListener("click", () => select(null));
-  const head = (title: string, about: string) => el("header", {}, el("div", { class: "grow" }, el("h2", {}, title), el("div", { class: "muted" }, about)), close);
   const facts = (list: [string, string | undefined][]) => el("dl", { class: "facts" }, ...list.filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v!)]));
   const link = (to: Selection, text = to.key) => {
     const b = el("button", { class: "link" }, text);
     b.addEventListener("click", () => select(to));
     return b;
   };
+  const others = also.length ? [el("div", { class: "muted" }, "With ", ...also.flatMap((s, n) => [...(n ? [", "] : []), link(s)]))] : [];
+  const head = (title: string, about: string) => el("header", {}, el("div", { class: "grow" }, el("h2", {}, title), el("div", { class: "muted" }, about), ...others), close);
   const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 
   if (type === "sheet") {
@@ -263,7 +269,8 @@ function showProject(next: Project, keep: boolean): void {
   const parts = new Set([...next.sheets, ...(next.board ? [next.board] : [])].flatMap((d) => d.parts.map((p) => p.ref)));
   const nets = next.board?.nets ?? [...new Set(next.sheets.flatMap((s) => s.nets))];
   $("#about").textContent = [next.name, count(parts.size, "part"), count(nets.length, "net"), ...(next.board?.copper.length ? [count(next.board.copper.length, "copper layer")] : []), count(next.sheets.length, "sheet")].join(" · ");
-  notice(next.problems.join("\n"));
+  notice([...next.problems, ...(refused ? [refused] : [])].join("\n"));
+  refused = "";
   log(`showing ${$("#about").textContent}${next.problems.length ? ` · problems: ${next.problems.join("; ")}` : ""}`);
 }
 
@@ -274,17 +281,63 @@ function notice(text: string): void {
 $("#notice button").addEventListener("click", () => notice(""));
 
 let turn = 0;
-async function load(next: string, keep = false): Promise<void> {
+async function load(next: string, keep = false, link: Link | null = null): Promise<void> {
   const mine = ++turn;
   path = next;
   for (const b of document.querySelectorAll<HTMLElement>("#projects button")) b.toggleAttribute("aria-current", b.dataset.project === next);
   await invoke("open_project", { path: next });
   const read = (file: string) => invoke<ArrayBuffer>("read_file", { path: file });
   const loaded = await openProject(next, read);
-  if (mine === turn) showProject(loaded, keep && project !== null);
+  if (mine !== turn) return;
+  showProject(loaded, keep && project !== null);
+  if (link) follow(link);
 }
 
-function showFolder(next: Folder | null, keep = false): void {
+/** Shows what a link asks for in the project that was loaded for it. */
+function follow(link: Link): void {
+  const file = link.file.split(/[\\/]/).at(-1)!;
+  if (file.endsWith(".kicad_pcb") && layout === "schematic") showLayout("both");
+  if (file.endsWith(".kicad_sch")) {
+    if (layout === "board") showLayout("both");
+    const named = project!.sheets.find((s) => s.name === file);
+    if (named) showSheet(named);
+  }
+  const { selection: wanted, missing } = chosen(link, project!);
+  // The sizes of the drawings are known once the page is laid out.
+  requestAnimationFrame(() => {
+    select(wanted);
+    if (missing) notice([...project!.problems, missing].join("\n"));
+    log(`opened a link: ${wanted ? all(wanted).map((s) => s.key).join(", ") : "nothing selected"}${missing && `. ${missing}`}`);
+  });
+}
+
+type Asked = { open: Link } | { refused: string };
+let started = false;
+/** Why the link that started the app can't be opened. It is still said once the last folder shows. */
+let refused = "";
+/** Links that came in. The first time there is an answer without any too: then it is the last folder. */
+async function openLinks(links: Asked[]): Promise<void> {
+  const first = !started, last = links.at(-1);
+  started = true;
+  const link = last && "open" in last ? last.open : null;
+  try {
+    if (link) {
+      // The folder stays if the project is in it.
+      const known = folder?.projects.some((p) => p.path === link.project), path = known ? folder!.path : link.project.replace(/[\\/][^\\/]*$/, "") || "/";
+      showFolder(await invoke<Folder>("open_folder", { path, project: link.project }), false, link);
+    } else if (first) await invoke<Folder | null>("first_folder").then((f) => showFolder(f));
+  } catch (e) {
+    if (first) showFolder(null);
+    notice(String(e));
+  }
+  if (last && "refused" in last) {
+    if (first) refused = last.refused;
+    notice(last.refused);
+    log(`refused a link: ${last.refused}`);
+  }
+}
+
+function showFolder(next: Folder | null, keep = false, link: Link | null = null): void {
   folder = next;
   const some = Boolean(next?.projects.length);
   $("#nav").hidden = !some;
@@ -308,7 +361,7 @@ function showFolder(next: Folder | null, keep = false): void {
     if (next) log(`showing no projects in ${next.name}`);
     return;
   }
-  void load(next.project, keep && next.project === path);
+  void load(next.project, keep && next.project === path, link);
 }
 
 async function openFolder(from: string): Promise<void> {
@@ -454,7 +507,4 @@ void listen<string>("file-changed", () => {
 
 showLayout(layout);
 flip(false);
-void invoke<Folder | null>("first_folder").then(showFolder, (e) => {
-  showFolder(null);
-  notice(String(e));
-});
+void listen<Asked[]>("open-links", ({ payload }) => void openLinks(payload)).then(() => emit("ready"));
