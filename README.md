@@ -1,3 +1,5 @@
+![BoardView: Find it on the board.](docs/banner.png)
+
 # BoardView
 
 Shows KiCad boards and schematics, side by side. Click a part in one and it is found in the other.
