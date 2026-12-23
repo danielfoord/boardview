@@ -1,0 +1,122 @@
+export const rad = Math.PI / 180;
+export const rotate = ([x, y], a = 0) => [
+  x * Math.cos(a * rad) - y * Math.sin(a * rad),
+  x * Math.sin(a * rad) + y * Math.cos(a * rad),
+];
+export const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+export const path = (points, layer, width = 0.15, attrs = {}) => ({
+  points,
+  layer,
+  width,
+  ...attrs,
+});
+// Repeat the first point at the end.
+export const closed = (points) => [...points, points[0]];
+export const rect = (x, y, w, h, layer, width, attrs) =>
+  path(
+    [
+      [x - w / 2, y - h / 2],
+      [x + w / 2, y - h / 2],
+      [x + w / 2, y + h / 2],
+      [x - w / 2, y + h / 2],
+      [x - w / 2, y - h / 2],
+    ],
+    layer,
+    width,
+    attrs,
+  );
+export const text = (x, y, str, size, attrs = {}) => ({
+  x,
+  y,
+  str,
+  size,
+  layer: "F.SilkS",
+  ...attrs,
+});
+export const pad = (x, y, w, h, num, net, attrs = {}) => ({
+  x,
+  y,
+  w,
+  h,
+  num,
+  net,
+  layer: "Pads",
+  ...attrs,
+});
+export function arc(center, r, from = 0, sweep = Math.PI * 2) {
+  const n = Math.max(8, Math.ceil(Math.abs(sweep) * 12));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    let a = from + (i / n) * sweep;
+    return [center[0] + r * Math.cos(a), center[1] + r * Math.sin(a)];
+  });
+}
+export function bounds(items) {
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  function add(x, y, w = 0, h = 0) {
+    left = Math.min(left, x - w);
+    right = Math.max(right, x + w);
+    top = Math.min(top, y - h);
+    bottom = Math.max(bottom, y + h);
+  }
+  for (let i of items)
+    if (i.points) i.points.forEach(([x, y]) => add(x, y));
+    else add(i.x, i.y, (i.w || i.size || 0) / 2, (i.h || i.size || 0) / 2);
+  return {
+    x: (left + right) / 2,
+    y: (top + bottom) / 2,
+    w: right - left,
+    h: bottom - top,
+  };
+}
+export function sheet(name, schematic = false) {
+  return { name, schematic, parts: [], items: [], copper: [], thickness: 1.6 };
+}
+export function finish(doc) {
+  const edges = doc.items.filter((i) => i.layer === "Edge.Cuts" && i.points);
+  doc.box = bounds(edges.length ? edges : doc.items);
+  if (doc.page && !doc.items.length) doc.box = { x: 0, y: 0, w: 0, h: 0 };
+  if (!Number.isFinite(doc.box.x + doc.box.y + doc.box.w + doc.box.h))
+    throw Error("No displayable geometry in " + doc.name);
+  if (doc.page) {
+    // Show the whole page, and anything placed outside it.
+    const { w, h } = doc.page;
+    doc.box = bounds([doc.box, { x: w / 2, y: h / 2, w, h }]);
+  }
+  doc.box.w = Math.max(doc.box.w, 1);
+  doc.box.h = Math.max(doc.box.h, 1);
+  doc.layers = [...new Set(doc.items.map((i) => i.layer))];
+  doc.nets = [...new Set(doc.items.map((i) => i.net).filter(Boolean))].sort(
+    sort,
+  );
+  doc.parts.sort((a, b) => sort(a.ref, b.ref));
+  return doc;
+}
+const collator = new Intl.Collator("en", { numeric: true });
+export const sort = (a, b) => collator.compare(a, b);
+export function contours(items) {
+  let segments = items
+      .filter((i) => i.layer === "Edge.Cuts" && i.points?.length)
+      .map((i) => i.points.slice()),
+    out = [];
+  while (segments.length) {
+    let p = segments.pop();
+    while (dist(p[0], p.at(-1)) > 0.02) {
+      let index = segments.findIndex(
+        (s) => dist(s[0], p.at(-1)) < 0.02 || dist(s.at(-1), p.at(-1)) < 0.02,
+      );
+      if (index < 0) break;
+      let [s] = segments.splice(index, 1);
+      if (dist(s[0], p.at(-1)) > 0.02) s.reverse();
+      for (let j = 1; j < s.length; j++) p.push(s[j]);
+    }
+    if (p.length > 2 && dist(p[0], p.at(-1)) <= 0.02) out.push(p);
+  }
+  return out.sort((a, b) => {
+    let A = bounds([{ points: a }]),
+      B = bounds([{ points: b }]);
+    return B.w * B.h - A.w * A.h;
+  });
+}
