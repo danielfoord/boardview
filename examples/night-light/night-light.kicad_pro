@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "filename": "night-light.kicad_pro",
+    "version": 3
+  },
+  "board": {},
+  "schematic": {},
+  "sheets": [
+    [
+      "fb80fc04-e46a-5fbe-8f23-4fa9a43c55b2",
+      "Root"
+    ],
+    [
+      "157eae97-6700-5aee-8350-6f09a0f21413",
+      "Left"
+    ],
+    [
+      "a403b165-bedd-548f-a884-57f899ba079e",
+      "Right"
+    ]
+  ],
+  "text_variables": {}
+}

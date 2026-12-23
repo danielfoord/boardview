@@ -1,0 +1,156 @@
+// Reads a project: its board, and its schematic with every sheet as often as it is used.
+import { linkNets, readDesign } from "./kiviewer/kicad.js";
+import { finish } from "./kiviewer/model.js";
+import { leaf, stem } from "./kiviewer/project-files.js";
+import { drawingRules } from "./kiviewer/schematic.js";
+import { parse, val } from "./kiviewer/sexpr.js";
+import { decodeName } from "./kiviewer/stroke-font.js";
+import { drawingSheet, frame } from "./kiviewer/worksheet.js";
+import type { Block, Doc } from "./types.ts";
+
+export interface Project {
+  name: string;
+  board: Doc | null;
+  /** In the order of the schematic, from the first sheet down. */
+  sheets: Doc[];
+  /** What could not be read. */
+  problems: string[];
+}
+
+/** Gives a file's contents. Fails if there is none. */
+export type Read = (path: string) => Promise<ArrayBuffer | Uint8Array>;
+
+/** A sheet that is used again and again inside itself has to end somewhere. */
+const MOST_SHEETS = 1000;
+
+type Fields = Record<string, string>;
+type Raw = Doc & { fields: Fields; pages: Map<string, string> };
+
+const slashes = (path: string) => path.replaceAll("\\", "/");
+const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+
+/** Where a sheet's file is, from the folder of the file that names it. */
+export function resolve(folder: string, file: string): string {
+  file = slashes(file);
+  const parts = /^(\/|[a-z]:\/)/i.test(file) ? [] : folder.split("/").slice(0, -1);
+  for (const part of file.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+}
+
+export async function openProject(path: string, read: Read): Promise<Project> {
+  path = slashes(path);
+  const problems: string[] = [], folder = folderOf(path), name = stem(leaf(path));
+  const text = async (file: string) => new TextDecoder().decode(await read(file));
+  const problem = (what: string, e: unknown) => problems.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+
+  let config: Record<string, any> = {};
+  try {
+    config = JSON.parse((await text(path)).replace(/^\uFEFF/, ""));
+  } catch (e) {
+    problem(leaf(path), e);
+  }
+  const variables: Fields = { PROJECTNAME: name };
+  for (const [key, value] of Object.entries(config.text_variables ?? {})) if (typeof value === "string") variables[key] = value;
+  const expand = (s: string, fields: Fields = {}): string => s.replace(/\$\{([^}]+)\}/g, (all, key) => fields[key] ?? variables[key] ?? all);
+  const rules = drawingRules(config);
+
+  // Each file is read and taken apart once, however many sheets it is used for.
+  const files = new Map<string, Promise<unknown>>();
+  const parsed = (file: string) => {
+    if (!files.has(file)) files.set(file, text(file).then((t) => parse(t.trim())));
+    return files.get(file)!;
+  };
+
+  const readBoard = async (): Promise<Raw | null> => {
+    const file = `${stem(path)}.kicad_pcb`;
+    let root;
+    try {
+      root = await parsed(file);
+    } catch (e) {
+      // A project can be without a board, or without a schematic.
+      if (!/No such file|cannot find/i.test(String(e))) problem(leaf(file), e);
+      return null;
+    }
+    try {
+      return Object.assign(readDesign(root, leaf(file)) as unknown as Raw, { path: file, title: "Board", depth: 0, pageNumber: "" });
+    } catch (e) {
+      problem(leaf(file), e);
+      return null;
+    }
+  };
+
+  const sheets: Raw[] = [];
+  /** `above` are the ids and names of the sheets down to this one, and `inside` their files. */
+  const readSheet = async (file: string, title: string, above: { path: string; names: string }, inside: string[], page?: string): Promise<string | undefined> => {
+    if (sheets.length >= MOST_SHEETS || inside.includes(file)) return;
+    let doc: Raw, at: string;
+    try {
+      const root = await parsed(file);
+      at = above.path || `/${val(root as never, "uuid")}`;
+      doc = readDesign(root, leaf(file), rules, at) as unknown as Raw;
+    } catch (e) {
+      if (inside.length || !/No such file|cannot find/i.test(String(e))) problem(leaf(file), e);
+      return;
+    }
+    Object.assign(doc, { path: at, title, depth: inside.length });
+    sheets.push(doc);
+    const number = page ?? (inside.length ? undefined : doc.pages.get("")) ?? String(sheets.length);
+    Object.assign(doc, { pageNumber: number });
+    Object.assign(doc.fields, { "#": number, SHEETPATH: above.names, SHEETNAME: inside.length ? title : "", FILENAME: doc.name });
+    const first = sheets[0]!;
+    for (const block of (doc.blocks ?? []) as Block[]) {
+      const name = expand(block.file).replace(/^\$\{KIPRJMOD\}\//, folder);
+      const next = { path: `${at}/${block.uuid}`, names: `${above.names}${block.title}/` };
+      block.target = await readSheet(resolve(folderOf(file), name), block.title, next, [...inside, file], block.page ?? first.pages.get(block.uuid));
+    }
+    return at;
+  };
+  /** KiCad 10 can have more than one sheet at the top. */
+  const tops: { filename?: string; name?: string }[] = config.schematic?.top_level_sheets ?? [];
+  const readSheets = async () => {
+    const list = tops.filter((t) => t.filename);
+    if (!list.length) list.push({ filename: `${name}.kicad_sch` });
+    for (const top of list) await readSheet(resolve(folder, top.filename!), top.name || name, { path: "", names: "/" }, []);
+  };
+
+  const [board] = await Promise.all([readBoard(), readSheets()]);
+
+  // The border and the title block, KiCad's own or the project's.
+  let border = drawingSheet();
+  const own: string | undefined = config.schematic?.page_layout_descr_file;
+  if (own && sheets.length) {
+    try {
+      border = drawingSheet(await text(resolve(folder, expand(own).replace(/^\$\{KIPRJMOD\}\//, folder))));
+    } catch (e) {
+      problem(leaf(own), e);
+    }
+  }
+  const fill = (doc: Raw) => {
+    const filled = (s: string) => expand(expand(s, doc.fields), doc.fields);
+    for (const i of doc.items) if (i.str) i.str = filled(i.str);
+    for (const p of doc.parts) {
+      if (p.value) p.value = filled(p.value);
+      for (const field of p.properties) field[1] = filled(field[1]);
+    }
+    return filled;
+  };
+  // "{slash}" and the like in names of nets.
+  for (const doc of board ? [board, ...sheets] : sheets) {
+    for (const i of new Set([...doc.items, ...doc.parts.flatMap((p) => p.pads)])) if (i.net?.includes("{")) i.net = decodeName(i.net);
+    if (doc === board) finish(doc);
+  }
+  if (board) fill(board);
+  const symbols = new Map<string, Set<string>>();
+  for (const s of sheets) for (const p of s.parts) symbols.set(p.ref, (symbols.get(p.ref) ?? new Set()).add(p.symbolId!));
+  for (const s of sheets) {
+    s.fields["##"] = String(sheets.length);
+    s.items.push(...(frame(border, s.page as never, fill(s), s.pageNumber === "1") as never[]));
+    if (board) linkNets(s, board, symbols);
+    else finish(s);
+  }
+  if (!board && !sheets.length && !problems.length) problems.push(`There is no board or schematic next to ${leaf(path)}.`);
+  return { name, board, sheets, problems };
+}

@@ -1,0 +1,101 @@
+mod folder;
+#[cfg(target_os = "macos")]
+mod menu;
+mod settings;
+mod theme;
+mod watch;
+
+use serde::Serialize;
+use settings::Settings;
+use std::path::{Path, PathBuf};
+use tauri::ipc::Response;
+use tauri::{AppHandle, Emitter};
+
+/// An opened folder, as the page gets it.
+#[derive(Serialize)]
+struct Folder {
+    path: PathBuf,
+    name: String,
+    projects: Vec<folder::Project>,
+    /// The project to show.
+    project: Option<PathBuf>,
+}
+
+/// The folder given on the command line, or else the one that was open last.
+#[tauri::command(async)]
+fn first_folder(app: AppHandle) -> Result<Option<Folder>, String> {
+    let given = std::env::args_os().nth(1).map(PathBuf::from).map(|p| from_command_line(&p));
+    let Some(path) = given.or_else(|| saved(&app).folder.filter(|f| f.is_dir())) else { return Ok(None) };
+    open_folder(app, path).map(Some)
+}
+
+#[tauri::command(async)]
+fn open_folder(app: AppHandle, path: PathBuf) -> Result<Folder, String> {
+    let projects = folder::projects(&path)?;
+    let mut settings = saved(&app);
+    settings.project = settings.project.filter(|last| projects.iter().any(|p| p.path == *last));
+    settings.folder = Some(path.clone());
+    save(&app, &settings);
+    let project = settings.project.or_else(|| projects.first().map(|p| p.path.clone()));
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    Ok(Folder { path, name, projects, project })
+}
+
+/// Call before reading a project's files: from here on the app looks for changes of those only.
+#[tauri::command(async)]
+fn open_project(app: AppHandle, path: PathBuf) {
+    watch::clear(&app);
+    save(&app, &Settings { project: Some(path), ..saved(&app) });
+}
+
+/// A file of the open project. It is looked at for changes from now on.
+#[tauri::command(async)]
+fn read_file(app: AppHandle, path: PathBuf) -> Result<Response, String> {
+    folder::check(&path)?;
+    watch::start(&app, &path);
+    std::fs::read(&path).map(Response::new).map_err(|e| e.to_string())
+}
+
+/// The page reports what it shows and what went wrong. It has no console that anyone sees.
+#[tauri::command]
+fn log(message: String) {
+    eprintln!("[boardview] {message}");
+}
+
+fn saved(app: &AppHandle) -> Settings {
+    settings::dir(app).map(|d| Settings::read(&d)).unwrap_or_default()
+}
+
+fn save(app: &AppHandle, settings: &Settings) {
+    if let Some(Err(e)) = settings::dir(app).map(|d| settings.write(&d)) {
+        eprintln!("[boardview] could not save the settings: {e}");
+    }
+}
+
+/// A full path, as the folder is remembered. For a file it is the folder that the file is in.
+fn from_command_line(path: &Path) -> PathBuf {
+    // An AppImage starts the app in a folder of its own, and says where the user was.
+    let here = std::env::var_os("APPIMAGE").and_then(|_| std::env::var_os("OWD")).map(PathBuf::from);
+    let path = here.map_or_else(|| path.to_path_buf(), |h| h.join(path));
+    let path = std::path::absolute(&path).unwrap_or(path);
+    if path.is_file() { path.parent().map(Path::to_path_buf).unwrap_or(path) } else { path }
+}
+
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(watch::Watch::default())
+        .setup(|app| {
+            theme::init(app.handle());
+            watch::run(app.handle().clone());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![first_folder, open_folder, open_project, read_file, log, theme::set_theme]);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::create).on_menu_event(|app, event| {
+        let _ = app.emit("menu", event.id().0.as_str());
+    });
+
+    builder.run(tauri::generate_context!()).expect("error while running BoardView");
+}

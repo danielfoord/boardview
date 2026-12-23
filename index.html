@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BoardView</title>
+    <link rel="icon" href="data:," />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M6 8h1.5L9 9.5M6 16h1.5L9 14.5M18 8h-1.5L15 9.5M18 16h-1.5L15 14.5"/></svg>
+        <span>BoardView</span>
+      </div>
+      <button id="open" title="Open a folder with KiCad projects (⌘O)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button>
+      <div class="group" id="layout" role="group" aria-label="What is shown">
+        <button data-layout="board" title="Board (⌘1)">Board</button>
+        <button data-layout="schematic" title="Schematic (⌘2)">Schematic</button>
+        <button data-layout="both" title="Both (⌘3)">Both</button>
+      </div>
+      <div class="group" id="sides" role="group" aria-label="Side of the board">
+        <button data-side="front" title="The board from the front (⇧⌘F)">Front</button>
+        <button data-side="back" title="The board from the back (⇧⌘F)">Back</button>
+      </div>
+      <button id="fit" title="Show everything (⌘0)">Fit</button>
+      <div class="spacer"></div>
+      <div class="finder">
+        <input type="search" id="search" placeholder="Find a part or net" title="Find by reference, value, name or net (⌘F)" aria-label="Find a part or net" role="combobox" aria-expanded="false" aria-controls="results" autocomplete="off" spellcheck="false" />
+        <ul id="results" role="listbox" aria-label="Found" hidden></ul>
+      </div>
+      <button id="theme" class="icon"></button>
+    </header>
+    <div id="notice" class="notice" role="status" hidden><span class="grow"></span><button class="small">Close</button></div>
+    <div class="columns">
+      <nav id="nav" class="nav" aria-label="Projects, sheets and layers" hidden>
+        <h2 class="head">Projects</h2>
+        <div id="projects"></div>
+        <h2 class="head" id="sheets-head">Sheets</h2>
+        <div id="sheets"></div>
+        <h2 class="head" id="layers-head">Board layers</h2>
+        <div id="layers" class="layers"></div>
+      </nav>
+      <main id="main">
+        <section id="board" class="pane" aria-label="Board"><canvas></canvas><p class="none">This project has no board.</p></section>
+        <div class="split" id="split"></div>
+        <section id="schematic" class="pane" aria-label="Schematic"><canvas></canvas><p class="none">This project has no schematic.</p></section>
+        <div id="empty" class="empty" hidden><p></p><button class="primary">Open Folder…</button></div>
+      </main>
+      <aside id="detail" class="side" aria-label="Details" hidden></aside>
+    </div>
+    <footer class="status"><span id="about" class="name"></span><span class="grow"></span><span id="point"></span></footer>
+  </body>
+</html>
