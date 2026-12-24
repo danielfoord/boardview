@@ -88,6 +88,8 @@ devbox run changelog    # what the next release will say
 
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
+- `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, folders
+  and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).
 - `examples/night-light` is a made-up board that the tests use. It has a sheet that is used twice, a part in three units, and pads that are custom, cut, slanted or beside their hole.
 - `examples/test-card` is another, with every kind of dimension, tables, boxes with text, pictures, and pads and vias with their own copper on each layer.
