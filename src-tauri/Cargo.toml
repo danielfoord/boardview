@@ -20,7 +20,7 @@ tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Reads the parts and works orders of a JobView project.
-jobview-project = { git = "https://github.com/danielfoord/jobview", rev = "5f3fb44ed81c1392b6d13a1d82e813b8c2d9e5de" }
+jobview-project = { git = "https://github.com/danielfoord/jobview", rev = "1166f544a67bbaa8426ae3450f55c13f961f619f" }
 
 # The drawing is done by the page. Without this the build folder takes gigabytes.
 [profile.dev]
