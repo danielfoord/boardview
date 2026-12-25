@@ -213,6 +213,7 @@ main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidde
 .pins { padding: 0 12px; }
 .pins li { display: flex; gap: 12px; min-height: 22px; align-items: center; }
 .pins li > :first-child { flex: 0 0 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
+div.pins { padding-bottom: 10px; }
 .pins button.link { color: var(--accent); overflow-wrap: anywhere; }
 
 /* ----------------------------------------------------------------- updates */

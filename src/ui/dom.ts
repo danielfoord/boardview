@@ -14,3 +14,13 @@ export function el(tag: string, set: Record<string, string> = {}, ...inside: (No
   e.append(...inside);
   return e;
 }
+
+/** JobView's mark, for a button that opens it. It is in index.html. */
+export function jobviewMark(): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#jobview");
+  svg.append(use);
+  return svg;
+}

@@ -2,6 +2,7 @@
 
 import type { Doc, Part, Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
+import { jobviewFacts } from "./jobview.ts";
 import { sheet, shown } from "./shown.ts";
 
 interface Ways {
@@ -60,6 +61,7 @@ export function showDetail(to: Ways): void {
       ["Sheet", drawn.length ? on : shown.project.sheets.length ? "Not in the schematic" : undefined],
       ...fields,
     ]),
+    ...(placed.length ? [jobviewFacts(shown.project.board!.path, key, facts)] : []),
     el("h3", { class: "head" }, "Pins"),
     el("ul", { class: "pins" }, ...[...pins].sort((a, b) => byNumber(a[0], b[0])).map(([n, net]) => el("li", {}, el("span", {}, n), net ? link({ type: "net", key: net }) : el("span", { class: "muted" }, "–")))),
   );

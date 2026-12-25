@@ -1,4 +1,5 @@
 mod folder;
+mod jobview;
 mod link;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -99,11 +100,13 @@ pub fn run() {
         .manage(link::Links::default())
         .plugin(tauri_plugin_dialog::init())
         .manage(watch::Watch::default())
+        .manage(jobview::Projects::default())
         .manage(updates::Offer::default())
         .setup(|app| {
             theme::init(app.handle());
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             watch::run(app.handle().clone());
+            jobview::run(app.handle().clone());
             link::run(app.handle());
             Ok(())
         })
@@ -113,6 +116,8 @@ pub fn run() {
             open_project,
             read_file,
             log,
+            jobview::jobview_component,
+            jobview::show_in_jobview,
             theme::set_theme,
             updates::about_updates,
             updates::set_auto_update,

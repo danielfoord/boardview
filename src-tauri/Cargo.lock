@@ -152,6 +152,7 @@ dependencies = [
 name = "boardview"
 version = "0.0.0"
 dependencies = [
+ "jobview-project",
  "serde",
  "serde_json",
  "tauri",
@@ -317,6 +318,15 @@ name = "cfg_aliases"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
+name = "chrono"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "combine"
@@ -1467,6 +1477,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -1584,6 +1596,28 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jobview-domain"
+version = "0.0.0"
+source = "git+https://github.com/danielfoord/jobview?rev=0e55740a78b242345ea130ce0aabf7fdfa43c75d#0e55740a78b242345ea130ce0aabf7fdfa43c75d"
+dependencies = [
+ "chrono",
+ "indexmap 2.15.0",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "jobview-project"
+version = "0.0.0"
+source = "git+https://github.com/danielfoord/jobview?rev=0e55740a78b242345ea130ce0aabf7fdfa43c75d#0e55740a78b242345ea130ce0aabf7fdfa43c75d"
+dependencies = [
+ "indexmap 2.15.0",
+ "jobview-domain",
+ "serde",
+ "toml",
 ]
 
 [[package]]
@@ -1861,6 +1895,15 @@ name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+]
 
 [[package]]
 name = "num_enum"
