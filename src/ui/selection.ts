@@ -6,6 +6,7 @@ import type { View } from "../scene.ts";
 import type { Box, Doc, Item, Selection } from "../types.ts";
 import { showDetail } from "./detail.ts";
 import { $ } from "./dom.ts";
+import { onJobviewChange } from "./jobview.ts";
 import { isOn, layersOf, look } from "./layers.ts";
 import { panes, sheet, shown } from "./shown.ts";
 
@@ -68,6 +69,7 @@ for (const pane of Object.values(panes)) {
 }
 
 export const drawDetail = () => showDetail({ select, showSheet });
+onJobviewChange(drawDetail);
 
 export function showSheet(next: Doc | null, keep = false): void {
   const pane = panes.schematic, before = pane.doc;

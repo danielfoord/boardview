@@ -53,6 +53,13 @@ devbox run dev                      # the last folder
 devbox run dev /path/to/a/folder    # a folder
 ```
 
+### Parts and works orders
+
+If the board belongs to a [JobView](https://github.com/danielfoord/jobview) project, the details of a component say which part
+it is there, what it costs, whether it is here, and which works order solders the board. One that isn't on the parts list says
+so. On macOS, **Open in JobView** shows the part there (JobView 0.7 or later). BoardView only reads the project, and follows it
+when it changes.
+
 ### Links from other apps
 
 `boardview://open?file=/full/path/main.kicad_pcb&part=U3&net=GND` opens the board, selects the part and the net, and
@@ -66,7 +73,7 @@ macOS only, and only once the app has been built and opened.
 ## What isn't there
 
 - Rule checks, 3D and measuring. KiCad does those.
-- MCP, and links to other apps.
+- MCP.
 - Pictures other than PNG and JPEG, and very large ones. It says so where there is one.
 - Sums in cells of tables (`@{…}`), and tables and boxes with text inside a symbol.
 - Dimensions from KiCad 5 say what the file says. KiCad now writes them in inches.
@@ -87,6 +94,7 @@ devbox run changelog    # what the next release will say
 ```
 
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
+- `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, folders
   and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
