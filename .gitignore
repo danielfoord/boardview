@@ -5,5 +5,6 @@ src-tauri/gen/schemas/
 .DS_Store
 *.log
 .devbox/
+.codegraph/
 .rustup/
 LICENSES.txt
