@@ -248,8 +248,11 @@ mod tests {
     fn a_project_with_a_design_is_read() {
         let (lamp, projects) = (Lamp::new("design"), Projects::default());
         std::fs::create_dir_all(lamp.0.join("work/designs")).unwrap();
-        lamp.write("work/jobview.toml", "format = 4\nname = \"Lamp\"\nroot = \"board\"\nstages = [\"Build\"]\nlast_order = 2\n");
-        lamp.write("work/designs/board.toml", "[[requirements]]\nkey = \"R1\"\ntext = \"It lets light through\"\n[[revisions]]\nnumber = 1\nmade_on = \"2026-12-25\"\nwhat = \"The first\"\nverdict = \"approved\"\n[[revisions.files]]\nfile = \"lamp.step\"\ndigest = \"0000000000000000000000000000000000000000000000000000000000000000\"\n");
+        lamp.write(
+            "work/jobview.toml",
+            "format = 5\nname = \"Lamp\"\nroot = \"board\"\nstages = [\"Build\"]\nlast_order = 2\nprinter = { name = \"Small\", size = [180, 180, 180] }\n",
+        );
+        lamp.write("work/designs/board.toml", "[[requirements]]\nkey = \"R1\"\ntext = \"It lets light through\"\n[[revisions]]\nnumber = 1\nmade_on = \"2026-12-25\"\nwhat = \"The first\"\nverdict = \"approved\"\n[[revisions.files]]\nfile = \"lamp.step\"\ndigest = \"0000000000000000000000000000000000000000000000000000000000000000\"\n[[revisions.checks]]\ntest = \"opens\"\noutcome = \"passed\"\nby = \"jobview\"\nsays = \"One body\"\n[[revisions.checks]]\ntest = \"closed\"\noutcome = \"assumed\"\nby = \"claude\"\nsays = \"The gap is meant\"\ndespite = \"An edge is open\"\n");
         assert_eq!(lamp.ask(&projects, "lamp.kicad_pcb", "U1").unwrap().parts[0].key, "chip");
     }
 
