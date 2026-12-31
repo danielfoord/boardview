@@ -12,7 +12,7 @@ use serde::Serialize;
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use tauri::ipc::Response;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, State};
 
 /// An opened folder, as the page gets it.
 #[derive(Serialize)]
@@ -36,37 +36,41 @@ fn first_folder(app: AppHandle) -> Result<Option<Folder>, String> {
 #[tauri::command(async)]
 fn open_folder(app: AppHandle, path: PathBuf, project: Option<PathBuf>) -> Result<Folder, String> {
     let mut projects = folder::projects(&path)?;
-    let mut settings = saved(&app);
-    if let Some(project) = project {
-        // A board can be opened without its project's file.
-        if !projects.iter().any(|p| p.path == project) {
-            projects.insert(0, folder::Project { name: folder::name_of(&project), folder: String::new(), path: project.clone() });
-        }
-        settings.project = Some(project);
+    // A board can be opened without its project's file.
+    if let Some(project) = project.as_ref().filter(|asked| !projects.iter().any(|p| p.path == **asked)) {
+        projects.insert(0, folder::Project { name: folder::name_of(project), folder: String::new(), path: project.clone() });
     }
-    settings.project = settings.project.filter(|last| projects.iter().any(|p| p.path == *last));
-    settings.folder = Some(path.clone());
     if !projects.is_empty() {
-        settings.remember(&path);
+        save(&app, |s| s.remember(&path));
     }
-    save(&app, &settings);
-    let project = settings.project.or_else(|| projects.first().map(|p| p.path.clone()));
+    let last = project.or_else(|| saved(&app).project).filter(|last| projects.iter().any(|p| p.path == *last));
+    let project = last.or_else(|| projects.first().map(|p| p.path.clone()));
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     Ok(Folder { path, name, projects, project })
 }
 
-/// Call before reading a project's files: from here on the app looks for changes of those only.
-#[tauri::command(async)]
-fn open_project(app: AppHandle, path: PathBuf) {
-    watch::clear(&app);
-    save(&app, &Settings { project: Some(path), ..saved(&app) });
+/// The one in front. It opens again next time. These three aren't async, so that they run in the order they are called.
+#[tauri::command]
+fn remember_project(app: AppHandle, folder: PathBuf, project: PathBuf) {
+    save(&app, |s| (s.folder, s.project) = (Some(folder), Some(project)));
 }
 
-/// A file of the open project. It is looked at for changes from now on.
+/// Call before reading a project's files, also when they are read again: the app looks for changes of those.
+#[tauri::command]
+fn open_project(watch: State<watch::Watch>, path: PathBuf) {
+    watch.open(&path);
+}
+
+#[tauri::command]
+fn close_project(watch: State<watch::Watch>, path: PathBuf) {
+    watch.close(&path);
+}
+
+/// A file of an open project. It is looked at for changes from now on.
 #[tauri::command(async)]
-fn read_file(app: AppHandle, path: PathBuf) -> Result<Response, String> {
+fn read_file(watch: State<watch::Watch>, project: PathBuf, path: PathBuf) -> Result<Response, String> {
     folder::check(&path)?;
-    watch::start(&app, &path);
+    watch.read(&project, &path);
     std::fs::read(&path).map(Response::new).map_err(|e| e.to_string())
 }
 
@@ -80,8 +84,8 @@ fn saved(app: &AppHandle) -> Settings {
     settings::dir(app).map(|d| Settings::read(&d)).unwrap_or_default()
 }
 
-fn save(app: &AppHandle, settings: &Settings) {
-    if let Some(Err(e)) = settings::dir(app).map(|d| settings.write(&d)) {
+fn save(app: &AppHandle, change: impl FnOnce(&mut Settings)) {
+    if let Some(Err(e)) = settings::dir(app).map(|d| Settings::change(&d, change)) {
         eprintln!("[boardview] could not save the settings: {e}");
     }
 }
@@ -113,7 +117,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             first_folder,
             open_folder,
+            remember_project,
             open_project,
+            close_project,
             read_file,
             log,
             jobview::jobview_component,
@@ -128,9 +134,7 @@ pub fn run() {
         ]);
 
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(menu::create).on_menu_event(|app, event| {
-        let _ = app.emit("menu", event.id().0.as_str());
-    });
+    let builder = builder.menu(menu::create).on_menu_event(menu::chosen);
 
     let app = builder.build(tauri::generate_context!()).expect("error while running BoardView");
     app.run(|_app, _event| {

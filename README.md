@@ -37,7 +37,8 @@ file. To turn it off, choose BoardView ▸ Check for Updates… (in the status b
 
 ## Use
 
-**Open Folder…** finds every KiCad project in a folder and lists them. The last one opens again next time.
+**Open Folder…** finds every KiCad project in a folder and lists them. Each project that you open gets a tab. The one
+in front opens again next time.
 
 - Drag or use two fingers to move. Pinch, turn the mouse wheel or use ⌘+ and ⌘− to zoom. ⌘0 shows everything.
 - Click a part or a track. Click again for what is under it.
@@ -45,6 +46,14 @@ file. To turn it off, choose BoardView ▸ Check for Updates… (in the status b
 - ⌘F finds parts by reference, value or any field, and nets.
 - Layers are on the left. **Back** shows the board from behind.
 - When KiCad saves a file, the drawing follows and stays where it was.
+
+Each tab keeps its own place on the board and on every sheet, its selection, layers, side of the board and which
+drawings show. A new tab starts with the settings in use. Projects behind other tabs follow KiCad too. What is open
+already isn't opened twice: you get its tab. Tabs can be of different folders, and the list on the left is of the folder
+of the tab in front.
+
+`⌘W` closes a tab, and so does the middle button of the mouse. `⌃Tab` and `⌃⇧Tab`, or `⌘⇧]` and `⌘⇧[`, go to the next
+and the previous one. On Windows and Linux it is `Ctrl` instead of `⌘`. On macOS `⇧⌘W` closes the window.
 
 From the terminal:
 
@@ -67,8 +76,8 @@ moves to the part. `file` is a board, a sheet or a project of KiCad (`.kicad_pcb
 `part` is a reference and can be repeated; it and `net` can be left out. As in any link, spaces and signs such as `/`,
 `+` and `&` in names are written as `%20`, `%2F`, `%2B` and `%26`.
 
-A link only opens. It is refused if it isn't the full path of such a file, and what it names but isn't there is said.
-macOS only, and only once the app has been built and opened.
+A project that is open already comes to the front. A link only opens. It is refused if it isn't the full path of such a
+file, and what it names but isn't there is said. macOS only, and only once the app has been built and opened.
 
 ## What isn't there
 
@@ -96,8 +105,8 @@ devbox run changelog    # what the next release will say
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
-- `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, folders
-  and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
+- `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,
+  folders and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).
 - `examples/night-light` is a made-up board that the tests use. It has a sheet that is used twice, a part in three units, and pads that are custom, cut, slanted or beside their hole.
 - `examples/test-card` is another, with every kind of dimension, tables, boxes with text, pictures, and pads and vias with their own copper on each layer.

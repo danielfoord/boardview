@@ -2,7 +2,6 @@
 
 import type { Pane } from "../pane.ts";
 import { at, blockAt } from "../pick.ts";
-import type { View } from "../scene.ts";
 import type { Box, Doc, Item, Selection } from "../types.ts";
 import { showDetail } from "./detail.ts";
 import { $ } from "./dom.ts";
@@ -10,8 +9,6 @@ import { onJobviewChange } from "./jobview.ts";
 import { isOn, layersOf, look } from "./layers.ts";
 import { panes, sheet, shown } from "./shown.ts";
 
-/** Where each sheet was left. */
-export const views = new Map<string, View>();
 const has = (doc: Doc, s: Selection) => (s.type === "net" ? doc.nets.includes(s.key) : s.type === "ref" ? doc.parts.some((p) => p.ref === s.key) : false);
 
 export const all = (s: Selection): Selection[] => [s, ...(s.also ?? [])];
@@ -71,15 +68,26 @@ for (const pane of Object.values(panes)) {
 export const drawDetail = () => showDetail({ select, showSheet });
 onJobviewChange(drawDetail);
 
-export function showSheet(next: Doc | null, keep = false): void {
-  const pane = panes.schematic, before = pane.doc;
-  if (before && !keep) {
-    if (pane.isFitted) views.delete(before.path);
-    else views.set(before.path, pane.view);
-  }
-  if (!keep && shown.selection?.type === "sheet") select(null);
-  pane.show(next, keep);
-  const view = next && !keep && views.get(next.path);
+/** Remembers where a drawing is left. */
+export function leave(pane: Pane): void {
+  if (!pane.doc) return;
+  if (pane.isFitted) shown.views.delete(pane.doc.path);
+  else shown.views.set(pane.doc.path, pane.view);
+}
+
+/** Shows a drawing where it was left. The one that shows already, read again, stays where it is. */
+export function put(pane: Pane, next: Doc | null): void {
+  const same = next !== null && pane.doc?.path === next.path;
+  pane.show(next, same);
+  const view = next && !same && shown.views.get(next.path);
   if (view) pane.restore(view);
-  for (const b of document.querySelectorAll<HTMLElement>("#sheets button")) b.toggleAttribute("aria-current", b.dataset.sheet === next?.path);
+  if (pane !== panes.schematic) return;
+  shown.sheet = next?.path ?? "";
+  for (const b of document.querySelectorAll<HTMLElement>("#sheets button")) b.toggleAttribute("aria-current", b.dataset.sheet === shown.sheet);
+}
+
+export function showSheet(next: Doc): void {
+  leave(panes.schematic);
+  if (shown.selection?.type === "sheet") select(null);
+  put(panes.schematic, next);
 }

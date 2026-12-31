@@ -3,7 +3,7 @@
 import { layerColour } from "../colours.ts";
 import type { Doc } from "../types.ts";
 import { $, el } from "./dom.ts";
-import { panes, shown } from "./shown.ts";
+import { page, panes, shown } from "./shown.ts";
 
 const usually = (layer: string) => {
   if (/\.SilkS$/.test(layer)) return layer.startsWith(shown.flipped ? "B." : "F.");
@@ -30,7 +30,7 @@ export function showLayers(): void {
         look();
       });
       if (layer === "Zones" || layer === "References") swatch.style.visibility = "hidden";
-      else swatch.style.background = layerColour(layer, shown.theme);
+      else swatch.style.background = layerColour(layer, page.theme);
       return el("label", {}, box, swatch, el("span", { class: "name" }, board!.names?.[layer] ?? layer));
     }),
   );
@@ -40,6 +40,6 @@ export function showLayers(): void {
 export function look(): void {
   const board = shown.project?.board;
   const hidden = new Set(board ? layersOf(board).filter((l) => !isOn(l)) : []);
-  panes.board.set({ hidden, selection: shown.selection, theme: shown.theme });
-  panes.schematic.set({ hidden: new Set(), selection: shown.selection, theme: shown.theme });
+  panes.board.set({ hidden, selection: shown.selection, theme: page.theme });
+  panes.schematic.set({ hidden: new Set(), selection: shown.selection, theme: page.theme });
 }

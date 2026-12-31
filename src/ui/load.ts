@@ -1,94 +1,98 @@
-// Loading a project, also again when its files change.
+// Loading a project, also again when its files change, and putting it on the page.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { chosen, type Link } from "../link.ts";
+import { chosen } from "../link.ts";
 import { openProject, type Project } from "../project.ts";
 import { $, el, log } from "./dom.ts";
 import { look, showLayers } from "./layers.ts";
 import { showLayout } from "./layout.ts";
 import { notice } from "./notice.ts";
-import { all, drawDetail, select, showSheet, views } from "./selection.ts";
-import { panes, sheet, shown } from "./shown.ts";
+import { all, drawDetail, put, select, showSheet } from "./selection.ts";
+import { panes, shown, type Tab, tabs } from "./shown.ts";
 
-function showProject(next: Project, keep: boolean): void {
-  if (keep) {
-    // A file that can't be read, half saved for one, leaves the drawings as they were.
-    if (next.problems.length > shown.project!.problems.length) {
-      notice(next.problems.join("\n"));
-      return log(`not shown: ${next.problems.join("; ")}`);
-    }
-  } else {
-    views.clear();
-    shown.selection = null;
-  }
-  const { path: open = "" } = (keep && sheet()) || {};
-  shown.project = next;
-  $("#board .none").hidden = Boolean(next.board);
-  $("#schematic .none").hidden = next.sheets.length > 0;
-  $("#sheets-head").hidden = next.sheets.length < 2;
+function about({ name, board, sheets }: Project): string {
+  const count = (n: number, one: string) => `${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
+  const parts = new Set([...sheets, ...(board ? [board] : [])].flatMap((d) => d.parts.map((p) => p.ref)));
+  const nets = board?.nets ?? [...new Set(sheets.flatMap((s) => s.nets))];
+  return [name, count(parts.size, "part"), count(nets.length, "net"), ...(board?.copper.length ? [count(board.copper.length, "copper layer")] : []), count(sheets.length, "sheet")].join(" · ");
+}
+
+/** Shows the project of the tab in front as it was left. It is empty while it loads. */
+export function showProject(): void {
+  const { project } = shown, board = project?.board ?? null, sheets = project?.sheets ?? [];
+  $("#board .none").hidden = !project || board !== null;
+  $("#schematic .none").hidden = !project || sheets.length > 0;
+  $("#sheets-head").hidden = sheets.length < 2;
   $("#sheets").replaceChildren(
-    ...(next.sheets.length < 2 ? [] : next.sheets).map((s) => {
+    ...(sheets.length < 2 ? [] : sheets).map((s) => {
       const b = el("button", { "data-sheet": s.path, title: s.name }, el("span", { class: "name" }, s.title), el("span", { class: "muted" }, s.pageNumber));
       b.style.paddingLeft = `${12 + 12 * s.depth}px`;
       b.addEventListener("click", () => showSheet(s));
       return b;
     }),
   );
-  panes.board.show(next.board, keep);
-  const same = next.sheets.find((s) => s.path === open);
-  showSheet(same ?? next.sheets[0] ?? null, Boolean(same));
+  put(panes.board, board);
+  put(panes.schematic, sheets.find((s) => s.path === shown.sheet) ?? sheets[0] ?? null);
   showLayers();
   look();
   drawDetail();
-  const count = (n: number, one: string) => `${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
-  const parts = new Set([...next.sheets, ...(next.board ? [next.board] : [])].flatMap((d) => d.parts.map((p) => p.ref)));
-  const nets = next.board?.nets ?? [...new Set(next.sheets.flatMap((s) => s.nets))];
-  $("#about").textContent = [next.name, count(parts.size, "part"), count(nets.length, "net"), ...(next.board?.copper.length ? [count(next.board.copper.length, "copper layer")] : []), count(next.sheets.length, "sheet")].join(" · ");
-  notice([...next.problems, ...(shown.refused ? [shown.refused] : [])].join("\n"));
-  shown.refused = "";
-  log(`showing ${$("#about").textContent}${next.problems.length ? ` · problems: ${next.problems.join("; ")}` : ""}`);
+  $("#about").textContent = project ? about(project) : "";
+  if (project && shown.link) follow();
 }
 
-let turn = 0;
-
-export async function load(next: string, keep = false, link: Link | null = null): Promise<void> {
-  const mine = ++turn;
-  shown.path = next;
-  for (const b of document.querySelectorAll<HTMLElement>("#projects button")) b.toggleAttribute("aria-current", b.dataset.project === next);
-  await invoke("open_project", { path: next });
-  const read = (file: string) => invoke<ArrayBuffer>("read_file", { path: file });
-  const loaded = await openProject(next, read);
-  if (mine !== turn) return;
-  showProject(loaded, keep && shown.project !== null);
-  if (link) follow(link);
+/** A tab that isn't in front is loaded too, and shows it when it is its turn. */
+export async function load(tab: Tab): Promise<void> {
+  const mine = ++tab.turn, before = tab.project;
+  tab.el.setAttribute("aria-busy", "true");
+  await invoke("open_project", { path: tab.path });
+  const next = await openProject(tab.path, (path) => invoke<ArrayBuffer>("read_file", { project: tab.path, path }));
+  if (mine !== tab.turn) return;
+  tab.el.removeAttribute("aria-busy");
+  const problems = next.problems.join("; ");
+  if (before && next.problems.length > before.problems.length) {
+    // A file that can't be read, half saved for one, leaves the drawings as they were.
+    notice(next.problems.join("\n"), tab);
+    log(`not shown: ${problems}`);
+  } else {
+    // What was said while it loaded, such as why a link can't be opened, is still said.
+    notice([...next.problems, ...(!before && tab.notice ? [tab.notice] : [])].join("\n"), tab);
+    tab.project = next;
+    log(`${tab === shown ? "showing" : "loaded behind another tab:"} ${about(next)}${problems && ` · problems: ${problems}`}`);
+  }
+  if (tab === shown) showProject();
 }
 
 /** Shows what a link asks for in the project that was loaded for it. */
-function follow(link: Link): void {
-  const file = link.file.split(/[\\/]/).at(-1)!;
+function follow(): void {
+  const link = shown.link!, tab = shown, project = shown.project!, file = link.file.split(/[\\/]/).at(-1)!;
+  shown.link = null;
   if (file.endsWith(".kicad_pcb") && shown.layout === "schematic") showLayout("both");
   if (file.endsWith(".kicad_sch")) {
     if (shown.layout === "board") showLayout("both");
-    const named = shown.project!.sheets.find((s) => s.name === file);
+    const named = project.sheets.find((s) => s.name === file);
     if (named) showSheet(named);
   }
-  const { selection: wanted, missing } = chosen(link, shown.project!);
+  const { selection: wanted, missing } = chosen(link, project);
   // The sizes of the drawings are known once the page is laid out.
   requestAnimationFrame(() => {
+    if (tab !== shown) return;
     select(wanted);
-    if (missing) notice([...shown.project!.problems, missing].join("\n"));
+    if (missing) notice([...project.problems, missing].join("\n"));
     log(`opened a link: ${wanted ? all(wanted).map((s) => s.key).join(", ") : "nothing selected"}${missing && `. ${missing}`}`);
   });
 }
 
 // KiCad saves several files one after the other.
-let saved = 0;
+const saved = new Map<string, number>();
 
-void listen<string>("file-changed", () => {
-  clearTimeout(saved);
-  saved = window.setTimeout(() => {
+void listen<string>("project-changed", ({ payload: path }) => {
+  clearTimeout(saved.get(path));
+  saved.set(path, window.setTimeout(() => {
+    saved.delete(path);
+    const tab = tabs.find((t) => t.path === path);
+    if (!tab) return;
     log("a file was saved");
-    void load(shown.path, true);
-  }, 150);
+    void load(tab);
+  }, 150));
 });

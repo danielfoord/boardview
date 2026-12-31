@@ -23,6 +23,8 @@ export class Pane {
 
   private canvas: HTMLCanvasElement;
   private scene: Scene | null = null;
+  /** Those that were shown before, as long as their documents are open: a large board takes half a second to put together. */
+  private scenes = new WeakMap<Doc, Scene>();
   private look: Look = { hidden: new Set(), selection: null, theme: "dark" };
   private picture = document.createElement("canvas");
   private pictureOf: { view: View; look: Look; scene: Scene; pixel: number } | null = null;
@@ -42,15 +44,19 @@ export class Pane {
 
   /** With `keep`, the view stays as it is: for a file that was saved again. */
   show(doc: Doc | null, keep = false): void {
-    this.scene =
-      doc &&
-      new Scene(doc, () => {
-        this.pictureOf = null;
-        this.draw();
-      });
+    this.scene = doc && (this.scenes.get(doc) ?? this.make(doc));
     this.doc = doc;
     if (!keep) this.fit();
     this.draw();
+  }
+
+  private make(doc: Doc): Scene {
+    const scene = new Scene(doc, () => {
+      this.pictureOf = null;
+      this.draw();
+    });
+    this.scenes.set(doc, scene);
+    return scene;
   }
 
   set(look: Look): void {

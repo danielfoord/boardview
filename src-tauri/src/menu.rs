@@ -1,8 +1,11 @@
 //! The menu bar on macOS. The page gets the id of an item that is chosen.
 
 use crate::theme;
-use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem as P, Submenu, WINDOW_SUBMENU_ID};
-use tauri::{AppHandle, Wry};
+use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem as P, Submenu, WINDOW_SUBMENU_ID};
+use tauri::{AppHandle, Emitter, Manager, Wry};
+
+/// The only item that isn't for the page.
+pub const CLOSE_WINDOW: &str = "close-window";
 
 pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let name = app.package_info().name.clone();
@@ -37,7 +40,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 app,
                 "File",
                 true,
-                &[&item("open", "Open Folder…", Some("CmdOrCtrl+O"))?, &item("reload", "Reload", Some("CmdOrCtrl+R"))?, &line()?, &P::close_window(app, None)?],
+                &[
+                    &item("open", "Open Folder…", Some("CmdOrCtrl+O"))?,
+                    &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
+                    &line()?,
+                    &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
+                    &item(CLOSE_WINDOW, "Close Window", Some("Shift+CmdOrCtrl+W"))?,
+                ],
             )?,
             &Submenu::with_items(
                 app,
@@ -78,4 +87,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[])?,
         ],
     )
+}
+
+pub fn chosen(app: &AppHandle, event: MenuEvent) {
+    let id = event.id().0.as_str();
+    if id != CLOSE_WINDOW {
+        let _ = app.emit("menu", id);
+    } else if let Some(window) = app.get_webview_window("main") {
+        let _ = window.close();
+    }
 }

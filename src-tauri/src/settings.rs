@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
 /// Folders that are remembered. The start card has room for them.
@@ -34,7 +35,7 @@ pub fn recent_folders(app: AppHandle) -> Vec<Recent> {
 #[tauri::command(async)]
 pub fn clear_recent_folders(app: AppHandle) -> Result<(), String> {
     let Some(dir) = dir(&app) else { return Ok(()) };
-    Settings { recent: Vec::new(), ..Settings::read(&dir) }.write(&dir).map_err(|e| format!("Can't clear the recent folders: {e}"))
+    Settings::change(&dir, |s| s.recent.clear()).map_err(|e| format!("Can't clear the recent folders: {e}"))
 }
 
 /// The folder with the app's data. The smoke test sets one of its own.
@@ -61,7 +62,16 @@ impl Settings {
         std::fs::read(data.join("settings.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
     }
 
-    pub fn write(&self, data: &Path) -> std::io::Result<()> {
+    /// Reads, changes and writes them, one at a time: the page can ask for several things at once.
+    pub fn change(data: &Path, change: impl FnOnce(&mut Self)) -> std::io::Result<()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap();
+        let mut settings = Settings::read(data);
+        change(&mut settings);
+        settings.write(data)
+    }
+
+    fn write(&self, data: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(data)?;
         let new = data.join("settings.json.new");
         std::fs::write(&new, serde_json::to_vec_pretty(self)?)?;
@@ -85,6 +95,21 @@ mod tests {
         // As it was written before there was a list.
         std::fs::write(dir.join("settings.json"), r#"{"folder": "/a", "project": null}"#).unwrap();
         assert_eq!(Settings::read(&dir), Settings { folder: Some("/a".into()), ..Default::default() });
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn changes_at_the_same_time_are_all_kept() {
+        let dir = std::env::temp_dir().join(format!("boardview-change-{}", std::process::id()));
+        std::thread::scope(|s| {
+            for n in 0..RECENT {
+                let dir = &dir;
+                s.spawn(move || Settings::change(dir, |s| s.remember(Path::new(&format!("/{n}")))).unwrap());
+            }
+            s.spawn(|| Settings::change(&dir, |s| s.project = Some("/a.kicad_pro".into())).unwrap());
+        });
+        let settings = Settings::read(&dir);
+        assert_eq!((settings.recent.len(), settings.project), (RECENT, Some("/a.kicad_pro".into())));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
