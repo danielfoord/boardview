@@ -216,7 +216,14 @@ impl Projects {
 
     /// Takes in a file that the page reads, or that it is gone. Gives the text with the changes that aren't saved, if there are any.
     pub fn read(&self, project: &Path, path: &Path, bytes: Option<&[u8]>) -> Option<String> {
-        self.open.lock().unwrap().get_mut(project)?.read(path, bytes)
+        let mut projects = self.open.lock().unwrap();
+        let open = projects.get_mut(project)?;
+        let unsaved = open.unsaved(path);
+        let text = open.read(path, bytes);
+        if open.unsaved(path) != unsaved {
+            open.settle(project);
+        }
+        text
     }
 
     fn with<T, E: From<String>>(&self, project: &Path, work: impl FnOnce(&mut Open) -> Result<T, E>) -> Result<T, E> {
@@ -690,6 +697,21 @@ mod tests {
         projects.open(&project);
         projects.read(&project, &board, Some(BOARD.as_bytes()));
         set(&projects, &project, "22k").unwrap();
+        projects.close_all();
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_lock_goes_when_somebody_else_has_made_the_same_change() {
+        let (projects, project, board) = lamp("same-change");
+        let files = || std::fs::read_dir(project.parent().unwrap()).unwrap().count();
+        let without = files();
+        set(&projects, &project, "22k").unwrap();
+        assert_eq!(files(), without + 1, "there is a lock");
+        let mine = projects.with(&project, |p| Ok::<_, String>(p.project.file(&board).unwrap().to_string())).unwrap();
+        assert_eq!(projects.read(&project, &board, Some(mine.as_bytes())), None);
+        assert!(!projects.any_unsaved());
+        assert_eq!(files(), without, "the lock is gone");
         projects.close_all();
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
