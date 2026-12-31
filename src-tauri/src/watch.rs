@@ -67,6 +67,14 @@ impl Watch {
         }
     }
 
+    /// Call just before BoardView's own new version, written to `new`, takes the place of a file: the project has that one already.
+    pub fn wrote(&self, project: &Path, file: &Path, new: &Path) {
+        let seen = Seen::new(stamp(new));
+        if let Some(files) = self.0.lock().unwrap().get_mut(project) {
+            files.insert(file.into(), seen);
+        }
+    }
+
     pub fn close(&self, project: &Path) {
         self.0.lock().unwrap().remove(project);
     }

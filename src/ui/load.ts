@@ -51,7 +51,7 @@ export function load(tab: Tab): Promise<void> {
 
 async function read(tab: Tab, mine: number): Promise<void> {
   if (mine !== tab.turn) return;
-  const before = tab.project;
+  const before = tab.mine ?? tab.project;
   await invoke("open_project", { path: tab.path });
   const files = new Files((path) => invoke<ArrayBuffer>("read_file", { project: tab.path, path }));
   const next = await openProject(tab.path, files);
@@ -61,6 +61,7 @@ async function read(tab: Tab, mine: number): Promise<void> {
   if (before && next.problems.length > before.problems.length) {
     // A file that can't be read, half saved for one, leaves the drawings as they were. They no longer go with the files.
     tab.files = null;
+    tab.project = before;
     notice(next.problems.join("\n"), tab);
     log(`not shown: ${problems}`);
   } else {
@@ -70,6 +71,7 @@ async function read(tab: Tab, mine: number): Promise<void> {
     tab.files = files;
     log(`${tab === shown ? "showing" : "loaded behind another tab:"} ${about(next)}${problems && ` · problems: ${problems}`}`);
   }
+  tab.mine = null;
   tab.status = await invoke<Status>("edit_status", { project: tab.path });
   showStatus(tab);
   if (tab === shown) showProject();

@@ -7,7 +7,7 @@ import { themeButton } from "../theme.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen } from "./ask.ts";
 import { $, mac } from "./dom.ts";
-import { redo, undo } from "./edit.ts";
+import { redo, save, undo } from "./edit.ts";
 import { field } from "./finder.ts";
 import { choose, openFolder } from "./folder.ts";
 import { look, showLayers } from "./layers.ts";
@@ -16,6 +16,7 @@ import { select } from "./selection.ts";
 import { type Layout, page, panes, shown } from "./shown.ts";
 import { showStatus } from "./status.ts";
 import { closeTab, cycle } from "./tabs.ts";
+import "./versions.ts";
 
 let used: Pane = panes.board;
 for (const pane of Object.values(panes)) $(pane === panes.board ? "#board" : "#schematic").addEventListener("pointerdown", () => (used = pane));
@@ -46,6 +47,7 @@ const commands: Record<string, () => void> = {
   open: () => void choose(),
   reload: () => shown.folder && void openFolder(shown.folder.path),
   "close-tab": () => void (dialogOpen() || closeTab(shown)),
+  save: () => void (page.canEdit && !dialogOpen() && save()),
   undo: inField("undo", undo),
   redo: inField("redo", redo),
   find: () => field.focus(),
@@ -65,13 +67,14 @@ $("#open").addEventListener("click", () => commands.open!());
 $("#empty .primary").addEventListener("click", () => commands.open!());
 $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
+$("#save").addEventListener("click", () => commands.save!());
 $("#undo").addEventListener("click", undo);
 $("#redo").addEventListener("click", redo);
 for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEventListener("click", () => showLayout(b.dataset.layout as Layout));
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
 
 // On macOS the menu has these.
-const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", z: "undo", y: "redo", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
+const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
 

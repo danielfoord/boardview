@@ -23,6 +23,7 @@
       <div class="group" id="history" role="group" aria-label="Changes" hidden>
         <button id="undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
         <button id="redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></svg></button>
+        <button id="save" disabled>Save</button>
       </div>
       <div class="group" id="layout" role="group" aria-label="What is shown">
         <button data-layout="board" title="Board (⌘1)">Board</button>
@@ -46,6 +47,15 @@
       <button id="tab-add" title="Open a folder with KiCad projects (⌘O)" aria-label="Open a folder with KiCad projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </nav>
     <div id="notice" class="notice" role="status" hidden><span class="grow"></span><button class="small">Close</button></div>
+    <div id="changed" class="notice" role="alert" hidden>
+      <span class="grow"></span>
+      <div class="group" role="group" aria-label="The version that shows">
+        <button class="small" data-version="mine">Yours</button>
+        <button class="small" data-version="theirs">On the Disk</button>
+      </div>
+      <button id="keep-mine" class="small" title="Saving then puts yours in the place of the other. A copy of that one is kept.">Keep Yours</button>
+      <button id="take-theirs" class="small" title="Your changes are undone. A copy of your version is kept.">Use the Other</button>
+    </div>
     <div class="columns">
       <nav id="nav" class="nav" aria-label="Projects, sheets and layers" hidden>
         <h2 class="head">Projects</h2>

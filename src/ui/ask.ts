@@ -19,7 +19,7 @@ export function ask<T extends string>(title: string, text: string, answers: Reco
       return b;
     };
     const list = Object.entries(answers) as [T, string][];
-    const buttons = list.map(([answer, label], n) => button(label, answer, n === list.length - 1 && n > 0 ? { class: "primary" } : {}));
+    const buttons = list.map(([answer, label], n) => button(label, answer, n === list.length - 1 && n > 0 ? { class: "primary", autofocus: "" } : {}));
     box.append(el("h2", { id: "ask-title" }, title), el("p", {}, text), el("div", { class: "actions" }, button("Cancel", null), ...buttons));
     box.addEventListener("close", () => {
       box.remove();

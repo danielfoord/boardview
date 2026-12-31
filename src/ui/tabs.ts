@@ -1,10 +1,13 @@
 // The tabs, one for each open project: opening, showing and closing them. As in StepView.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { hintsOf } from "../names.ts";
-import { mayClose } from "./closing.ts";
+import { listed as namesOf } from "../parts.ts";
+import { ask, dialogOpen } from "./ask.ts";
 import { $, el } from "./dom.ts";
+import { save } from "./edit.ts";
 import { field } from "./finder.ts";
 import { flip, showLayout } from "./layout.ts";
 import { load, showProject } from "./load.ts";
@@ -91,6 +94,26 @@ export function activate(tab: Tab): void {
   tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
   void invoke("remember_project", { folder: tab.folder.path, project: tab.path });
 }
+
+/** Whether the tabs may go: they have nothing that isn't saved, or the user has said what to do with it. */
+async function mayClose(closing: Tab[]): Promise<boolean> {
+  const unsaved = closing.filter((t) => t.status.unsaved.length);
+  if (!unsaved.length) return true;
+  const answer = await ask(`Save the changes to ${namesOf(unsaved.map(nameOf))}?`, "Without that, the changes since the last save will be lost.", { close: "Don’t Save", save: "Save" });
+  if (answer !== "save") return answer !== null;
+  for (const tab of unsaved)
+    if (!(await save(tab))) {
+      // It says why.
+      if (tab !== shown) activate(tab);
+      return false;
+    }
+  return true;
+}
+
+/** Rust doesn't end the app as long as something isn't saved. */
+void listen("asked-to-close", async () => {
+  if (!dialogOpen() && (await mayClose(tabs))) void invoke("close_anyway");
+});
 
 export async function closeTab(tab: Tab): Promise<void> {
   if (!(await mayClose([tab]))) return;
