@@ -35,6 +35,10 @@ The [README](README.md#work-on-it) has a map of the source.
 - For changes to the interface, add screenshots in the light and the dark theme.
 - Colours are variables at the top of `src/styles.css`, the same as StepView's.
 - The app only reads. Nothing in it may write to a KiCad file or send one anywhere.
+- What the library in `src-tauri/kicad` writes has to be what KiCad would write. `npm run referee` has KiCad judge it, if
+  KiCad 10 is installed. GitHub does the same for pull requests that touch the library, and with all of KiCad's demos
+  every Monday. A new kind of edit goes into `scripts/referee.py` and `src-tauri/kicad/examples/referee.rs`, so that
+  KiCad makes it too.
 - What is drawn has to match KiCad: compare with `kicad-cli pcb export svg` and `kicad-cli sch export svg`.
 - Titles follow [Conventional Commits](https://www.conventionalcommits.org), such as
   `feat: export the parts list` or `fix: keep the zoom when a file reloads`. Pull requests are
