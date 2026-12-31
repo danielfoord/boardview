@@ -114,7 +114,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
       - run: npm ci
       - run: npm run test:unit
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml
       - run: node scripts/licences.mjs LICENSES.txt ${{ matrix.rust }}
       - run: |
           # Only a release gets the real key. Anything else is signed with one that is thrown away.

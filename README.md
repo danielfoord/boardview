@@ -103,6 +103,8 @@ devbox run changelog    # what the next release will say
 ```
 
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
+- `src-tauri/kicad/` reads KiCad's files and writes them back, keeping every byte that wasn't edited. It is for the
+  [editor to come](https://github.com/danielfoord/boardview/issues/23): the app doesn't use it yet.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,

@@ -6,6 +6,9 @@ license = "MIT"
 edition = "2024"
 rust-version = "1.100"
 
+[workspace]
+members = ["kicad"]
+
 [lib]
 name = "boardview_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
