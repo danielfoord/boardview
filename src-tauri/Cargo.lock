@@ -153,6 +153,7 @@ name = "boardview"
 version = "0.0.0"
 dependencies = [
  "jobview-project",
+ "kicad",
  "serde",
  "serde_json",
  "tauri",

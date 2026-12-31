@@ -514,6 +514,7 @@ function pcb(root, name) {
       ref,
       value,
       symbolId: val(n, "path"),
+      uuid: val(n, "uuid"),
       footprint: n[1],
       pads,
       properties: propertyList(n),

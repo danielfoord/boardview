@@ -3,7 +3,7 @@
 import type { Theme } from "../colours.ts";
 import type { Link } from "../link.ts";
 import { Pane } from "../pane.ts";
-import type { Project } from "../project.ts";
+import type { Files, Project } from "../project.ts";
 import type { View } from "../scene.ts";
 import type { Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
@@ -15,6 +15,13 @@ export interface Folder {
   project: string | null;
 }
 export type Layout = "board" | "schematic" | "both";
+
+/** As Rust says it: the names of the changes to undo and redo, and the files that aren't saved. */
+export interface Status {
+  undo: string | null;
+  redo: string | null;
+  unsaved: string[];
+}
 
 /** A new tab starts with those in use. */
 interface Settings {
@@ -32,6 +39,11 @@ export interface Tab extends Settings {
   path: string;
   /** Once it is loaded. */
   project: Project | null;
+  /** What it was drawn from. None while a file can't be read. */
+  files: Files | null;
+  status: Status;
+  /** Loading and edits, one after the other. */
+  work: Promise<void>;
   /** To follow once it is loaded. */
   link: Link | null;
   selection: Selection | null;
@@ -49,7 +61,7 @@ export interface Tab extends Settings {
 
 export const newTab = (folder: Folder | null, path: string, { flipped, layout, turned }: Settings): Tab => ({
   folder, path, flipped, layout, turned: new Map(turned),
-  project: null, link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
+  project: null, files: null, status: { undo: null, redo: null, unsaved: [] }, work: Promise.resolve(), link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
 });
 
 /** In the order of the row. */
@@ -59,7 +71,16 @@ export const tabs: Tab[] = [];
 export let shown = newTab(null, "", { flipped: false, layout: (localStorage.getItem("layout") as Layout | null) ?? "both", turned: new Map() });
 export const bringToFront = (tab: Tab): void => void (shown = tab);
 
-export const page = { theme: "dark" as Theme };
+export const page = { theme: "dark" as Theme, canEdit: false };
+
+export const nameOf = ({ folder, path }: Tab) => folder?.projects.find((p) => p.path === path)?.name ?? "";
+
+/** Does it once everything before has ended, well or not. */
+export function inTurn(tab: Tab, work: () => Promise<void>): Promise<void> {
+  const done = tab.work.then(work);
+  tab.work = done.catch(() => {});
+  return done;
+}
 
 export const panes = { board: new Pane($("#board canvas")), schematic: new Pane($("#schematic canvas")) };
 

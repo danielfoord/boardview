@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+export const mac = navigator.platform.startsWith("Mac");
 export const log = (message: string) => void invoke("log", { message });
 addEventListener("error", (e) => log(`error: ${e.message}`));
 addEventListener("unhandledrejection", (e) => log(`error: ${e.reason}`));

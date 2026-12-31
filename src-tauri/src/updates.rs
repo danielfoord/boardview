@@ -108,7 +108,6 @@ pub async fn check_update(app: AppHandle, offer: State<'_, Offer>, asked: bool) 
 }
 
 /// Downloads and installs what was found, and starts the app again. Tells the page how far it is, in percent.
-#[tauri::command]
 pub async fn install_update(app: AppHandle, offer: State<'_, Offer>) -> Result<(), String> {
     let update = offer.0.lock().map_err(|e| e.to_string())?.clone().ok_or("There is no update to install.")?;
     let (mut had, mut said) = (0, None);

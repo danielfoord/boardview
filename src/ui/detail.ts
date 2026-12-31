@@ -2,8 +2,9 @@
 
 import type { Doc, Part, Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
+import { editable } from "./fields.ts";
 import { jobviewFacts } from "./jobview.ts";
-import { sheet, shown } from "./shown.ts";
+import { page, sheet, shown } from "./shown.ts";
 
 interface Ways {
   select: (next: Selection | null) => void;
@@ -53,16 +54,19 @@ export function showDetail(to: Ways): void {
   const pins = new Map<string, string>();
   for (const p of [...drawn, ...placed]) for (const pad of p.pads) if (pad.num && !pins.get(pad.num)) pins.set(pad.num, pad.net ?? "");
   const on = [...new Set(shown.project.sheets.filter((s) => mine(s).length).map((s) => s.title))].join(", ");
+  const known = facts([
+    ...(page.canEdit ? [["Value", part.value] as [string, string | undefined]] : []),
+    ["Footprint", placed[0]?.footprint ?? part.footprint],
+    ["Board", placed.length ? (placed[0]!.side === "B.Cu" ? "Back" : "Front") : shown.project.board ? "Not on the board" : undefined],
+    ["Sheet", drawn.length ? on : shown.project.sheets.length ? "Not in the schematic" : undefined],
+    ...fields,
+  ]);
   side.replaceChildren(
     head(key, part.value ?? ""),
-    facts([
-      ["Footprint", placed[0]?.footprint ?? part.footprint],
-      ["Board", placed.length ? (placed[0]!.side === "B.Cu" ? "Back" : "Front") : shown.project.board ? "Not on the board" : undefined],
-      ["Sheet", drawn.length ? on : shown.project.sheets.length ? "Not in the schematic" : undefined],
-      ...fields,
-    ]),
+    known,
     ...(placed.length ? [jobviewFacts(shown.project.board!.path, key, facts)] : []),
     el("h3", { class: "head" }, "Pins"),
     el("ul", { class: "pins" }, ...[...pins].sort((a, b) => byNumber(a[0], b[0])).map(([n, net]) => el("li", {}, el("span", {}, n), net ? link({ type: "net", key: net }) : el("span", { class: "muted" }, "–")))),
   );
+  editable(known, key);
 }

@@ -3,14 +3,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { hintsOf } from "../names.ts";
+import { mayClose } from "./closing.ts";
 import { $, el } from "./dom.ts";
 import { field } from "./finder.ts";
 import { flip, showLayout } from "./layout.ts";
 import { load, showProject } from "./load.ts";
 import { showNotice } from "./notice.ts";
 import { leave } from "./selection.ts";
-import { bringToFront, type Folder, newTab, panes, shown, type Tab, tabs } from "./shown.ts";
+import { bringToFront, type Folder, nameOf, newTab, panes, shown, type Tab, tabs } from "./shown.ts";
 import { showStart } from "./start.ts";
+import { showStatus } from "./status.ts";
 
 /** Goes to the tab of a project, or opens one. */
 export function openTab(folder: Folder, path: string): Tab {
@@ -23,22 +25,20 @@ export function openTab(folder: Folder, path: string): Tab {
   const close = el("button", { class: "icon", title: "Close (⌘W)", "aria-label": `Close ${name}` }, "×");
   close.addEventListener("click", (e) => {
     e.stopPropagation();
-    closeTab(tab);
+    void closeTab(tab);
   });
   tab.el.title = path;
-  tab.el.append(el("span", { class: "name" }, name), el("span", { class: "hint name" }), close);
+  tab.el.append(el("span", { class: "name" }, name), el("span", { class: "hint name" }), el("span", { class: "unsaved", role: "img", "aria-label": "not saved", title: "Has changes that aren't saved", hidden: "" }), close);
   tab.el.addEventListener("click", () => activate(tab));
   // The middle button would scroll the row instead.
   tab.el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
-  tab.el.addEventListener("auxclick", (e) => e.button === 1 && closeTab(tab));
+  tab.el.addEventListener("auxclick", (e) => e.button === 1 && void closeTab(tab));
   tabs.push(tab);
   $("#tab-list").append(tab.el);
   activate(tab);
   void load(tab);
   return tab;
 }
-
-const nameOf = ({ folder, path }: Tab) => folder?.projects.find((p) => p.path === path)?.name ?? "";
 
 function renderTabs(): void {
   $("#tabs").hidden = !tabs.length;
@@ -84,6 +84,7 @@ export function activate(tab: Tab): void {
   flip(tab.flipped);
   showProject();
   showNotice();
+  showStatus();
   void getCurrentWindow().setTitle(tab.folder ? `${nameOf(tab)} — BoardView` : "BoardView");
   if (!tab.folder) return showStart();
   $("#empty").hidden = true;
@@ -91,7 +92,8 @@ export function activate(tab: Tab): void {
   void invoke("remember_project", { folder: tab.folder.path, project: tab.path });
 }
 
-export function closeTab(tab: Tab): void {
+export async function closeTab(tab: Tab): Promise<void> {
+  if (!(await mayClose([tab]))) return;
   const i = tabs.indexOf(tab);
   if (i < 0) return;
   tabs.splice(i, 1);

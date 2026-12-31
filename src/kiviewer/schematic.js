@@ -578,6 +578,7 @@ function symbolItems(n, part, anchors) {
           value: p.Value,
           // As in the board's file, which leaves out the first sheet.
           symbolId: here.replace(/^\/[^/]*/, "") + "/" + val(n, "uuid"),
+          uuid: val(n, "uuid"),
           footprint: p.Footprint || id,
           pads,
           properties: [

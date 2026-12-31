@@ -21,6 +21,50 @@ export interface Project {
 /** Gives a file's contents. Fails if there is none. */
 export type Read = (path: string) => Promise<ArrayBuffer | Uint8Array>;
 
+/** Pieces of a file that took the place of others. A piece is what is directly inside the file's outermost brackets. */
+export interface Patch {
+  file: string;
+  at: number;
+  remove: number;
+  insert: string[];
+}
+
+/** The files of a project as they were read, with the edits since. Each is read and taken apart once. */
+export class Files {
+  private texts = new Map<string, Promise<string>>();
+  private trees = new Map<string, Promise<unknown[]>>();
+  private read: Read;
+
+  constructor(read: Read) {
+    this.read = read;
+  }
+
+  text(file: string): Promise<string> {
+    if (!this.texts.has(file)) this.texts.set(file, this.read(file).then((bytes) => new TextDecoder().decode(bytes)));
+    return this.texts.get(file)!;
+  }
+
+  tree(file: string): Promise<unknown[]> {
+    if (!this.trees.has(file)) this.trees.set(file, this.text(file).then((t) => parse(t.trim())));
+    return this.trees.get(file)!;
+  }
+
+  /** Makes the edits here too. `pieces` says how many each file has then. One with another number is read again. */
+  async patch(edits: Patch[], pieces: [file: string, count: number][]): Promise<void> {
+    for (const { file, at, remove, insert } of edits) {
+      const tree = await this.trees.get(file)?.catch(() => null);
+      // The first is the file's own name.
+      tree?.splice(at + 1, remove, ...insert.map((t) => parse(t.trim())));
+    }
+    for (const [file, count] of pieces) {
+      // The tree is what counts from now on. Settings are text, and have none.
+      this.texts.delete(file);
+      const tree = await this.trees.get(file)?.catch(() => null);
+      if (tree?.length !== count + 1) this.trees.delete(file);
+    }
+  }
+}
+
 /** A sheet that is used again and again inside itself has to end somewhere. */
 const MOST_SHEETS = 1000;
 
@@ -41,10 +85,10 @@ export function resolve(folder: string, file: string): string {
   return parts.join("/");
 }
 
-export async function openProject(path: string, read: Read): Promise<Project> {
+export async function openProject(path: string, from: Read | Files): Promise<Project> {
   path = slashes(path);
+  const files = from instanceof Files ? from : new Files(from), text = (file: string) => files.text(file);
   const problems: string[] = [], folder = folderOf(path), name = stem(leaf(path));
-  const text = async (file: string) => new TextDecoder().decode(await read(file));
   const problem = (what: string, e: unknown) => problems.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
 
   let config: Record<string, any> = {};
@@ -59,18 +103,11 @@ export async function openProject(path: string, read: Read): Promise<Project> {
   const expand = (s: string, fields: Fields = {}): string => s.replace(/\$\{([^}]+)\}/g, (all, key) => fields[key] ?? variables[key] ?? all);
   const rules = drawingRules(config);
 
-  // Each file is read and taken apart once, however many sheets it is used for.
-  const files = new Map<string, Promise<unknown>>();
-  const parsed = (file: string) => {
-    if (!files.has(file)) files.set(file, text(file).then((t) => parse(t.trim())));
-    return files.get(file)!;
-  };
-
   const readBoard = async (): Promise<Raw | null> => {
     const file = `${stem(path)}.kicad_pcb`;
     let root;
     try {
-      root = await parsed(file);
+      root = await files.tree(file);
     } catch (e) {
       // A project can be without a board, or without a schematic.
       if (!/No such file|cannot find/i.test(String(e))) problem(leaf(file), e);
@@ -90,7 +127,7 @@ export async function openProject(path: string, read: Read): Promise<Project> {
     if (sheets.length >= MOST_SHEETS || inside.includes(file)) return;
     let doc: Raw, at: string;
     try {
-      const root = await parsed(file);
+      const root = await files.tree(file);
       at = above.path || `/${val(root as never, "uuid")}`;
       doc = readDesign(root, leaf(file), rules, at) as unknown as Raw;
     } catch (e) {
