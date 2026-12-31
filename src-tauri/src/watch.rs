@@ -1,10 +1,10 @@
-//! Notices when an open file changes on disk.
+//! Notices when a file of an open project changes on disk.
 //!
-//! Looks at the open files once a second rather than using the system's change
+//! Looks at the files once a second rather than using the system's change
 //! events: those don't arrive for most network drives, and many programs save by
 //! replacing the file, which ends a watch on the old one. From StepView.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -12,8 +12,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const INTERVAL: Duration = Duration::from_secs(1);
 
+/// The files of each open project. Two can use the same sheet, and each has read its own version of it.
 #[derive(Default)]
-pub struct Watch(Mutex<HashMap<PathBuf, Seen>>);
+pub struct Watch(Mutex<HashMap<PathBuf, HashMap<PathBuf, Seen>>>);
 
 /// Tells versions of a file apart without reading it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,35 +53,46 @@ fn stamp(path: &Path) -> Option<Stamp> {
     Some(Stamp { modified: meta.modified().ok()?, len: meta.len() })
 }
 
-/// Call just before reading the file, so that a change while reading counts.
-pub fn start(app: &AppHandle, path: &Path) {
-    let seen = Seen::new(stamp(path));
-    app.state::<Watch>().0.lock().unwrap().insert(path.to_path_buf(), seen);
+impl Watch {
+    /// Call before reading the files of a project, also when they are read again: only those that are read from here on count.
+    pub fn open(&self, project: &Path) {
+        self.0.lock().unwrap().insert(project.into(), HashMap::new());
+    }
+
+    /// Call just before reading the file, so that a change while reading counts. Nothing happens if the project was closed.
+    pub fn read(&self, project: &Path, file: &Path) {
+        let seen = Seen::new(stamp(file));
+        if let Some(files) = self.0.lock().unwrap().get_mut(project) {
+            files.insert(file.into(), seen);
+        }
+    }
+
+    pub fn close(&self, project: &Path) {
+        self.0.lock().unwrap().remove(project);
+    }
+
+    /// The projects with a file that has a new version.
+    fn changes(&self) -> Vec<PathBuf> {
+        // Not locked while looking: a network drive can take long to answer.
+        let files: HashSet<PathBuf> = self.0.lock().unwrap().values().flat_map(HashMap::keys).cloned().collect();
+        let now: HashMap<_, _> = files.into_iter().map(|f| (stamp(&f), f)).map(|(s, f)| (f, s)).collect();
+        let mut projects = self.0.lock().unwrap();
+        // Every file is looked at, also after one that has changed.
+        let changed = |files: &mut HashMap<PathBuf, Seen>| files.iter_mut().filter_map(|(f, seen)| now.get(f).map(|s| seen.look(*s))).fold(false, |any, new| any | new);
+        projects.iter_mut().filter_map(|(project, files)| changed(files).then(|| project.clone())).collect()
+    }
 }
 
-/// Call when another project is opened.
-pub fn clear(app: &AppHandle) {
-    app.state::<Watch>().0.lock().unwrap().clear();
-}
-
-/// Emits `file-changed` with the path of each file that has a new version.
+/// Emits `project-changed` with the path of each project that has a new version of a file.
 pub fn run(app: AppHandle) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(INTERVAL);
-            for path in changes(&app.state::<Watch>()) {
-                let _ = app.emit("file-changed", path.to_string_lossy());
+            for project in app.state::<Watch>().changes() {
+                let _ = app.emit("project-changed", project.to_string_lossy());
             }
         }
     });
-}
-
-fn changes(watch: &Watch) -> Vec<PathBuf> {
-    // Not locked while looking: a network drive can take long to answer.
-    let paths: Vec<PathBuf> = watch.0.lock().unwrap().keys().cloned().collect();
-    let found: Vec<_> = paths.into_iter().map(|p| (stamp(&p), p)).collect();
-    let mut files = watch.0.lock().unwrap();
-    found.into_iter().filter(|(now, p)| files.get_mut(p).is_some_and(|s| s.look(*now))).map(|(_, p)| p).collect()
 }
 
 #[cfg(test)]
@@ -121,21 +133,41 @@ mod tests {
     }
 
     #[test]
-    fn reports_real_files_until_they_are_closed() {
-        let file = std::env::temp_dir().join(format!("boardview-watch-{}.kicad_pcb", std::process::id()));
+    fn reports_the_projects_of_a_real_file_until_they_are_closed() {
+        let file = std::env::temp_dir().join(format!("boardview-watch-{}.kicad_sch", std::process::id()));
         std::fs::write(&file, "one").unwrap();
+        let (lamp, clock) = (Path::new("/lamp.kicad_pro"), Path::new("/clock.kicad_pro"));
         let watch = Watch::default();
-        watch.0.lock().unwrap().insert(file.clone(), Seen::new(stamp(&file)));
+        let changes = |watch: &Watch| {
+            let mut found = watch.changes();
+            found.sort();
+            found
+        };
+        watch.open(lamp);
+        watch.read(lamp, &file);
         assert!(changes(&watch).is_empty());
         // Saved the way many programs do: a new file takes the old one's place.
         let new = file.with_extension("tmp");
         std::fs::write(&new, "three").unwrap();
         std::fs::rename(&new, &file).unwrap();
         assert!(changes(&watch).is_empty());
-        assert_eq!(changes(&watch), [file.as_path()]);
+        // Another project that uses it is opened now. It has the new version, and the first one is still told.
+        watch.open(clock);
+        watch.read(clock, &file);
+        assert_eq!(changes(&watch), [lamp]);
         assert!(changes(&watch).is_empty());
-        watch.0.lock().unwrap().remove(&file);
         std::fs::write(&file, "seven!!").unwrap();
+        assert!(changes(&watch).is_empty());
+        assert_eq!(changes(&watch), [clock, lamp]);
+        watch.close(lamp);
+        // It was still loading.
+        watch.read(lamp, &file);
+        std::fs::write(&file, "nine by now").unwrap();
+        assert!(changes(&watch).is_empty());
+        assert_eq!(changes(&watch), [clock]);
+        // Read again, and it no longer uses the sheet.
+        watch.open(clock);
+        std::fs::write(&file, "and eleven at last").unwrap();
         assert!(changes(&watch).is_empty() && changes(&watch).is_empty());
         std::fs::remove_file(&file).unwrap();
     }

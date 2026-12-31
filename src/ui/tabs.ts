@@ -1,0 +1,110 @@
+// The tabs, one for each open project: opening, showing and closing them. As in StepView.
+
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { hintsOf } from "../names.ts";
+import { $, el } from "./dom.ts";
+import { field } from "./finder.ts";
+import { flip, showLayout } from "./layout.ts";
+import { load, showProject } from "./load.ts";
+import { showNotice } from "./notice.ts";
+import { leave } from "./selection.ts";
+import { bringToFront, type Folder, newTab, panes, shown, type Tab, tabs } from "./shown.ts";
+import { showStart } from "./start.ts";
+
+/** Goes to the tab of a project, or opens one. */
+export function openTab(folder: Folder, path: string): Tab {
+  const open = tabs.find((t) => t.path === path);
+  if (open) {
+    activate(open);
+    return open;
+  }
+  const tab = newTab(folder, path, shown), name = nameOf(tab);
+  const close = el("button", { class: "icon", title: "Close (⌘W)", "aria-label": `Close ${name}` }, "×");
+  close.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeTab(tab);
+  });
+  tab.el.title = path;
+  tab.el.append(el("span", { class: "name" }, name), el("span", { class: "hint name" }), close);
+  tab.el.addEventListener("click", () => activate(tab));
+  // The middle button would scroll the row instead.
+  tab.el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
+  tab.el.addEventListener("auxclick", (e) => e.button === 1 && closeTab(tab));
+  tabs.push(tab);
+  $("#tab-list").append(tab.el);
+  activate(tab);
+  void load(tab);
+  return tab;
+}
+
+const nameOf = ({ folder, path }: Tab) => folder?.projects.find((p) => p.path === path)?.name ?? "";
+
+function renderTabs(): void {
+  $("#tabs").hidden = !tabs.length;
+  const hints = hintsOf(tabs.map((t) => t.path));
+  tabs.forEach((t, i) => {
+    t.el.querySelector(".hint")!.textContent = hints[i]!;
+    t.el.setAttribute("aria-selected", String(t === shown));
+  });
+}
+
+let listed: Folder | null = null;
+
+/** The projects of the folder that the tab in front was opened from. */
+function renderProjects(): void {
+  const { folder } = shown;
+  $("#nav").hidden = !folder;
+  // As long as it is the same list, the button that was used keeps the focus.
+  if (folder !== listed)
+    $("#projects").replaceChildren(
+      ...(folder?.projects ?? []).map((p) => {
+        const b = el("button", { "data-project": p.path, title: p.folder ? `${p.folder}/${p.name}` : p.name }, el("span", { class: "name" }, p.name));
+        b.addEventListener("click", () => p.path !== shown.path && openTab(folder!, p.path));
+        return b;
+      }),
+    );
+  listed = folder;
+  for (const b of document.querySelectorAll<HTMLElement>("#projects button")) b.toggleAttribute("aria-current", b.dataset.project === shown.path);
+}
+
+export function activate(tab: Tab): void {
+  if (tab !== shown) {
+    // The search is for what was in front.
+    field.blur();
+    for (const pane of Object.values(panes)) {
+      leave(pane);
+      pane.show(null);
+    }
+    bringToFront(tab);
+  }
+  renderTabs();
+  renderProjects();
+  showLayout(tab.layout);
+  flip(tab.flipped);
+  showProject();
+  showNotice();
+  void getCurrentWindow().setTitle(tab.folder ? `${nameOf(tab)} — BoardView` : "BoardView");
+  if (!tab.folder) return showStart();
+  $("#empty").hidden = true;
+  tab.el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  void invoke("remember_project", { folder: tab.folder.path, project: tab.path });
+}
+
+export function closeTab(tab: Tab): void {
+  const i = tabs.indexOf(tab);
+  if (i < 0) return;
+  tabs.splice(i, 1);
+  // It may still be loading.
+  tab.turn++;
+  tab.el.remove();
+  void invoke("close_project", { path: tab.path });
+  if (tab === shown) activate(tabs[i] ?? tabs.at(-1) ?? newTab(null, "", tab));
+  else renderTabs();
+}
+
+/** Moves along the row, and from its end to the start. */
+export function cycle(by: number): void {
+  const i = tabs.indexOf(shown);
+  if (tabs.length > 1) activate(tabs[(i + by + tabs.length) % tabs.length]!);
+}
