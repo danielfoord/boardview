@@ -1,4 +1,4 @@
-//! Finds the KiCad projects in a folder, and reads their files. Nothing here writes.
+//! Finds the KiCad projects in a folder, and reads their files. Nothing here writes: `save.rs` does.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};

@@ -163,7 +163,8 @@ pub fn run() {
             updates::set_auto_update,
             updates::check_update,
             install_update,
-            edit::can_edit,
+            edit::only_look,
+            edit::set_only_look,
             edit::edit_status,
             edit::part_fields,
             edit::set_part_field,
@@ -178,7 +179,7 @@ pub fn run() {
             edit::restore,
             edit::close_anyway,
             #[cfg(target_os = "macos")]
-            menu::show_undo,
+            menu::show_editing,
             settings::recent_folders,
             settings::clear_recent_folders
         ]);

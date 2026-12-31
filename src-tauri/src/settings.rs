@@ -1,5 +1,5 @@
 //! What the app remembers: the folder and the project that were open last, and the folders before that. Kept in `settings.json`, in the folder
-//! with the app's data. Nothing is ever written next to the KiCad files.
+//! with the app's data, never next to the KiCad files.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -16,6 +16,8 @@ pub struct Settings {
     pub project: Option<PathBuf>,
     /// Folders with projects, the last one first.
     pub recent: Vec<PathBuf>,
+    /// Nothing can be edited.
+    pub only_look: bool,
 }
 
 /// A folder that was open before, as the page gets it.
@@ -92,7 +94,7 @@ mod tests {
     fn settings_are_read_back_and_a_damaged_file_counts_as_none() {
         let dir = std::env::temp_dir().join(format!("boardview-settings-{}", std::process::id()));
         assert_eq!(Settings::read(&dir), Settings::default());
-        let settings = Settings { folder: Some("/a".into()), project: Some("/a/b.kicad_pro".into()), recent: vec!["/a".into()] };
+        let settings = Settings { folder: Some("/a".into()), project: Some("/a/b.kicad_pro".into()), recent: vec!["/a".into()], only_look: true };
         settings.write(&dir).unwrap();
         assert_eq!(Settings::read(&dir), settings);
         std::fs::write(dir.join("settings.json"), "{").unwrap();

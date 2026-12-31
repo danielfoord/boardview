@@ -88,7 +88,7 @@ export const tabs: Tab[] = [];
 export let shown = newTab(null, "", { flipped: false, layout: (localStorage.getItem("layout") as Layout | null) ?? "both", turned: new Map() });
 export const bringToFront = (tab: Tab): void => void (shown = tab);
 
-export const page = { theme: "dark" as Theme, canEdit: false };
+export const page = { theme: "dark" as Theme, canEdit: true };
 
 export const nameOf = ({ folder, path }: Tab) => folder?.projects.find((p) => p.path === path)?.name ?? "";
 

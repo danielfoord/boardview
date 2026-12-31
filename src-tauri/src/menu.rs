@@ -8,12 +8,17 @@ use tauri::{AppHandle, Emitter, Manager, State, Wry};
 const CLOSE_WINDOW: &str = "close-window";
 const QUIT: &str = "quit";
 
-pub struct Undo(MenuItem<Wry>, MenuItem<Wry>);
+pub struct Editing {
+    undo: MenuItem<Wry>,
+    redo: MenuItem<Wry>,
+    save: MenuItem<Wry>,
+}
 
-/// Undo and Redo with the names of the changes they are about. In a text field they are about what was typed.
+/// Undo and Redo with the names of the changes they are about. In a text field they are about what was typed, so they can always be used.
 #[tauri::command]
-pub fn show_undo(items: State<Undo>, undo: Option<String>, redo: Option<String>) {
-    for (item, label, name) in [(&items.0, "Undo", undo), (&items.1, "Redo", redo)] {
+pub fn show_editing(items: State<Editing>, undo: Option<String>, redo: Option<String>, only_look: bool) {
+    let _ = items.save.set_enabled(!only_look);
+    for (item, label, name) in [(&items.undo, "Undo", undo), (&items.redo, "Redo", redo)] {
         let _ = item.set_text(name.map_or(label.into(), |n| format!("{label} {}", n.replace('&', "&&"))));
     }
 }
@@ -29,22 +34,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, label: &str, keys: Option<&str>| MenuItem::with_id(app, id, label, true, keys);
     let line = || P::separator(app);
     let (undo, redo) = (item("undo", "Undo", Some("CmdOrCtrl+Z"))?, item("redo", "Redo", Some("Shift+CmdOrCtrl+Z"))?);
-    app.manage(Undo(undo.clone(), redo.clone()));
-    let file = Submenu::with_items(
-        app,
-        "File",
-        true,
-        &[
-            &item("open", "Open Folder…", Some("CmdOrCtrl+O"))?,
-            &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
-            &line()?,
-            &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
-            &item(CLOSE_WINDOW, "Close Window", Some("Shift+CmdOrCtrl+W"))?,
-        ],
-    )?;
-    if edit::can_edit() {
-        file.insert(&item("save", "Save", Some("CmdOrCtrl+S"))?, 2)?;
-    }
+    let save = item("save", "Save", Some("CmdOrCtrl+S"))?;
+    app.manage(Editing { undo: undo.clone(), redo: redo.clone(), save: save.clone() });
     Menu::with_items(
         app,
         &[
@@ -65,7 +56,19 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &item(QUIT, &format!("Quit {name}"), Some("CmdOrCtrl+Q"))?,
                 ],
             )?,
-            &file,
+            &Submenu::with_items(
+                app,
+                "File",
+                true,
+                &[
+                    &item("open", "Open Folder…", Some("CmdOrCtrl+O"))?,
+                    &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
+                    &save,
+                    &line()?,
+                    &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
+                    &item(CLOSE_WINDOW, "Close Window", Some("Shift+CmdOrCtrl+W"))?,
+                ],
+            )?,
             &Submenu::with_items(
                 app,
                 "Edit",
