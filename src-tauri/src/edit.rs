@@ -4,6 +4,7 @@
 //! edit. Without it nothing here does anything, and BoardView only reads.
 
 use crate::save::{self, Changed, Digest, Stopped};
+use crate::unsaved::{self, Record, Unsaved};
 use crate::watch::Watch;
 use crate::{lock, settings};
 use kicad::{Edit, File, Kind, Project, Refused, Work};
@@ -26,6 +27,10 @@ struct Open {
     locks: BTreeSet<PathBuf>,
     /// The user wants to edit although somebody else has a file open.
     anyway: bool,
+    /// Counts its states, for what is kept in case of a crash.
+    state: u64,
+    /// What the changes were called that came back after a crash.
+    restored: Vec<String>,
 }
 
 #[derive(Default)]
@@ -101,8 +106,9 @@ impl Open {
         None
     }
 
-    /// Has a lock for what isn't saved, and for nothing else.
-    fn lock(&mut self, project: &Path) {
+    /// Call after anything has changed. Has a lock for what isn't saved, and for nothing else.
+    fn settle(&mut self, project: &Path) {
+        self.state += 1;
         let wanted: BTreeSet<_> = self.project.unsaved().into_iter().map(|f| locked_by(project, f)).collect();
         self.locks.iter().filter(|f| !wanted.contains(*f)).for_each(|f| lock::release(f));
         self.locks = wanted.into_iter().filter(|f| self.locks.contains(f) || lock::take(f)).collect();
@@ -115,7 +121,7 @@ impl Open {
             work(w)?;
             if anyway { Ok(()) } else { others(project, w.changed().filter(|f| !before.contains(*f))) }
         })?;
-        self.lock(project);
+        self.settle(project);
         Ok(Done::new(self, edits))
     }
 
@@ -124,7 +130,7 @@ impl Open {
             others(project, self.project.about(redo).into_iter().filter(|f| !self.unsaved(f)))?;
         }
         let step = if redo { self.project.redo() } else { self.project.undo() };
-        self.lock(project);
+        self.settle(project);
         Ok(Done::new(self, step.map(|(_, edits)| edits).unwrap_or_default()))
     }
 
@@ -133,7 +139,50 @@ impl Open {
         let of = |path: &Path| Some(Changed { path: path.into(), file: self.project.file(path)?.clone(), expected: self.disk.get(path).copied()? });
         self.project.unsaved().into_iter().filter_map(of).collect()
     }
+
+    /// What to keep in case of a crash. None if everything is saved.
+    fn record(&self, project: &Path) -> Option<Record> {
+        let files: Vec<_> = self.changed().into_iter().map(|c| unsaved::Changed { path: c.path, base: c.expected, text: c.file.to_string() }).collect();
+        let names = self.project.since().into_iter().flat_map(|n| if n == RESTORED { self.restored.clone() } else { vec![n] }).collect();
+        (!files.is_empty()).then(|| Record { project: project.into(), when: unsaved::millis(SystemTime::now()), names, files })
+    }
+
+    /// Whether the files here are already what the record would make of them.
+    fn has(&self, record: &Record) -> bool {
+        record.files.iter().all(|f| self.project.file(&f.path).is_some_and(|open| open.to_string() == f.text))
+    }
+
+    /// The files that are no longer what the changes in the record were made to.
+    fn moved_on(&self, record: &Record) -> Vec<PathBuf> {
+        record.files.iter().filter(|f| self.disk.get(&f.path) != Some(&f.base)).map(|f| f.path.clone()).collect()
+    }
+
+    /// Makes the changes in the record again, as one that can be undone. For files that somebody else has changed since,
+    /// the user has to choose.
+    fn restore(&mut self, project: &Path, record: &Record) -> Result<Done, Not> {
+        if !self.project.unsaved().is_empty() {
+            return Err("There are other changes by now. Save or undo them first.".to_string().into());
+        }
+        let moved_on = self.moved_on(record);
+        self.change(project, RESTORED, |work| {
+            for f in &record.files {
+                let file = Self::file(crate::folder::extension(&f.path).and_then(Kind::of), f.text.as_bytes());
+                kicad::set_file(work, &f.path, &file.ok_or_else(|| Refused::NotOpen(f.path.clone()))?)?;
+            }
+            Ok(())
+        })
+        .map(|mut done| {
+            self.restored = record.names.clone();
+            let unsaved: Vec<_> = self.project.unsaved().into_iter().map(PathBuf::from).collect();
+            self.other = moved_on.into_iter().filter(|f| unsaved.contains(f)).map(|f| (f.clone(), self.disk.get(&f).copied().flatten())).collect();
+            done.status = Status::of(self);
+            done
+        })
+    }
 }
+
+/// What the changes are called that come back after a crash.
+const RESTORED: &str = "Restored Changes";
 
 impl Projects {
     pub fn open(&self, project: &Path) {
@@ -161,6 +210,12 @@ impl Projects {
     fn with<T, E: From<String>>(&self, project: &Path, work: impl FnOnce(&mut Open) -> Result<T, E>) -> Result<T, E> {
         let mut projects = self.0.lock().unwrap();
         work(projects.get_mut(project).ok_or_else(|| "The project isn't open for editing.".to_string())?)
+    }
+
+    /// Of the projects whose state isn't one of those in `kept`.
+    fn records(&self, kept: &HashMap<PathBuf, u64>) -> Vec<(PathBuf, u64, Option<Record>)> {
+        let projects = self.0.lock().unwrap();
+        projects.iter().filter(|(path, p)| kept.get(*path).copied().unwrap_or(0) != p.state).map(|(path, p)| (path.clone(), p.state, p.record(path))).collect()
     }
 
     pub fn any_unsaved(&self) -> bool {
@@ -265,34 +320,120 @@ pub struct Saved {
     why: Option<String>,
 }
 
+/// Where the changes that aren't saved are kept.
+fn unsaved_in(app: &AppHandle) -> Option<PathBuf> {
+    settings::store(app).map(|d| d.join("unsaved"))
+}
+
+fn keep_unsaved(app: &AppHandle) {
+    let Some(all) = unsaved_in(app) else { return };
+    let projects = app.state::<Projects>();
+    if let Err(e) = app.state::<Unsaved>().keep(&all, |kept| projects.records(kept)) {
+        // The user can still save. It is tried again after the next change.
+        eprintln!("[boardview] error: can't keep the changes that aren't saved: {e}");
+    }
+}
+
+/// Keeps what isn't saved every few seconds.
+pub fn run(app: AppHandle) {
+    if can_edit() {
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(unsaved::EVERY);
+                keep_unsaved(&app);
+            }
+        });
+    }
+}
+
+/// Changes that BoardView couldn't save before it ended.
+#[derive(Serialize)]
+pub struct Offer {
+    record: PathBuf,
+    when: u64,
+    names: Vec<String>,
+    /// The files that have changed since.
+    changed: Vec<PathBuf>,
+}
+
+/// Those to an open project, whose files the page has read.
+#[tauri::command(async)]
+pub fn unsaved_before(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf) -> Option<Offer> {
+    let left = unsaved.left(&unsaved_in(&app)?).into_iter().filter(|(_, r)| r.project == project);
+    let mut projects = projects.0.lock().unwrap();
+    let open = projects.get_mut(&project)?;
+    for (path, r) in left {
+        // It crashed just after it was saved.
+        if !open.has(&r) {
+            return Some(Offer { changed: open.moved_on(&r), record: path, when: r.when, names: r.names });
+        }
+        unsaved::remove(&path);
+    }
+    None
+}
+
+/// The other projects that have some, for the page to say so.
+#[tauri::command(async)]
+pub fn unsaved_elsewhere(app: AppHandle, unsaved: State<Unsaved>, project: Option<PathBuf>) -> Vec<PathBuf> {
+    let left = unsaved_in(&app).filter(|_| can_edit()).map(|all| unsaved.left(&all)).unwrap_or_default();
+    let others: BTreeSet<_> = left.into_iter().map(|(_, r)| r.project).filter(|p| Some(p) != project.as_ref() && p.exists()).collect();
+    others.into_iter().collect()
+}
+
+#[tauri::command(async)]
+pub fn restore(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf, record: PathBuf) -> Result<Done, Not> {
+    let left = unsaved_in(&app).map(|all| unsaved.left(&all)).unwrap_or_default();
+    let (path, found) = left.into_iter().find(|(p, r)| *p == record && r.project == project).ok_or_else(|| "The changes are no longer there.".to_string())?;
+    let done = projects.with(&project, |p| p.restore(&project, &found))?;
+    // It goes only once it is among those of this BoardView.
+    keep_unsaved(&app);
+    if unsaved.has(&project) {
+        unsaved::remove(&path);
+    }
+    Ok(done)
+}
+
 fn backups(app: &AppHandle) -> Result<PathBuf, String> {
     settings::store(app).map(|d| d.join("backups")).ok_or_else(|| "There is no folder to keep the versions before in.".into())
 }
 
 /// Writes what isn't saved. Nothing is written if somebody else has changed one of the files: `status.changed` has those then.
 #[tauri::command(async)]
-pub fn save_project(app: AppHandle, watch: State<Watch>, projects: State<Projects>, project: PathBuf) -> Result<Saved, String> {
+pub fn save_project(app: AppHandle, watch: State<Watch>, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf) -> Result<Saved, String> {
     let files = projects.with(&project, |p| Ok::<_, String>(p.changed()))?;
     // Not locked while it writes, which can take long. The page waits with other changes to this project.
-    let (written, result) = save::save(&project, &files, &backups(&app)?, SystemTime::now(), |path, new| watch.wrote(&project, path, new));
-    projects.with(&project, |p| {
-        for w in written {
-            if let Some(f) = files.iter().find(|f| f.path == w.path) {
-                p.project.saved(&w.path, f.file.clone());
+    let backups = backups(&app)?;
+    let (written, result) = save::save(&project, &files, &backups, SystemTime::now(), |path, new| watch.wrote(&project, path, new));
+    projects
+        .with(&project, |p| {
+            for w in written {
+                if let Some(f) = files.iter().find(|f| f.path == w.path) {
+                    p.project.saved(&w.path, f.file.clone());
+                }
+                p.disk.insert(w.path, Some(w.digest));
             }
-            p.disk.insert(w.path, Some(w.digest));
-        }
-        let why = match result {
-            Ok(()) => None,
-            Err(Stopped::Changed(files)) => {
-                p.other = files.into_iter().collect();
-                None
+            let why = match result {
+                Ok(()) => None,
+                Err(Stopped::Changed(files)) => {
+                    p.other = files.into_iter().collect();
+                    None
+                }
+                Err(Stopped::Failed(why)) => Some(why),
+            };
+            p.settle(&project);
+            Ok(Saved { status: Status::of(p), why })
+        })
+        .inspect(|saved| {
+            if saved.status.unsaved.is_empty() {
+                unsaved.forget(&project, || ());
+                // The user went on without what an earlier BoardView couldn't save. A copy stays with those of the versions before.
+                for (path, r) in unsaved_in(&app).map(|all| unsaved.left(&all)).unwrap_or_default().into_iter().filter(|(_, r)| r.project == project) {
+                    if save::keep_texts(&project, r.files.iter().map(|f| (f.path.as_path(), f.text.as_str())), &backups, SystemTime::now()).is_ok() {
+                        unsaved::remove(&path);
+                    }
+                }
             }
-            Err(Stopped::Failed(why)) => Some(why),
-        };
-        p.lock(&project);
-        Ok(Saved { status: Status::of(p), why })
-    })
+        })
 }
 
 /// Of files that somebody else has changed, those here are the ones to go on with. The next time it is saved they take
@@ -304,23 +445,26 @@ pub fn keep_mine(projects: State<Projects>, project: PathBuf) -> Result<Status, 
             p.project.keep(&path);
             p.disk.insert(path, now);
         }
+        p.settle(&project);
         Ok(Status::of(p))
     })
 }
 
 /// Lets go of all changes that aren't saved. A copy of the files with them is kept. The page reads the project again.
 #[tauri::command(async)]
-pub fn take_theirs(app: AppHandle, projects: State<Projects>, project: PathBuf) -> Result<(), String> {
+pub fn take_theirs(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf) -> Result<(), String> {
     let backups = backups(&app)?;
-    projects.with(&project, |p| {
+    let take = |p: &mut Open| {
         let changed = p.changed();
-        let mine = changed.iter().map(|c| (c.path.as_path(), Some(&c.file)));
-        save::keep(&project, mine, &backups, SystemTime::now()).map_err(|e| format!("Your version can't be kept in {}: {e}. Nothing has changed.", backups.display()))?;
+        let mine: Vec<_> = changed.iter().map(|c| (c.path.as_path(), c.file.to_string())).collect();
+        save::keep_texts(&project, mine.iter().map(|(p, t)| (*p, t.as_str())), &backups, SystemTime::now())
+            .map_err(|e| format!("Your version can't be kept in {}: {e}. Nothing has changed.", backups.display()))?;
         let anyway = p.anyway;
         p.locks.iter().for_each(|f| lock::release(f));
         *p = Open { anyway, ..Open::default() };
         Ok(())
-    })
+    };
+    unsaved.forget(&project, || projects.with(&project, take))
 }
 
 /// Whether the app may end now. If something isn't saved, the page asks the user, and calls `close_anyway` if that is
@@ -451,6 +595,55 @@ mod tests {
         assert_eq!(projects.read(&project, Path::new("/lamp/lamp.kicad_sch"), Some(b"(kicad_sch)")), None);
         assert_eq!(projects.with(&project, |_| Ok::<_, String>(())).unwrap_err(), "The project isn't open for editing.");
         assert!(projects.0.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    /// As if the app had crashed: what it kept is given to another that has read the project, with `now` as its board.
+    fn after_a_crash(name: &str, now: &str) -> (Projects, PathBuf, PathBuf, Record) {
+        let (projects, project, board) = lamp(name);
+        set(&projects, &project, "22k").unwrap();
+        set(&projects, &project, "33k").unwrap();
+        let mut records = projects.records(&HashMap::new());
+        let (_, state, record) = records.remove(0);
+        assert!(projects.records(&HashMap::from([(project.clone(), state)])).is_empty(), "it is kept once");
+        let next = Projects::default();
+        next.0.lock().unwrap().insert(project.clone(), Open::default());
+        next.read(&project, &board, Some(now.as_bytes()));
+        (next, project, board, record.unwrap())
+    }
+
+    #[test]
+    fn changes_come_back_after_a_crash_as_one_that_can_be_undone() {
+        let (projects, project, board, record) = after_a_crash("back", BOARD);
+        assert_eq!((record.names.len(), record.files.len()), (2, 1));
+        let done = projects.with(&project, |p| p.restore(&project, &record)).unwrap();
+        assert_eq!(done.edits.len(), 1);
+        assert_eq!(done.status, Status { undo: Some(RESTORED.into()), redo: None, unsaved: vec![board.clone()], changed: vec![] });
+        assert!(projects.read(&project, &board, Some(BOARD.as_bytes())).unwrap().contains("33k"));
+        // It crashes once more, and still knows what they were.
+        assert_eq!(projects.records(&HashMap::new())[0].2.as_ref().unwrap().names, record.names);
+        let again = projects.with(&project, |p| p.restore(&project, &record)).unwrap_err();
+        assert_eq!(again, Not::Why("There are other changes by now. Save or undo them first.".into()));
+        projects.with(&project, |p| p.step(&project, false)).unwrap();
+        assert!(!projects.any_unsaved());
+        projects.close_all();
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn if_the_file_has_changed_since_the_crash_the_user_chooses() {
+        let (projects, project, board, record) = after_a_crash("since", &BOARD.replace("10k", "47k"));
+        assert_eq!(projects.0.lock().unwrap()[&project].moved_on(&record), std::slice::from_ref(&board));
+        let done = projects.with(&project, |p| p.restore(&project, &record)).unwrap();
+        assert_eq!((done.status.unsaved, done.status.changed), (vec![board.clone()], vec![board]));
+        projects.close_all();
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn what_was_saved_just_before_the_crash_isnt_offered() {
+        let (projects, project, _, record) = after_a_crash("saved", &BOARD.replace("10k", "33k"));
+        assert!(projects.0.lock().unwrap()[&project].has(&record));
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

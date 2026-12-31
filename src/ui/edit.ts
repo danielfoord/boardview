@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listed } from "../parts.ts";
 import { openProject, type Patch } from "../project.ts";
 import { ask } from "./ask.ts";
-import { log } from "./dom.ts";
+import { $, log } from "./dom.ts";
 import { onFieldChange } from "./fields.ts";
 import { showProject } from "./load.ts";
 import { notice } from "./notice.ts";
@@ -61,6 +61,20 @@ onFieldChange((tab, change) => void run(tab, "set_part_field", { ...change }));
 export const undo = () => void run(shown, "undo");
 export const redo = () => void run(shown, "redo");
 
+$("#restore").addEventListener("click", async () => {
+  const tab = shown;
+  if (!tab.offer) return;
+  await run(tab, "restore", { record: tab.offer.record });
+  if (!tab.status.unsaved.length) return;
+  // There can be more, from a crash before that one. They are offered the next time.
+  tab.offer = null;
+  showStatus(tab);
+});
+$("#not-now").addEventListener("click", () => {
+  shown.offer = false;
+  showStatus();
+});
+
 /** Whether everything is saved now. If not, the tab says why. */
 export async function save(tab = shown): Promise<boolean> {
   // What is still being typed belongs to it.
@@ -72,6 +86,7 @@ export async function save(tab = shown): Promise<boolean> {
       const { status, why } = await invoke<{ status: Status; why: string | null }>("save_project", { project: tab.path });
       tab.status = status;
       notice([...(tab.project?.problems ?? []), ...(why ? [why] : [])].join("\n"), tab);
+      if (!status.unsaved.length) tab.offer = null;
       if (!why && !status.changed.length) log(`saved ${listed(unsaved.map(fileName))}`);
       else log(`not saved: ${why ?? `${listed(status.changed.map(fileName))} changed meanwhile`}`);
     } catch (e) {

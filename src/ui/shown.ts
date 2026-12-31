@@ -25,6 +25,17 @@ export interface Status {
   changed: string[];
 }
 
+/** Changes that BoardView couldn't save before it ended. */
+export interface Offer {
+  /** Where they are kept. */
+  record: string;
+  /** In milliseconds since 1970. */
+  when: number;
+  names: string[];
+  /** The files that have changed since. */
+  changed: string[];
+}
+
 /** A new tab starts with those in use. */
 interface Settings {
   /** The board from the back. */
@@ -46,6 +57,8 @@ export interface Tab extends Settings {
   /** What it was drawn from. None while a file can't be read. */
   files: Files | null;
   status: Status;
+  /** Until the user has said what to do with them. False if that is "not now". */
+  offer: Offer | null | false;
   /** Loading and edits, one after the other. */
   work: Promise<void>;
   /** To follow once it is loaded. */
@@ -65,7 +78,7 @@ export interface Tab extends Settings {
 
 export const newTab = (folder: Folder | null, path: string, { flipped, layout, turned }: Settings): Tab => ({
   folder, path, flipped, layout, turned: new Map(turned),
-  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [] }, work: Promise.resolve(), link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
+  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [] }, offer: null, work: Promise.resolve(), link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
 });
 
 /** In the order of the row. */

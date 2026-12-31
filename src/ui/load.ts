@@ -9,7 +9,7 @@ import { look, showLayers } from "./layers.ts";
 import { showLayout } from "./layout.ts";
 import { notice } from "./notice.ts";
 import { all, drawDetail, put, select, showSheet } from "./selection.ts";
-import { inTurn, panes, shown, type Status, type Tab, tabs } from "./shown.ts";
+import { inTurn, type Offer, panes, shown, type Status, type Tab, tabs } from "./shown.ts";
 import { showStatus } from "./status.ts";
 
 function about({ name, board, sheets }: Project): string {
@@ -73,6 +73,7 @@ async function read(tab: Tab, mine: number): Promise<void> {
   }
   tab.mine = null;
   tab.status = await invoke<Status>("edit_status", { project: tab.path });
+  if (tab.offer !== false && tab.files) tab.offer = await invoke<Offer | null>("unsaved_before", { project: tab.path });
   showStatus(tab);
   if (tab === shown) showProject();
 }
