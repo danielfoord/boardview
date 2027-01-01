@@ -38,6 +38,9 @@ BoardView looks for a new version on GitHub when it starts and then once a day, 
 It installs nothing until you say so, and only what is signed with its own key. That look asks GitHub for one public
 file. To turn it off, choose BoardView ▸ Check for Updates… (in the status bar on Windows and Linux) and untick it.
 
+The only other thing that goes over the network is getting [KiCad's libraries](#libraries), if you ask for them. Nothing of your
+designs is ever sent.
+
 ## Use
 
 **Open Folder…** finds every KiCad project in a folder and lists them. Each project that you open gets a tab. The one
@@ -207,7 +210,11 @@ all projects, also if they name others with variables such as `${KIPRJMOD}`. One
   **Remove** only takes it out of the list. Its files stay.
 - All of this can be undone, and is written when you save. A library for all projects goes into KiCad's own table, which KiCad reads
   when it starts.
-- BoardView doesn't come with KiCad's libraries. It uses those of an installed KiCad 10.
+- BoardView doesn't come with KiCad's libraries. It uses those of an installed KiCad 10. Without one it offers to get them, there
+  and where you place parts, and does nothing until you say so. They come from KiCad's librarians at
+  [gitlab.com/kicad/libraries](https://gitlab.com/kicad/libraries), 24 MB for 474 MB on the disk, and BoardView checks that they are
+  what they should be. They are in its own folder, which it names, with their licence. To be rid of them, delete that folder.
+  3D models don't come with them.
 - KiCad's have more than 38,000 parts. They are read once, which takes a few seconds, and after that only what has changed.
 
 ### Parts and works orders
@@ -256,7 +263,8 @@ devbox run changelog    # what the next release will say
 - `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes them.
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
 - `src-tauri/src/libraries.rs` lists the libraries of a project, `places.rs` knows where KiCad has them, `index.rs` keeps what is in them
-  for the next start, and `find.rs` searches it. `src-tauri/kicad/src/part.rs` takes a part out of one, as KiCad places it.
+  for the next start, and `find.rs` searches it. `fetch.rs` gets KiCad's for those without it. For a newer version of them, change the
+  numbers at its top, and run `cargo test -- --ignored kicads_libraries_are_still_what_they_were`, which says the digest. `src-tauri/kicad/src/part.rs` takes a part out of one, as KiCad places it.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
   a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only

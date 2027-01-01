@@ -1,4 +1,5 @@
 mod edit;
+mod fetch;
 mod fills;
 mod find;
 mod folder;
@@ -145,6 +146,7 @@ pub fn run() {
         .manage(unsaved::Unsaved::default())
         .manage(jobview::Projects::default())
         .manage(libraries::Libraries::default())
+        .manage(fetch::Fetching::default())
         .manage(updates::Offer::default())
         .setup(|app| {
             theme::init(app.handle());
@@ -190,6 +192,9 @@ pub fn run() {
             libraries::part,
             libraries::part_used,
             libraries::open_link,
+            fetch::kicads,
+            fetch::fetch_kicads,
+            fetch::stop_fetching,
             edit::undo,
             edit::redo,
             edit::edit_anyway,

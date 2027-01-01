@@ -337,6 +337,11 @@ button.update { color: var(--accent); }
 .list-dialog .row .why { flex: 1 0 100%; min-height: 0; margin-bottom: 3px; font-size: 12px; }
 .shortcuts .row .why { text-align: right; }
 .list-dialog .actions { margin-top: 14px; }
+.offer { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.fetching { width: min(520px, calc(100vw - 40px)); }
+.fetching .path { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.fetching progress { width: 100%; accent-color: var(--accent); }
+.fetching .why:empty { display: none; }
 .chooser { width: min(1080px, calc(100vw - 40px)); }
 .chooser .halves { flex: 1; min-height: 0; display: flex; margin: 12px -20px 0; border-block: 1px solid var(--line); }
 .chooser .list { flex: 1 1 52%; min-width: 0; margin: 0; padding: 0 12px 8px 20px; border: 0; }

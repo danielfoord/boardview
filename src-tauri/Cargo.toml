@@ -30,6 +30,11 @@ serde_json = "1"
 kicad = { path = "kicad" }
 # Tells versions of a file apart.
 sha2 = "0.11"
+# Gets KiCad's libraries when the user asks for them. The updater has brought these already.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 # For the lock that tells others who has a file open.
 gethostname = "1"
 # Reads the parts and works orders of a JobView project.

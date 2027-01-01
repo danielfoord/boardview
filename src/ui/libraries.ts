@@ -7,6 +7,7 @@ import { grouped, type Library, nameOf, type What } from "../libraries.ts";
 import { dialogOpen } from "./ask.ts";
 import { $, el, log } from "./dom.ts";
 import { change } from "./edit.ts";
+import { offerOfKicads } from "./fetch.ts";
 import { notice } from "./notice.ts";
 import { page, shown } from "./shown.ts";
 
@@ -31,10 +32,11 @@ export function openLibraries(): void {
   const box = el("dialog", { class: "dialog list-dialog libraries", "aria-labelledby": "libraries-title" }) as HTMLDialogElement;
   const search = el("input", { type: "search", placeholder: "Find a library", "aria-label": "Find a library", autocomplete: "off", spellcheck: "false", autofocus: "" }) as HTMLInputElement;
   const kinds = el("div", { class: "group", role: "group", "aria-label": "Libraries of" }), list = el("div", { class: "list" }), more = el("div", { class: "more" }), why = el("p", { class: "why", role: "alert" });
-  let all: Library[] | null = null;
+  let all: Library[] | null = null, offer: HTMLElement[] = [];
 
   const read = async () => {
     all = await invoke<Library[]>("libraries", { project: tab.path }).catch((e) => (why.textContent = String(e), []));
+    offer = await offerOfKicads(() => void read());
     draw();
   };
   /** Changes a table, and says here if that can't be. */
@@ -63,7 +65,8 @@ export function openLibraries(): void {
     })));
     list.replaceChildren(
       ...groups.flatMap(([title, libraries]) => [el("h3", {}, title), ...libraries.map(rowOf)]),
-      ...(groups.length || !all ? [] : [el("p", { class: "muted" }, search.value.trim() ? "There is no library like that." : "There are none. BoardView finds those of KiCad 10 if that is installed, and the project can have its own.")]),
+      ...(groups.length || !all ? [] : [el("p", { class: "muted" }, search.value.trim() ? "There is no library like that." : "There are none. The project can have its own.")]),
+      ...offer,
     );
     list.scrollTop = top;
   }
