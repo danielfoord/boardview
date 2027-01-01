@@ -2,12 +2,12 @@
 
 import { type Group, GROUPS } from "../kinds.ts";
 import { $, el } from "./dom.ts";
-import { page } from "./shown.ts";
+import { page, shown } from "./shown.ts";
 
 const all = Object.keys(GROUPS) as Group[];
 
 export function showKinds(): void {
-  $("#kinds-head").hidden = $("#kinds").hidden = !page.canEdit;
+  $("#kinds-head").hidden = $("#kinds").hidden = !page.canEdit || shown.layout === "parts";
   $("#kinds").replaceChildren(
     ...all.map((group) => {
       const box = el("input", { type: "checkbox" }) as HTMLInputElement, only = all.every((g) => page.passed.has(g) === (g !== group && g !== "locked"));

@@ -106,6 +106,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &item("show-board", "Board", Some("CmdOrCtrl+1"))?,
                     &item("show-schematic", "Schematic", Some("CmdOrCtrl+2"))?,
                     &item("show-both", "Board and Schematic", Some("CmdOrCtrl+3"))?,
+                    &item("show-parts", "Parts", Some("CmdOrCtrl+4"))?,
                     &line()?,
                     &item("zoom-in", "Zoom In", Some("CmdOrCtrl+="))?,
                     &item("zoom-out", "Zoom Out", Some("CmdOrCtrl+-"))?,

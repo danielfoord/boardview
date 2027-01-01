@@ -7,9 +7,9 @@ use crate::save::{self, Changed, Digest, Stopped};
 use crate::unsaved::{self, Record, Unsaved};
 use crate::watch::Watch;
 use crate::{lock, settings};
-use kicad::{Act, Edit, File, Kind, Project, Refused, Target, Work};
+use kicad::{Act, Edit, Fields, File, Kind, Project, Refused, Set, Target, Work};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -330,16 +330,27 @@ pub fn edit_status(projects: State<Projects>, project: PathBuf) -> Status {
     projects.open.lock().unwrap().get(&project).map(Status::of).unwrap_or_default()
 }
 
-/// The fields of a part as they are in the files: what the page shows has variables filled in.
+/// The fields of symbols and footprints by their ids, or of all of them, as they are in the files: what the page shows
+/// has variables filled in.
 #[tauri::command(async)]
-pub fn part_fields(projects: State<Projects>, project: PathBuf, ids: Vec<String>) -> Result<Vec<(String, String)>, String> {
-    projects.with(&project, |p| kicad::part_fields(&p.project, &ids).map_err(|e| e.to_string()))
+pub fn fields(projects: State<Projects>, project: PathBuf, ids: Option<HashSet<String>>) -> Result<Vec<(String, Fields)>, String> {
+    projects.with(&project, |p| Ok(kicad::fields_of(&p.project, ids.as_ref())))
 }
 
 /// `name` is what the change is called.
 #[tauri::command(async)]
-pub fn set_part_field(projects: State<Projects>, project: PathBuf, name: String, ids: Vec<String>, field: String, value: String) -> Result<Done, Not> {
-    projects.with(&project, |p| p.change(&project, &name, |work| kicad::set_part_field(work, &ids, &field, &value)))
+pub fn set_fields(projects: State<Projects>, project: PathBuf, name: String, sets: Vec<Set>) -> Result<Done, Not> {
+    projects.with(&project, |p| p.change(&project, &name, |work| kicad::set_fields(work, &sets, &mut new_id)))
+}
+
+/// `id` is the footprint that is meant, if there are several with that reference.
+#[tauri::command(async)]
+pub fn set_reference(projects: State<Projects>, project: PathBuf, name: String, was: String, now: String, id: Option<String>) -> Result<Done, Not> {
+    projects.with(&project, |p| p.change(&project, &name, |work| kicad::set_reference(work, &was, &now, id.as_deref())))
+}
+
+fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// Moves, turns, removes or adds things in one file.
@@ -368,8 +379,7 @@ const MOST_COPIES: usize = 1000;
 pub fn prepare_paste(projects: State<Projects>, project: PathBuf, file: PathBuf, text: String, sheets: Vec<String>, keep: bool, times: usize) -> Result<Vec<String>, String> {
     let name = project.file_stem().unwrap_or_default().to_string_lossy();
     let to = Target { file: &file, project: &name, sheets: &sheets, keep };
-    let new_id = &mut || uuid::Uuid::new_v4().to_string();
-    projects.with(&project, |p| kicad::prepare(&p.project, &text, &to, times.min(MOST_COPIES), new_id).map_err(|e| e.to_string()))
+    projects.with(&project, |p| kicad::prepare(&p.project, &text, &to, times.min(MOST_COPIES), &mut new_id).map_err(|e| e.to_string()))
 }
 
 #[tauri::command(async)]
@@ -588,7 +598,9 @@ mod tests {
     }
 
     fn set(projects: &Projects, project: &Path, value: &str) -> Result<Done, Not> {
-        projects.with(project, |p| p.change(project, "Value of R1", |w| kicad::set_part_field(w, &["1".into()], "Value", value)))
+        projects.with(project, |p| {
+            p.change(project, "Value of R1", |w| kicad::set_fields(w, &[Set { ids: vec!["1".into()], field: "Value".into(), value: value.into() }], &mut new_id))
+        })
     }
 
     fn status(projects: &Projects, project: &Path) -> Status {

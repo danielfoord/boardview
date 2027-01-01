@@ -30,6 +30,8 @@ export interface Piece {
   /** Where KiCad says it is, and how far it is turned, in degrees against the clock. */
   at?: Point;
   angle?: number;
+  /** Of a symbol. The angle is then counted with the clock. */
+  mirrored?: boolean;
   items: Item[];
   /** Of a part its reference. */
   ref?: string;

@@ -23,6 +23,7 @@ import { drawDetail } from "./selection.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
+import { selectRows } from "./table.ts";
 import { closeTab, cycle } from "./tabs.ts";
 import { back, resize, switchGrid, switchUnit, toggle, use } from "./tools.ts";
 import "./versions.ts";
@@ -61,8 +62,8 @@ $("#editing").addEventListener("click", async () => {
   for (const tab of tabs) void load(tab);
 });
 
-/** For what is selected, if that can be changed now. */
-const edits = (what: () => void) => () => void (page.canEdit && !typing() && !dialogOpen() && what());
+/** For what is selected in a drawing, if that can be changed now. */
+const edits = (what: () => void) => () => void (page.canEdit && shown.layout !== "parts" && !typing() && !dialogOpen() && what());
 const pickUp = (wires: boolean) =>
   edits(() => {
     if (holds()) return;
@@ -78,8 +79,8 @@ const commands: Record<string, () => void> = {
   save: () => void (page.canEdit && !dialogOpen() && save()),
   undo: inField("undo", () => void (letGo() || undo())),
   redo: inField("redo", redo),
-  "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || selectAll()),
-  "select-joined": () => dialogOpen() || selectJoined(),
+  "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || (shown.layout === "parts" ? selectRows() : selectAll())),
+  "select-joined": () => dialogOpen() || shown.layout === "parts" || selectJoined(),
   move: pickUp(false),
   drag: pickUp(true),
   turn: edits(() => turn(90)),
@@ -94,6 +95,7 @@ const commands: Record<string, () => void> = {
   "show-board": () => showLayout("board"),
   "show-schematic": () => showLayout("schematic"),
   "show-both": () => showLayout("both"),
+  "show-parts": () => showLayout("parts"),
   "zoom-in": () => current().zoom(1.4),
   "zoom-out": () => current().zoom(1 / 1.4),
   fit: () => Object.values(panes).forEach((p) => p.fit()),
@@ -102,7 +104,7 @@ const commands: Record<string, () => void> = {
   "grid-finer": () => resize(1),
   "grid-coarser": () => resize(-1),
   unit: switchUnit,
-  measure: () => dialogOpen() || toggle("measure"),
+  measure: () => dialogOpen() || shown.layout === "parts" || toggle("measure"),
   "theme-system": () => setTheme("system"),
   "theme-light": () => setTheme("light"),
   "theme-dark": () => setTheme("dark"),
@@ -121,7 +123,7 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEv
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
 
 // On macOS the menu has these.
-const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", a: "select-all", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", u: "unit", d: "duplicate", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
+const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", a: "select-all", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", 4: "show-parts", u: "unit", d: "duplicate", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
 
@@ -129,7 +131,7 @@ const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], 
 const PLAIN: Record<string, string> = { m: "move", g: "drag", r: "turn", R: "turn-back", f: "flip-over", x: "mirror-across", y: "mirror-down", Delete: "delete", Backspace: "delete" };
 /** Keys for the drawings. A button that has the focus keeps its own. */
 addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || typing() || dialogOpen() || (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input"))) return;
+  if (shown.layout === "parts" || e.metaKey || e.ctrlKey || e.altKey || typing() || dialogOpen() || (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input"))) return;
   const arrow = ARROWS[e.key], by = e.shiftKey ? 10 : 1;
   // They move what is selected, or else the crosshair, and what that holds.
   if (arrow) (!there() && nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);

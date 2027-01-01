@@ -15,7 +15,8 @@ export interface Folder {
   projects: { path: string; name: string; folder: string }[];
   project: string | null;
 }
-export type Layout = "board" | "schematic" | "both";
+/** The drawings, or the table of all parts. */
+export type Layout = "board" | "schematic" | "both" | "parts";
 
 /** As Rust says it: the names of the changes to undo and redo, and the files that aren't saved. */
 export interface Status {

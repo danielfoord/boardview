@@ -2,8 +2,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { Act } from "../acts.ts";
-import { listed } from "../parts.ts";
-import { openProject, type Patch } from "../project.ts";
+import { listed, renamed } from "../parts.ts";
+import { openProject, type Patch, type Project } from "../project.ts";
 import { ask } from "./ask.ts";
 import { $, log } from "./dom.ts";
 import { onFieldChange } from "./fields.ts";
@@ -34,6 +34,8 @@ async function edit(tab: Tab, command: string, args: Record<string, unknown>): P
   }
 }
 
+const drawingsOf = ({ sheets, board }: Project) => [...sheets, ...(board ? [board] : [])];
+
 let finish = async (): Promise<void> => {};
 /** What was begun with the arrow keys is done before anything else is. */
 export const onOtherEdit = (then: typeof finish): void => void (finish = then);
@@ -51,7 +53,10 @@ async function run(tab: Tab, command: string, args: Record<string, unknown> = {}
         tab.status = done.status;
         if (done.edits.length) {
           await tab.files.patch(done.edits, done.pieces);
+          const before = tab.project;
           tab.project = await openProject(tab.path, tab.files);
+          // A part that has another reference now is still selected.
+          if (before) tab.selection = renamed(drawingsOf(before), drawingsOf(tab.project), tab.selection);
         }
         log(`${command}: ${done.edits.length} ${done.edits.length === 1 ? "edit" : "edits"}, ${done.status.unsaved.length} unsaved`);
       }
@@ -66,7 +71,7 @@ async function run(tab: Tab, command: string, args: Record<string, unknown> = {}
 /** `name` is what it is called, to undo it. */
 export const act = (tab: Tab, name: string, file: string, acts: Act[]): Promise<void> => run(tab, "act", { name, file, acts });
 
-onFieldChange((tab, change) => void run(tab, "set_part_field", { ...change }));
+onFieldChange((tab, change) => run(tab, "sets" in change ? "set_fields" : "set_reference", { ...change }));
 
 export const undo = () => void run(shown, "undo");
 export const redo = () => void run(shown, "redo");

@@ -2,12 +2,13 @@
 
 import type { Pane } from "../pane.ts";
 import { $ } from "./dom.ts";
+import { showKinds } from "./kinds.ts";
 import { look, showLayers } from "./layers.ts";
 import { type Layout, panes, shown } from "./shown.ts";
 
 let used: Pane = panes.board;
 /** The drawing that was used last, if it shows. */
-export const current = () => (shown.layout === "both" ? used : panes[shown.layout]);
+export const current = () => (shown.layout === "both" || shown.layout === "parts" ? used : panes[shown.layout]);
 const followers: (() => void)[] = [];
 export const onCurrentChange = (follow: () => void): void => void followers.push(follow);
 export function use(pane: Pane): void {
@@ -18,13 +19,18 @@ for (const pane of Object.values(panes)) for (const on of ["pointerdown", "focus
 
 export function showLayout(next: Layout): void {
   shown.layout = next;
-  localStorage.setItem("layout", shown.layout);
+  // It starts with a drawing.
+  if (next !== "parts") localStorage.setItem("layout", next);
   for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.setAttribute("aria-pressed", String(b.dataset.layout === shown.layout));
-  $("#board").hidden = shown.layout === "schematic";
-  $("#schematic").hidden = shown.layout === "board";
+  const table = next === "parts";
+  $("#board").hidden = table || next === "schematic";
+  $("#schematic").hidden = table || next === "board";
+  $("#parts").hidden = !table;
+  for (const tool of ["#fit", "#measure"]) $(tool).hidden = table;
   $("#split").hidden = shown.layout !== "both";
-  $("#sides").hidden = shown.layout === "schematic";
+  $("#sides").hidden = table || next === "schematic";
   showLayers();
+  showKinds();
   for (const f of followers) f();
 }
 

@@ -7,6 +7,7 @@ For each project, KiCad saves its files. Then BoardView's library and KiCad each
   and a few numbers, such as 130.2 and 130.199999 by turns.
 - Then everything on the board is turned, and flipped. KiCad has the last digit by turns here too, and it sorts what is in a
   part by its place, so those don't count.
+- Parts get a new field and another reference. KiCad saves the board again, and nothing may change by that.
 - KiCad has no such module for schematics. It opens BoardView's sheets and saves them again, and nothing may change by
   that. Its netlist has to have the new values, and nothing else new, also when everything on them is turned, mirrored and
   moved.
@@ -308,6 +309,54 @@ def judge_sheets(program, cli, base, sheet, nets, work):
         compare(f"{path.relative_to(ours)} turned", text, read(path))
 
 
+def judge_fields(program, cli, base, board, sheet, parts, nets, work):
+    """A new field and other references. KiCad keeps them as they are, and has them in the netlist."""
+    import pcbnew
+
+    ours = work / "ours with fields"
+    shutil.copytree(base, ours)
+    footprints = [(f.m_Uuid.AsString(), f.GetReference()) for f in pcbnew.LoadBoard(str(board)).GetFootprints()] if board.exists() else []
+    free = lambda ref: re.sub(r"\d+$", "", ref) + "9" + re.sub(r"^\D*", "", ref).zfill(5)
+    # The others of a symbol on a sheet that is used twice get the field too.
+    known = [ref for ref in parts if re.fullmatch(r"[A-Za-z]+\d+", ref)] if parts else [r for _, r in footprints if r and not re.match(r"\d|.*[\s*]", r)]
+    chosen = sorted(set(known))[:: max(1, len(set(known)) // 5)]
+    ids = [i for ref in chosen for i in parts.get(ref, (0, []))[1]] + [i for i, ref in footprints if ref in chosen]
+    if not ids:
+        return
+    value = 'RC0603 "1 %"'
+    edits = [{"ids": ids, "field": "Order number", "value": value}] + [{"was": ref, "reference": free(ref)} for ref in chosen]
+    (work / "fields.json").write_text(json.dumps(edits), encoding="utf-8")
+    run(program, ours, work / "fields.json")
+    if board.exists():
+        text = read(ours / board.name)
+        edit_in_kicad(ours / board.name, [])
+        try:
+            compare(f"{board.name} with fields", text, read(ours / board.name))
+        except Fault:
+            before = read(board)
+            edit_in_kicad(board, [])
+            compare(f"{board.name} with fields", text, read(ours / board.name), before, read(board))
+        there = {f.GetReference(): f for f in pcbnew.LoadBoard(str(ours / board.name)).GetFootprints()}
+        for ref in {ref for _, ref in footprints} & set(chosen):
+            if free(ref) not in there or not there[free(ref)].HasField("Order number") or there[free(ref)].GetFieldText("Order number") != value:
+                raise Fault(f"KiCad doesn't find {free(ref)} with its new field on the board")
+    if parts:
+        called = {ref: free(ref) if ref in chosen else ref for ref in parts}
+        now, now_nets = netlist(cli, ours / sheet.name, work / "fields.xml")
+        # A net without a name gets it from a pin, so only what is on it counts.
+        ends = lambda nets, called={}: sorted(sorted((called.get(ref, ref), pin) for ref, pin in net) for net in nets.values())
+        if sorted(now) != sorted(called.values()) or ends(now_nets) != ends(nets, called):
+            raise Fault("KiCad's netlist has other parts or nets once some have another reference")
+        fields = {c.get("ref"): {f.get("name"): f.text for f in c.iter("field")} for c in xml.parse(work / "fields.xml").getroot().iter("comp")}
+        missing = [ref for ref in chosen if fields[called[ref]].get("Order number") != value]
+        if missing:
+            raise Fault(f"KiCad's netlist doesn't have the new field of {missing[0]}")
+        before = {p: read(p) for p in kinds(ours, ".kicad_sch")}
+        save_sheets(cli, ours)
+        for path, text in before.items():
+            compare(f"{path.relative_to(ours)} with fields", text, read(path))
+
+
 def without_ids(text):
     """What is in a file, in any order and without the ids."""
     plain = lambda x: f"({' '.join(plain(y) for y in x if not (isinstance(y, list) and y[0] in ('uuid', 'members')))})" if isinstance(x, list) else x
@@ -386,6 +435,7 @@ def judge(program, cli, project, mistake=False):
                 judge_turned(program, base / board.name, work)
             said += ", the board is the same, also turned and flipped"
         if not mistake:
+            judge_fields(program, cli, base, base / board.name, sheet, parts, nets, work)
             judge_pasted(program, cli, base, base / board.name, sheet, parts, nets, work)
         if parts:
             before = {p: read(p) for p in kinds(ours, ".kicad_sch")}

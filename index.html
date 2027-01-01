@@ -29,6 +29,7 @@
         <button data-layout="board" title="Board (⌘1)">Board</button>
         <button data-layout="schematic" title="Schematic (⌘2)">Schematic</button>
         <button data-layout="both" title="Both (⌘3)">Both</button>
+        <button data-layout="parts" title="All parts with their fields (⌘4)">Parts</button>
       </div>
       <div class="group" id="sides" role="group" aria-label="Side of the board">
         <button data-side="front" title="The board from the front (⇧⌘F)">Front</button>
@@ -78,6 +79,17 @@
         <section id="board" class="pane" aria-label="Board"><canvas tabindex="0" role="application" aria-label="Board"></canvas><p class="none">This project has no board.</p></section>
         <div class="split" id="split"></div>
         <section id="schematic" class="pane" aria-label="Schematic"><canvas tabindex="0" role="application" aria-label="Schematic"></canvas><p class="none">This project has no schematic.</p></section>
+        <section id="parts" class="parts" aria-label="All parts" hidden>
+          <div class="bar">
+            <input type="search" id="parts-filter" placeholder="Filter" title="Parts with all of these words in their fields" aria-label="Filter the parts" autocomplete="off" spellcheck="false" />
+            <span id="parts-count" class="muted" role="status"></span>
+            <span id="parts-why" class="why grow" role="alert"></span>
+            <button id="parts-add" class="small">Add a Field…</button>
+            <input id="parts-new" placeholder="Name of the field" aria-label="Name of the field" autocomplete="off" spellcheck="false" hidden />
+          </div>
+          <div id="parts-table" class="table" tabindex="0" role="grid" aria-label="Parts" aria-multiselectable="true"></div>
+          <p class="none" hidden>This project has no parts.</p>
+        </section>
         <div id="pasting" class="floating" role="group" aria-label="What is pasted" hidden>
           <span id="pasting-what"></span>
           <label title="Otherwise one that is taken gets the next free number"><input type="checkbox" id="pasting-keep" />Keep the references</label>

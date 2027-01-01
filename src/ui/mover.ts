@@ -17,7 +17,7 @@ import { gridOf, showPoint } from "./grid.ts";
 import { hiddenOf } from "./layers.ts";
 import { current } from "./layout.ts";
 import { notice } from "./notice.ts";
-import { onPlaceChange } from "./place.ts";
+import { onPlaceChange, type Place } from "./place.ts";
 import { select } from "./selection.ts";
 import { page, panes, shown, type Tab } from "./shown.ts";
 import { mark, type Snapped, snapped } from "./snap.ts";
@@ -325,14 +325,29 @@ export function nudge(right: number, down: number): boolean {
   return true;
 }
 
-/** Puts one thing at a place that was typed. */
-async function putAt(pane: Pane, piece: Piece, to: { x?: number; y?: number; angle?: number }): Promise<void> {
+/** What takes a thing to what was typed. */
+function stepsTo({ at, angle = 0, mirrored }: Piece, to: Place): Step[] {
+  const by = to.angle === undefined ? 0 : (to.angle - angle) * (mirrored ? -1 : 1), move = minus([to.x ?? at![0], to.y ?? at![1]], at!);
+  return [
+    ...(by % 360 ? [{ turn: { about: at!, by } }] : []),
+    ...(to.back === undefined ? [] : [{ mirror: { about: at!, down: false } }]),
+    ...(move.some((v) => v !== 0) ? [{ move }] : []),
+  ];
+}
+
+/** Gives things what was typed in the details. */
+async function putAt(pane: Pane, pieces: Piece[], to: Place): Promise<void> {
   await settle();
-  const at = piece.at!, [only] = free([piece]);
-  if (!only) return;
-  const m = begin(pane, [only], true, null);
-  if (to.angle !== undefined && to.angle !== (piece.angle ?? 0)) m.steps.push({ turn: { about: at, by: to.angle - (piece.angle ?? 0) } });
-  m.by = minus([to.x ?? at[0], to.y ?? at[1]], at);
+  const all = free(pieces), [first] = all, { doc } = pane;
+  if (!first || !doc) return;
+  if (to.width !== undefined) return act(shown, `Width of ${called(all)}`, doc.file, [{ width: { ids: all.map((p) => p.id), width: to.width } }]);
+  const ways = all.map((p) => stepsTo(p, to)), acts: Act[] = all.flatMap((p, n) => (ways[n]!.length ? [{ place: { ids: [p.id], steps: ways[n]! } }] : []));
+  if (!acts.length) return;
+  // The wires only follow one.
+  if (all.length > 1 || !doc.schematic) return act(shown, `${to.back !== undefined ? "Flip" : verb(ways.flat())} ${called(all)}`, doc.file, acts);
+  const m = begin(pane, [first], true, null), moved = ways[0]!.find((s) => "move" in s);
+  m.steps = ways[0]!.filter((s) => !("move" in s));
+  if (moved) m.by = moved.move;
   m.loose = looseOf(m, m.pieces);
   show(m);
   await put(m);
