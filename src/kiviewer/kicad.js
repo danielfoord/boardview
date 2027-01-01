@@ -16,6 +16,7 @@ import {
 import {
   all,
   angle,
+  circleCenter,
   dashOf,
   fontOf,
   get,
@@ -339,6 +340,8 @@ function pcb(root, name) {
   doc.copper = (get(root, "layers") || [])
     .filter((l) => l[1]?.endsWith(".Cu"))
     .map((l) => l[1]);
+  if (get(get(root, "setup"), "grid_origin"))
+    doc.grid = xy(get(root, "setup"), "grid_origin");
   const nets = new Map(all(root, "net").map((n) => [n[1], n[2] ?? n[1]]));
   const net = (n) => {
     let v = val(n, "net");
@@ -360,6 +363,10 @@ function pcb(root, name) {
         path(k === "arc" ? threePoint(a, xy(n, "mid"), b) : [a, b], l, w, {
           net: net(n),
           track: true,
+          ...(k === "arc" && {
+            smooth: true,
+            centre: circleCenter(a, xy(n, "mid"), b) ?? undefined,
+          }),
         }),
       );
     if (k === "via") {

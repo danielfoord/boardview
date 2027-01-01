@@ -8,8 +8,13 @@ import { type Layout, panes, shown } from "./shown.ts";
 let used: Pane = panes.board;
 /** The drawing that was used last, if it shows. */
 export const current = () => (shown.layout === "both" ? used : panes[shown.layout]);
-export const use = (pane: Pane): void => void (used = pane);
-for (const pane of Object.values(panes)) $(pane === panes.board ? "#board" : "#schematic").addEventListener("pointerdown", () => use(pane));
+const followers: (() => void)[] = [];
+export const onCurrentChange = (follow: () => void): void => void followers.push(follow);
+export function use(pane: Pane): void {
+  used = pane;
+  for (const f of followers) f();
+}
+for (const pane of Object.values(panes)) for (const on of ["pointerdown", "focusin"]) $(pane === panes.board ? "#board" : "#schematic").addEventListener(on, () => use(pane));
 
 export function showLayout(next: Layout): void {
   shown.layout = next;
@@ -20,6 +25,7 @@ export function showLayout(next: Layout): void {
   $("#split").hidden = shown.layout !== "both";
   $("#sides").hidden = shown.layout === "schematic";
   showLayers();
+  for (const f of followers) f();
 }
 
 export function flip(back: boolean): void {

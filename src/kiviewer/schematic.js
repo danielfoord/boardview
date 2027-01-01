@@ -326,14 +326,17 @@ function fieldText(n, str, place, turned, attrs) {
 function drawing(n, move, attrs) {
   const line = graphic(n, move, attrs);
   if (!line) return [];
-  const { fill: solid, center, ...rest } = line;
+  const { fill: solid, ...rest } = line;
   const type = val(get(n, "fill"), "type");
   const body = type === "background" || type === "color";
   const items = [];
   if (body || solid)
     items.push({
       ...rest,
-      points: center ? [...line.points, center] : line.points,
+      points:
+        n[0] === "arc" && line.centre
+          ? [...line.points, line.centre]
+          : line.points,
       fill: true,
       solid: true,
       body,
@@ -804,6 +807,7 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
       if (symbol.part) doc.parts.push(symbol.part);
     } else items.push(...drawing(n, (p) => p, { layer: "Drawings" }));
   });
+  for (const { at, item } of anchors) item.joint = at;
   connectSchematic(doc, wires, anchors);
   return finish(doc);
 }

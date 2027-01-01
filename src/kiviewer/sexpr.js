@@ -85,26 +85,31 @@ export function graphic(n, move, attrs) {
   let a = xy(n, "start"),
     b = xy(n, "end"),
     o = xy(n, "center"),
-    middle,
+    centre,
+    smooth = true,
     p;
   switch (n[0].replace(/^(fp|gr)_/, "")) {
     case "line":
       p = [a, b];
+      smooth = false;
       break;
     case "arc":
       p = threePoint(a, xy(n, "mid"), b);
-      middle = circleCenter(a, xy(n, "mid"), b);
+      centre = circleCenter(a, xy(n, "mid"), b);
       break;
     case "circle":
       p = arc(o, +val(n, "radius") || dist(o, b));
+      centre = o;
       break;
     case "rect":
     case "rectangle":
       p = [a, [b[0], a[1]], b, [a[0], b[1]], a];
+      smooth = false;
       break;
     case "poly":
     case "polyline":
       p = pts(n);
+      smooth = false;
       break;
     case "curve":
     case "bezier": {
@@ -134,7 +139,8 @@ export function graphic(n, move, attrs) {
     return path(p.map(move), layer(n) || "Symbols", width, {
       fill:
         ["yes", "solid"].includes(fill?.[1]) || val(fill, "type") === "outline",
-      ...(middle && { center: move(middle) }),
+      ...(smooth && { smooth }),
+      ...(centre && { centre: move(centre) }),
       ...(dash && { dash }),
       ...attrs,
     });

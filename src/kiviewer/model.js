@@ -99,7 +99,8 @@ export function eachPiece(root, doc, read) {
     if (!index || !Array.isArray(n)) return;
     const [first, parts] = [doc.items.length, doc.parts.length];
     read(n);
-    const value = (k) => n.find((e) => Array.isArray(e) && e[0] === k)?.[1];
+    const list = (k) => n.find((e) => Array.isArray(e) && e[0] === k),
+      value = (k) => list(k)?.[1];
     let id = value("uuid") || value("tstamp") || value("id");
     if (!id || doc.pieces.has(id)) id = (id ?? "") + "#" + index;
     if (n[0] === "group") {
@@ -113,6 +114,7 @@ export function eachPiece(root, doc, read) {
       kind: n[0],
       locked: value("locked") === "yes" || n.includes("locked"),
       items,
+      ...(list("at") && { at: list("at").slice(1, 3).map(Number) }),
       ...(doc.parts.length > parts && { ref: doc.parts.at(-1).ref }),
     };
     for (const i of items) i.from = piece;

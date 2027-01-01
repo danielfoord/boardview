@@ -35,6 +35,7 @@
         <button data-side="back" title="The board from the back (⇧⌘F)">Back</button>
       </div>
       <button id="fit" title="Show everything (⌘0)">Fit</button>
+      <button id="measure" class="icon" title="Measure between two points (⇧⌘M)" aria-label="Measure" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 15.5l13-13 6 6-13 13zM6 12l2.5 2.5M9 9l2 2M12 6l2.5 2.5"/></svg></button>
       <div class="spacer"></div>
       <div class="finder">
         <input type="search" id="search" placeholder="Find a part or net" title="Find by reference, value, name or net (⌘F)" aria-label="Find a part or net" role="combobox" aria-expanded="false" aria-controls="results" autocomplete="off" spellcheck="false" />
@@ -87,6 +88,6 @@
       </main>
       <aside id="detail" class="side" aria-label="Details" hidden></aside>
     </div>
-    <footer class="status"><span id="about" class="name"></span><span class="grow"></span><span id="point"></span><button class="link" id="updates" hidden>Check for updates</button></footer>
+    <footer class="status"><span id="about" class="name"></span><span class="grow"></span><span id="far"></span><span id="point"></span><label>Grid <select id="grid" title="The grid (N is finer, ⇧N coarser)"></select></label><button class="link" id="unit" title="Millimetres, mils or inches (⌘U)" aria-label="Units"></button><button class="link" id="updates" hidden>Check for updates</button></footer>
   </body>
 </html>
