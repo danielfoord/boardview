@@ -207,7 +207,8 @@ devbox run changelog    # what the next release will say
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
-  a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to.
+  a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only
+  what it touched read, drawn and, through `src/where.ts`, found anew. The rest stays the same objects.
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,
   folders and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).

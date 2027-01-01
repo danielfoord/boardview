@@ -92,16 +92,33 @@ export function sheet(name, schematic = false) {
 // Has "read" draw each list directly inside the file, and gives what it drew
 // to a piece with that list's id. Files before KiCad 6 and damaged ones have
 // things without an id of their own: those go by their place in the file.
-export function eachPiece(root, doc, read) {
+// `made` has what came of each list before. An edit gives the lists that it
+// touches anew, and what came of the others is taken over. `doc.fresh` has
+// what wasn't.
+export function eachPiece(root, doc, read, made = new WeakMap()) {
   const groups = [];
   doc.pieces = new Map();
+  doc.fresh = { items: [], parts: [] };
   root.forEach((n, index) => {
     if (!index || !Array.isArray(n)) return;
-    const [first, parts] = [doc.items.length, doc.parts.length];
+    const before = made.get(n);
+    if (before && !doc.pieces.has(before.piece.id)) {
+      const { piece, locked, parts, problems } = before;
+      for (const i of piece.items) doc.items.push(i);
+      doc.parts.push(...parts);
+      doc.problems.push(...problems);
+      piece.locked = locked;
+      delete piece.group;
+      doc.pieces.set(piece.id, piece);
+      return;
+    }
+    const [first, parts] = [doc.items.length, doc.parts.length],
+      problems = doc.problems.length;
     read(n);
     const list = (k) => n.find((e) => Array.isArray(e) && e[0] === k),
       value = (k) => list(k)?.[1];
-    let id = value("uuid") || value("tstamp") || value("id");
+    const own = value("uuid") || value("tstamp") || value("id");
+    let id = own;
     if (!id || doc.pieces.has(id)) id = (id ?? "") + "#" + index;
     if (n[0] === "group") {
       const members = n.find((e) => e[0] === "members") || [];
@@ -122,8 +139,19 @@ export function eachPiece(root, doc, read) {
       ...(list("mirror") && { mirrored: true }),
       ...(doc.parts.length > parts && { ref: doc.parts.at(-1).ref }),
     };
-    for (const i of items) i.from = piece;
+    for (const i of items) {
+      i.from = piece;
+      doc.fresh.items.push(i);
+    }
+    doc.fresh.parts.push(...doc.parts.slice(parts));
     doc.pieces.set(id, piece);
+    if (id === own)
+      made.set(n, {
+        piece,
+        locked: piece.locked,
+        parts: doc.parts.slice(parts),
+        problems: doc.problems.slice(problems),
+      });
   });
   // A group can be in another one. Its members are all those of the outermost.
   const inside = new Map(groups.flatMap((g) => g.members.map((m) => [m, g])));

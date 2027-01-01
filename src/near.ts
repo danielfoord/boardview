@@ -9,13 +9,23 @@ export class Near<T> {
   private levels = new Map<number, Map<number, { box: Box4; what: T }[]>>();
 
   add(box: Box4, what: T): void {
-    const level = Math.ceil(Math.log2(Math.max(box[2] - box[0], box[3] - box[1], SMALLEST)));
+    const level = levelOf(box);
     let cells = this.levels.get(level);
     if (!cells) this.levels.set(level, (cells = new Map()));
     for (const key of keys(level, box)) {
       const cell = cells.get(key);
       if (cell) cell.push({ box, what });
       else cells.set(key, [{ box, what }]);
+    }
+  }
+
+  /** With the box that it was added with. */
+  remove(box: Box4, what: T): void {
+    const level = levelOf(box), cells = this.levels.get(level);
+    for (const key of cells ? keys(level, box) : []) {
+      const left = cells!.get(key)?.filter((c) => c.what !== what);
+      if (left?.length) cells!.set(key, left);
+      else cells!.delete(key);
     }
   }
 
@@ -31,6 +41,8 @@ export class Near<T> {
     return found;
   }
 }
+
+const levelOf = (box: Box4) => Math.ceil(Math.log2(Math.max(box[2] - box[0], box[3] - box[1], SMALLEST)));
 
 /** More cells than there can be in a row. */
 const ROW = 2 ** 24;

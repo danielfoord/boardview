@@ -1,5 +1,5 @@
 // A drawing in the window: pan and zoom. What else the pointer does is the tool's.
-import { type Look, Scene, type View } from "./scene.ts";
+import { type Look, Scene, type Stale, type View } from "./scene.ts";
 import type { Box, Doc, Piece, Point } from "./types.ts";
 
 /** Where the pointer is in a drawing, and what is held down with it. */
@@ -52,11 +52,13 @@ export class Pane {
   private canvas: HTMLCanvasElement;
   private scene: Scene | null = null;
   /** Those that were shown before, as long as their documents are open: a large board takes half a second to put together. */
-  private scenes = new WeakMap<Doc, Scene>();
+  private scenes = new WeakMap<object, Scene>();
   private look: Look = { hidden: new Set(), selection: [], dim: true, theme: "dark", grid: null };
   private stopDrag: () => boolean = () => false;
   private picture = document.createElement("canvas");
-  private pictureOf: { view: View; look: Look; scene: Scene; pixel: number } | null = null;
+  private pictureOf: { view: View; scene: Scene; pixel: number } | null = null;
+  /** Where the picture is no longer right. */
+  private stale: Stale = null;
   /** The whole drawing is shown, also after the window changes its size. */
   private fitted = true;
   private frame = 0;
@@ -73,7 +75,9 @@ export class Pane {
 
   /** With `keep`, the view stays as it is: for a file that was saved again. */
   show(doc: Doc | null, keep = false): void {
-    this.scene = doc && (this.scenes.get(doc) ?? this.make(doc));
+    const before = this.scene, scene = (this.scene = doc && (this.scenes.get(doc.origin ?? doc) ?? this.make(doc)));
+    if (scene !== before) this.stale = null;
+    if (doc && scene && scene.doc !== doc) this.spoil(scene.become(doc));
     this.doc = doc;
     if (!keep) this.fit();
     this.draw();
@@ -81,21 +85,27 @@ export class Pane {
 
   private make(doc: Doc): Scene {
     const scene = new Scene(doc, () => {
-      this.pictureOf = null;
+      this.stale = null;
       this.draw();
     });
-    this.scenes.set(doc, scene);
+    this.scenes.set(doc.origin ?? doc, scene);
     return scene;
+  }
+
+  private spoil(where: Stale): void {
+    this.stale = this.stale && where && [...this.stale, ...where];
   }
 
   /** Takes things out of the picture while they are somewhere else. */
   take(pieces: ReadonlySet<Piece>): void {
-    if (this.scene?.take(pieces)) this.pictureOf = null;
+    if (this.scene) this.spoil(this.scene.take(pieces));
     this.draw();
   }
 
   set(look: Look): void {
+    const where = this.scene ? this.scene.between(this.look, look) : null;
     this.look = look;
+    this.spoil(where);
     this.draw();
   }
 
@@ -178,7 +188,7 @@ export class Pane {
     const zoomed = of ? view.scale / of.view.scale : 0;
     const covered = (of_: View, size: number, shown: number, from: number, to: number) => Math.abs(from - to) * of_.scale + shown / zoomed / 2 <= size / 2;
     const usable =
-      of && !(sharp && Math.abs(zoomed - 1) > 1e-9) && of.scene === scene && of.look === look && of.pixel === pixel && of.view.flipped === view.flipped &&
+      of && !(sharp && Math.abs(zoomed - 1) > 1e-9) && this.stale && of.scene === scene && of.pixel === pixel && of.view.flipped === view.flipped &&
       zoomed > 0.6 && zoomed < 1.8 && covered(of.view, picture.width, width, of.view.x, view.x) && covered(of.view, picture.height, height, of.view.y, view.y);
     if (!usable) {
       const w = Math.round(width * MARGIN), h = Math.round(height * MARGIN);
@@ -187,8 +197,9 @@ export class Pane {
         picture.height = h;
       }
       scene.paint(picture.getContext("2d")!, w, h, pixel, view, look);
-      of = this.pictureOf = { view, look, scene, pixel };
-    }
+      of = this.pictureOf = { view, scene, pixel };
+    } else if (this.stale!.length) scene.paint(picture.getContext("2d")!, picture.width, picture.height, pixel, of!.view, look, this.stale);
+    this.stale = [];
     const scale = view.scale / of!.view.scale, across = view.flipped ? -view.scale : view.scale;
     const w = picture.width * scale, h = picture.height * scale;
     ctx.drawImage(picture, Math.round((width - w) / 2 - (view.x - of!.view.x) * across), Math.round((height - h) / 2 - (view.y - of!.view.y) * view.scale), w, h);

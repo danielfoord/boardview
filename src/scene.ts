@@ -1,18 +1,22 @@
 // Draws a board or a sheet. KiViewer draws every item by itself in every frame, which gave 27 to 30 frames a second
 // for a large board in the app's window. Here the items that look the same are put together once, by area, and a frame
-// draws those that are in view.
+// draws those that are in view. An edit has only those put together again that it touches.
 import { INK, layerColour, type Theme } from "./colours.ts";
 import { type Grid, spacing } from "./grid.ts";
 import { lettering, writeText } from "./kiviewer/draw.js";
 import { contours, rad } from "./kiviewer/model.js";
-import type { Box4 } from "./outline.ts";
+import { type Box4, outlines, reach } from "./outline.ts";
 import { unpacked } from "./picture.ts";
 import { piecesOf } from "./select.ts";
 import { matrixOf, type Step, through } from "./steps.ts";
-import type { Box, Doc, Item, Piece, Point, Selection } from "./types.ts";
+import type { Doc, Item, Piece, Point, Selection } from "./types.ts";
+import { difference } from "./where.ts";
 
 /** Items drawn in one go. Lengths are in millimetres. */
 interface Batch {
+  /** What they have in common. */
+  key: string;
+  items: Item[];
   order: number;
   /** Not drawn if one of these is hidden. */
   layers: string[];
@@ -55,24 +59,72 @@ const APART = 11;
 /** Areas across the longer side. */
 const AREAS = 5;
 
+type LookOf = Omit<Batch, "key" | "items" | "path" | "box">;
+
+const numbers = new WeakMap<Item, number>();
+let last = 0;
+/** For what can't be put together with others. */
+function numberOf(i: Item): number {
+  let n = numbers.get(i);
+  if (!n) numbers.set(i, (n = ++last));
+  return n;
+}
+
 class Batches {
   private all = new Map<string, Batch>();
+  /** The batches that each piece is in. */
+  private where = new Map<Piece, Set<string>>();
+  private list: Batch[] | null = null;
   private doc: Doc;
   private flipped: boolean;
+  /** How large an area is. */
+  private size: number;
 
-  constructor(doc: Doc, flipped: boolean) {
+  constructor(doc: Doc, flipped: boolean, size = Math.max(doc.box.w, doc.box.h) / AREAS) {
     this.doc = doc;
     this.flipped = flipped;
+    this.size = size;
+  }
+
+  /** The same without some pieces and with others. Batches with none of them are shared. */
+  with(doc: Doc, gone: ReadonlySet<Piece>, added: Piece[] = []): Batches {
+    const made = new Batches(doc, this.flipped, this.size), next = new Batches(doc, this.flipped, this.size);
+    for (const p of added) for (const i of p.items) made.add(i);
+    const keys = new Set(made.all.keys());
+    for (const p of gone) for (const key of this.where.get(p) ?? []) keys.add(key);
+    const others = new Set<Item>();
+    for (const key of keys) for (const i of this.all.get(key)?.items ?? []) if (!i.from || !gone.has(i.from)) others.add(i);
+    for (const i of others) made.add(i);
+    next.all = new Map(this.all);
+    for (const key of keys) {
+      const batch = made.all.get(key);
+      if (batch) next.all.set(key, batch);
+      else next.all.delete(key);
+    }
+    next.where = new Map(this.where);
+    for (const p of gone) next.where.delete(p);
+    for (const p of added) if (made.where.has(p)) next.where.set(p, made.where.get(p)!);
+    return next;
+  }
+
+  private put(key: string, i: Item, batch: () => Omit<Batch, "key" | "items">): Batch {
+    let b = this.all.get(key);
+    if (!b) this.all.set(key, (b = { ...batch(), key, items: [] }));
+    if (b.items.at(-1) !== i) b.items.push(i);
+    if (i.from) {
+      const keys = this.where.get(i.from);
+      if (keys) keys.add(key);
+      else this.where.set(i.from, new Set([key]));
+    }
+    return b;
   }
 
   /** The batch for things that look like this, in the area of the point. */
-  private get(look: Omit<Batch, "path" | "box">, at: Box4): Path2D {
-    const size = Math.max(this.doc.box.w, this.doc.box.h) / AREAS;
+  private get(i: Item, look: LookOf, at: Box4): Path2D {
+    const { size } = this;
     const area = [(at[0] + at[2]) / 2, (at[1] + at[3]) / 2].map((v) => Math.floor(v / size));
     const key = [look.order, look.layers, look.ink, look.fill, look.alpha, look.width, look.least, look.dash, area].join("|");
-    let batch = this.all.get(key);
-    if (!batch) this.all.set(key, (batch = { ...look, path: new Path2D(), box: [Infinity, Infinity, -Infinity, -Infinity] }));
-    const b = batch.box;
+    const batch = this.put(key, i, () => ({ ...look, path: new Path2D(), box: [Infinity, Infinity, -Infinity, -Infinity] })), b = batch.box;
     batch.box = [Math.min(b[0], at[0]), Math.min(b[1], at[1]), Math.max(b[2], at[2]), Math.max(b[3], at[3])];
     return batch.path;
   }
@@ -106,16 +158,15 @@ class Batches {
 
     if (i.picture) {
       const w = i.wide! / 2, h = i.high! / 2;
-      this.all.set(`picture ${this.all.size}`, { ...look, path: new Path2D(), box: [i.x - w, i.y - h, i.x + w, i.y + h], picture: i });
+      this.put(`picture ${numberOf(i)}`, i, () => ({ ...look, path: new Path2D(), box: [i.x - w, i.y - h, i.x + w, i.y + h], picture: i }));
     } else if (i.noConnect) {
-      const r = 0.61, path = this.get({ ...look, width: 0.1524, least: 1.25 }, around(i.x, i.y, r));
+      const r = 0.61, path = this.get(i, { ...look, width: 0.1524, least: 1.25 }, around(i.x, i.y, r));
       path.moveTo(i.x - r, i.y - r); path.lineTo(i.x + r, i.y + r);
       path.moveTo(i.x - r, i.y + r); path.lineTo(i.x + r, i.y - r);
     } else if (i.str !== undefined) {
       const letters = lettering(i);
       if (!letters) {
-        const key = `text ${this.all.size}`;
-        if (i.str) this.all.set(key, { ...look, ink: found ? "foundText" : look.ink, path: new Path2D(), box: around(i.x, i.y, i.size! * (i.str.length + 1)), text: i });
+        if (i.str) this.put(`text ${numberOf(i)}`, i, () => ({ ...look, ink: found ? "foundText" : look.ink, path: new Path2D(), box: roomFor(i), text: i }));
         return;
       }
       const { x, y, w, h } = letters.box, place = matrix(i, i.mirror), at = around(i.x, i.y, Math.hypot(Math.abs(x) + w, Math.abs(y) + h));
@@ -123,25 +174,25 @@ class Batches {
         const m = i.pen! / 2 + i.size! / 9, plate = new Path2D();
         plate.rect(x - w / 2 - m, y - h / 2 - m, w + 2 * m, h + 2 * m);
         // What is selected has its ground behind its lines, so that it hides none of them.
-        this.get({ ...look, fill: true, ...(!i.knockout && { ink: "foundGround", order: -1.5 }) }, at).addPath(plate, place);
+        this.get(i, { ...look, fill: true, ...(!i.knockout && { ink: "foundGround", order: -1.5 }) }, at).addPath(plate, place);
         look.ink = !i.knockout ? "foundText" : found ? "foundKnockout" : "knockout";
         look.order += 0.5;
       }
       const strokes = new Path2D();
       for (const line of letters.strokes) line.forEach(([u, v]: [number, number], n: number) => (n ? strokes.lineTo(u, v) : strokes.moveTo(u, v)));
-      this.get({ ...look, width: i.pen!, least: 0.8 }, at).addPath(strokes, place);
+      this.get(i, { ...look, width: i.pen!, least: 0.8 }, at).addPath(strokes, place);
     } else if (i.shapes || i.w) {
       this.pad(i, look, found);
     } else if (i.points?.length) {
       const at = extent(i.points), dash = i.dash ?? [];
       const width = (i.width || 0.13) * (found && !i.fill ? 1.45 : 1);
       const least = doc.schematic ? (found && /^(Wires|Buses)$/.test(i.layer) ? 2.5 : i.busEntry ? 1.25 : 1) : 0.5;
-      if (i.fill) area(this.get({ ...look, ink: i.body ? (found ? "foundBody" : "body") : look.ink, fill: true }, at), i.points);
-      if (!i.solid && !(i.zone && i.fill)) line(this.get({ ...look, width, least, dash }, at), i.points, false);
+      if (i.fill) area(this.get(i, { ...look, ink: i.body ? (found ? "foundBody" : "body") : look.ink, fill: true }, at), i.points);
+      if (!i.solid && !(i.zone && i.fill)) line(this.get(i, { ...look, width, least, dash }, at), i.points, false);
     }
   }
 
-  private pad(i: Item, look: Omit<Batch, "path" | "box">, found: boolean): void {
+  private pad(i: Item, look: LookOf, found: boolean): void {
     const place = matrix(i), reach = around(i.x, i.y, Math.hypot(i.w ?? 0, i.h ?? 0) / 2 + Math.hypot(...(i.shift ?? [0, 0])));
     if (!i.npth) {
       const land = new Path2D();
@@ -150,20 +201,31 @@ class Batches {
         const [sx, sy] = i.shift ?? [0, 0], w = i.w!, h = i.h!;
         land.roundRect(sx - w / 2, sy - h / 2, w, h, i.round ? Math.min(w, h) / 2 : (i.radius ?? 0));
       }
-      this.get({ ...look, fill: true }, reach).addPath(land, place);
+      this.get(i, { ...look, fill: true }, reach).addPath(land, place);
     }
     if (i.hole) {
       const high = i.slot || i.hole, hole = new Path2D();
       hole.roundRect(-i.hole / 2, -high / 2, i.hole, high, Math.min(i.hole, high) / 2);
       // A hole goes through everything, also when its pad is under another one.
-      this.get({ ...look, order: 950, ink: "hole", fill: true }, reach).addPath(hole, place);
-      if (i.npth) this.get({ ...look, order: 951, ink: found ? "found" : "Edge.Cuts", width: 0.08, least: 1 }, reach).addPath(hole, place);
+      this.get(i, { ...look, order: 950, ink: "hole", fill: true }, reach).addPath(hole, place);
+      if (i.npth) this.get(i, { ...look, order: 951, ink: found ? "found" : "Edge.Cuts", width: 0.08, least: 1 }, reach).addPath(hole, place);
     }
   }
 
+  /** In the order to draw them. */
   done(): Batch[] {
-    return [...this.all.values()].sort((a, b) => a.order - b.order);
+    return (this.list ??= [...this.all.values()].sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1)));
   }
+}
+
+/** The size of text in a font of the system isn't known. This is enough. */
+const roomFor = (i: Item): Box4 => around(i.x, i.y, i.size! * (i.str!.length + 1));
+const meet = (a: Box4, b: Box4) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+/** How far a piece is drawn, also with the frame and the ground that it has while it is selected. */
+function roomOf(p: Piece): Box4 {
+  const box = reach(p.items.flatMap(outlines)), all = [box, ...p.items.filter((i) => i.str !== undefined && !lettering(i)).map(roomFor)];
+  const size = Math.max(0, ...p.items.map((i) => i.size ?? 0)), m = 1 + size / 4;
+  return [Math.min(...all.map((b) => b[0])) - m, Math.min(...all.map((b) => b[1])) - m, Math.max(...all.map((b) => b[2])) + m, Math.max(...all.map((b) => b[3])) + m];
 }
 
 const around = (x: number, y: number, r: number): Box4 => [x - r, y - r, x + r, y + r];
@@ -201,8 +263,8 @@ interface Way {
   pixel: number;
   hidden: ReadonlySet<string>;
   theme: Theme;
-  /** What is in view, if it isn't all. */
-  seen?: Box4;
+  /** Only what is in one of these is needed. */
+  seen?: Box4[];
   dim?: number;
   changed: () => void;
 }
@@ -211,7 +273,7 @@ function draw(ctx: CanvasRenderingContext2D, batches: Batch[], { scale, pixel, h
   const ink = INK[theme];
   const colour = (name: string) => (name in ink ? String(ink[name as keyof typeof ink]) : name.startsWith("#") ? name : layerColour(name, theme));
   for (const b of batches) {
-    if (seen && (b.box[0] > seen[2] || b.box[2] < seen[0] || b.box[1] > seen[3] || b.box[3] < seen[1])) continue;
+    if (seen && !seen.some((s) => meet(b.box, s))) continue;
     if (b.layers.some((l) => hidden.has(l))) continue;
     ctx.globalAlpha = b.alpha * (b.ink === "hole" || b.ink === "body" ? 1 : dim);
     if (b.picture) {
@@ -275,48 +337,73 @@ export class Loose {
 }
 
 const NOTHING: ReadonlySet<Piece> = new Set();
+/** More places than this are painted as one. */
+const MANY = 12;
+const sameGrid = (a: Grid | null, b: Grid | null) => a === b || (a !== null && b !== null && a.size === b.size && a.origin[0] === b.origin[0] && a.origin[1] === b.origin[1]);
+
+function boardOf(doc: Doc): Path2D | null {
+  if (doc.schematic) return null;
+  const board = new Path2D(), edges = contours(doc.items), b = doc.box;
+  for (const e of edges) line(board, e, true);
+  if (!edges.length) board.rect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
+  return board;
+}
+
+/** The places where a picture is no longer right, or null if that is all of it. */
+export type Stale = Box4[] | null;
 
 export class Scene {
-  private sides = new Map<boolean, Batch[]>();
+  private sides = new Map<boolean, Batches>();
   /** The same without what is taken out of it. */
-  private rest = new Map<boolean, Batch[]>();
+  private rest = new Map<boolean, Batches>();
   private without = NOTHING;
-  private found: { of: Selection; flipped: boolean; batches: Batch[]; box: Box | null } | null = null;
-  private board: Path2D | null = null;
+  private found: { of: Selection; flipped: boolean; batches: Batch[] } | null = null;
+  private board: Path2D | null;
 
-  readonly doc: Doc;
+  doc: Doc;
   /** When there is more to draw than before. */
   private changed: () => void;
 
   constructor(doc: Doc, changed: () => void = () => {}) {
     this.doc = doc;
     this.changed = changed;
-    if (doc.schematic) return;
-    this.board = new Path2D();
-    const edges = contours(doc.items);
-    for (const e of edges) line(this.board, e, true);
-    const b = doc.box;
-    if (!edges.length) this.board.rect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
+    this.board = boardOf(doc);
   }
 
-  /** Takes things out of the picture while they are somewhere else. Whether that makes another one. */
-  take(pieces: ReadonlySet<Piece>): boolean {
-    if (pieces.size === this.without.size && [...pieces].every((p) => this.without.has(p))) return false;
+  /** The drawing as it is after an edit. */
+  become(doc: Doc): Stale {
+    const { gone, added } = difference(this.doc, doc), all = [...gone, ...added], out = new Set(gone);
+    this.doc = doc;
+    this.rest.clear();
+    this.found = null;
+    if (!doc.schematic && all.some((p) => p.items.some((i) => i.layer === "Edge.Cuts"))) this.board = boardOf(doc);
+    // With most of it others, it is quicker to begin again.
+    if (all.length > doc.pieces.size / 4) return this.sides.clear(), null;
+    for (const [flipped, side] of this.sides) this.sides.set(flipped, side.with(doc, out, added));
+    return all.map(roomOf);
+  }
+
+  /** Takes things out of the picture while they are somewhere else. */
+  take(pieces: ReadonlySet<Piece>): Box4[] {
+    const before = this.without, changed = [...[...pieces].filter((p) => !before.has(p)), ...[...before].filter((p) => !pieces.has(p))];
+    if (!changed.length) return [];
     this.without = new Set(pieces);
     this.rest.clear();
     this.found = null;
-    return true;
+    return changed.map(roomOf);
   }
 
   private batches(flipped: boolean): Batch[] {
-    const { without } = this, sides = without.size ? this.rest : this.sides;
-    let list = sides.get(flipped);
-    if (!list) {
-      const all = new Batches(this.doc, flipped);
-      for (const i of this.doc.items) if (!i.from || !without.has(i.from)) all.add(i);
-      sides.set(flipped, (list = all.done()));
+    let side = this.sides.get(flipped);
+    if (!side) {
+      side = new Batches(this.doc, flipped);
+      for (const i of this.doc.items) side.add(i);
+      this.sides.set(flipped, side);
     }
-    return list;
+    if (!this.without.size) return side.done();
+    let rest = this.rest.get(flipped);
+    if (!rest) this.rest.set(flipped, (rest = side.with(this.doc, this.without)));
+    return rest.done();
   }
 
   private selected(of: Selection, flipped: boolean): Batch[] {
@@ -325,15 +412,45 @@ export class Scene {
       const nets = new Set(of.filter((s) => s.type === "net").map((s) => s.key)), items = new Set(piecesOf(this.doc, of).flatMap((p) => (this.without.has(p) ? [] : p.items)));
       if (nets.size) for (const i of this.doc.items) if (i.net && nets.has(i.net) && !(i.from && this.without.has(i.from))) items.add(i);
       for (const i of items) all.add(i, true);
-      this.found = { of, flipped, batches: all.done(), box: null };
+      this.found = { of, flipped, batches: all.done() };
     }
     return this.found.batches;
   }
 
+  /** What another look changes. */
+  between(before: Look, now: Look): Stale {
+    const dims = (l: Look) => l.dim && l.selection.length > 0, net = (l: Look) => l.selection.some((s) => s.type === "net");
+    if (before.theme !== now.theme || dims(before) || dims(now) || net(before) || net(now) || !sameGrid(before.grid, now.grid)) return null;
+    if (before.hidden.size !== now.hidden.size || [...now.hidden].some((l) => !before.hidden.has(l))) return null;
+    const [was, is] = [before, now].map((l) => new Set(piecesOf(this.doc, l.selection))) as [Set<Piece>, Set<Piece>];
+    return [...[...was].filter((p) => !is.has(p)), ...[...is].filter((p) => !was.has(p))].map(roomOf);
+  }
+
   /** `width` and `height` are the picture's, in pixels. `pixel` is the size of a point of the screen in them. */
-  paint(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, { hidden, selection, dim, theme, grid }: Look): void {
-    const { doc } = this, ink = INK[theme], { x, y, scale, flipped } = view;
+  paint(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, look: Look, stale: Stale = null): void {
+    const { scale, flipped } = view, w = width / 2 / scale, h = height / 2 / scale, all: Box4 = [view.x - w, view.y - h, view.x + w, view.y + h];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!stale) return this.fill(ctx, width, height, pixel, view, look, [all]);
+    // Whole pixels, and some more for lines that are thicker on the screen than on the board.
+    const m = 3 * pixel, clip = new Path2D(), boxes: Box4[] = [];
+    for (const box of stale.length > MANY ? [stale.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])])] : stale) {
+      if (!meet(box, all)) continue;
+      const [near, far] = flipped ? [-box[2], -box[0]] : [box[0], box[2]], middle = flipped ? -view.x : view.x;
+      const left = Math.floor((near - middle) * scale + width / 2 - m), right = Math.ceil((far - middle) * scale + width / 2 + m);
+      const top = Math.floor((box[1] - view.y) * scale + height / 2 - m), bottom = Math.ceil((box[3] - view.y) * scale + height / 2 + m);
+      clip.rect(left, top, right - left, bottom - top);
+      const more = (m + 1) / scale;
+      boxes.push([box[0] - more, box[1] - more, box[2] + more, box[3] + more]);
+    }
+    if (!boxes.length) return;
+    ctx.save();
+    ctx.clip(clip);
+    this.fill(ctx, width, height, pixel, view, look, boxes);
+    ctx.restore();
+  }
+
+  private fill(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, { hidden, selection, dim, theme, grid }: Look, boxes: Box4[]): void {
+    const { doc } = this, ink = INK[theme], { x, y, scale, flipped } = view;
     ctx.globalAlpha = 1;
     ctx.fillStyle = ink.back;
     ctx.fillRect(0, 0, width, height);
@@ -358,7 +475,7 @@ export class Scene {
       ctx.setLineDash([]);
     }
     const found = this.selected(selection, flipped), picked = new Set(selection.length ? piecesOf(doc, selection).flatMap((p) => (this.without.has(p) ? [] : p.id)) : []);
-    const way: Way = { scale, pixel, hidden, theme, seen, changed: this.changed };
+    const way: Way = { scale, pixel, hidden, theme, seen: boxes, changed: this.changed };
     draw(ctx, this.batches(flipped), { ...way, dim: found.length && dim ? ink.dim : 1 });
     ctx.globalAlpha = 1;
     ctx.fillStyle = ink.sheet;
