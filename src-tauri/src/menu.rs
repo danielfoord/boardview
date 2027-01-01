@@ -142,6 +142,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &item("edit-value", "Change the Value", None)?,
                     &item("edit-reference", "Change the Reference", None)?,
                     &item("edit-footprint", "Change the Footprint", None)?,
+                    &item("edit-part", "Edit the Symbol…", Some("CmdOrCtrl+E"))?,
                     &item("delete", "Delete", None)?,
                     &line()?,
                     &item("find", "Find…", Some("CmdOrCtrl+F"))?,

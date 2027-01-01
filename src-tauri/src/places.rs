@@ -93,6 +93,12 @@ impl Places {
         Self::with(config, share, None, |_| None)
     }
 
+    /// Whether it came with KiCad.
+    pub fn is_kicads(&self, path: &Path) -> bool {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.into());
+        self.share.as_ref().is_some_and(|share| real(path).starts_with(real(share)))
+    }
+
     /// Those of older versions stand for what this one has, as in KiCad.
     fn var(&self, name: &str, env: impl Fn(&str) -> Option<String>) -> Option<String> {
         let now = || {

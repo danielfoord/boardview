@@ -51,6 +51,8 @@ pub struct Listed {
     pub group: String,
     /// It can be taken out of its table.
     mine: bool,
+    /// What is in it can be changed here. Those of KiCad can't: an update puts others in their place.
+    pub own: bool,
     /// How many it has, once it was read.
     pub count: Option<usize>,
     pub problems: Vec<String>,
@@ -68,6 +70,7 @@ impl Listed {
             table: PathBuf::new(),
             group: group.into(),
             mine: false,
+            own: false,
             count: None,
             problems: vec![],
         }
@@ -118,6 +121,7 @@ impl Finding<'_> {
             table: path.into(),
             group: group.into(),
             mine: false,
+            own: false,
             count: None,
             problems: vec![],
         };
@@ -142,7 +146,10 @@ impl Finding<'_> {
                     }
                     it.problems.push(format!("There is no table of libraries at {}", path.display()));
                 }
-                ("KiCad", Ok(path)) => it.path = Some(path),
+                ("KiCad", Ok(path)) => {
+                    it.own = mine && !self.places.is_kicads(&path);
+                    it.path = Some(path);
+                }
                 (other, Ok(_)) => it.problems.push(format!("It is of the kind {other}, which BoardView can't read yet.")),
             }
             self.found.push(it);
@@ -165,6 +172,7 @@ impl Finding<'_> {
             table: folder.into(),
             group: group.into(),
             mine: false,
+            own: false,
             count: None,
             problems: vec![],
         };
@@ -199,6 +207,9 @@ impl Libraries {
         if let Some(file) = open.get(path) {
             return Some(Arc::new(Library::of(Contents::Symbols(kicad::symbols([file])))));
         }
+        if it.what == What::Symbols && open.keys().any(|f| f.parent() == Some(path)) {
+            return self.symbol_files(path, open).ok().map(|files| Arc::new(Library::of(Contents::Symbols(kicad::symbols(&files)))));
+        }
         let changed: Vec<_> = open.iter().filter(|(f, file)| file.kind() == Kind::Footprint && f.parent() == Some(path)).collect();
         let read = self.index.get(path);
         // One that was just made has no folder before it is saved.
@@ -225,14 +236,20 @@ impl Libraries {
     }
 
     /// The files of a library of symbols, with the changes that aren't saved.
-    fn symbol_files(&self, path: &Path, open: &OpenFiles) -> Result<Vec<File>, String> {
+    pub fn symbol_files(&self, path: &Path, open: &OpenFiles) -> Result<Vec<File>, String> {
         if let Some(file) = open.get(path) {
             return Ok(vec![file.clone()]);
         }
-        let all = crate::index::files(path, What::Symbols).map_err(|e| unreadable(path, &e))?;
+        let mut all = crate::index::files(path, What::Symbols).map_err(|e| unreadable(path, &e))?;
+        // Those in a folder that aren't saved yet are there too.
+        let new: Vec<_> = open.keys().filter(|f| f.parent() == Some(path) && !all.iter().any(|(a, ..)| a == *f)).cloned().collect();
+        all.extend(new.into_iter().map(|f| (f, 0, None)));
         let mut kept = self.files.lock().unwrap();
         all.iter()
             .map(|one| {
+                if let Some(file) = open.get(&one.0) {
+                    return Ok(file.clone());
+                }
                 let stamp = crate::index::stamp(std::slice::from_ref(one));
                 if let Some(n) = kept.iter().position(|(p, s, _)| *p == one.0 && *s == stamp) {
                     return Ok(kept[n].2.clone());

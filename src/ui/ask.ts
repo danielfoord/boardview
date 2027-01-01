@@ -5,6 +5,21 @@ import { $, el } from "./dom.ts";
 /** Such as this one, or the one for updates: what is behind it can't be used. */
 export const dialogOpen = () => document.querySelector("dialog[open]") !== null;
 
+/** Dialogs that have something of their own for the commands of the menu, such as Undo. */
+const own: { box: HTMLDialogElement; does: (command: string) => void }[] = [];
+/** Until what comes back is called. */
+export function whileOpen(box: HTMLDialogElement, does: (command: string) => void): () => void {
+  own.push({ box, does });
+  return () => void own.splice(own.findIndex((o) => o.box === box), 1);
+}
+/** Has the dialog in front do a command, if it has that. Whether it is its turn at all. */
+export function inDialog(command: string): boolean {
+  const last = own.at(-1), front = [...document.querySelectorAll("dialog[open]")].at(-1);
+  if (!last || last.box !== front) return false;
+  last.does(command);
+  return true;
+}
+
 /** The answer that was chosen, or null for Cancel and Escape. The last one is what most will want. `cancel` is null if there is nothing to cancel. */
 export function ask<T extends string>(title: string, text: string, answers: Record<T, string>, cancel: string | null = "Cancel"): Promise<T | null> {
   return new Promise((resolve) => {

@@ -5,8 +5,10 @@
 //! the page sends. `{"file": "a.kicad_pcb", "project": "a", "again": "clipboard.txt"}` cuts everything but the sheets, and pastes it.
 //! `{"file": "a.kicad_sch", "project": "a", "place": [["Device.kicad_sym", "R", 20, 30]]}` places parts of libraries.
 //! Everything else is laid out anew, so that KiCad judges that too.
+//!
+//! `referee --symbols <from.kicad_sym> <to.kicad_sym> <every>` changes some symbols of a library as the editor does, and adds a chip.
 
-use kicad::{Act, File, Kind, List, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_fields, set_reference, tidy};
+use kicad::{Act, Draft, File, Item, Kind, List, Other, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_fields, set_reference, tidy};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -162,8 +164,111 @@ fn place(project: &mut Project, path: &Path, edit: &Value) {
     project.change("place", |w| act(w, path, &[Act::Paste { text, steps: vec![] }])).unwrap_or_else(|e| panic!("{e}"));
 }
 
+/// Something new in a symbol. Everything that a kind of thing doesn't have is left out when it is written.
+fn new_item(kind: &str, points: &[[f64; 2]]) -> Item {
+    Item {
+        kind: kind.into(),
+        unit: 1,
+        style: 1,
+        points: points.to_vec(),
+        width: 0.254,
+        dash: "dash".into(),
+        fill: if kind == "text_box" { "none" } else { "background" }.into(),
+        size: 1.27,
+        number_size: 1.27,
+        length: 2.54,
+        radius: 2.0,
+        number: "N1".into(),
+        name: "~{NEW}".into(),
+        said: "one \"two\"\nthree".into(),
+        does: "input".into(),
+        shape: "inverted".into(),
+        others: vec![Other { name: "B".into(), does: "output".into(), shape: "clock".into() }],
+        ..Item::default()
+    }
+}
+
+/// Changes of every kind, each to other symbols.
+fn edited(draft: &mut Draft, n: usize) {
+    // Nothing of its own is there, so that KiCad has only one way to put them in order.
+    let far = |p: [f64; 2]| [p[0] + 101.6 + n as f64 % 7.0 * 2.54, p[1] - 101.6];
+    for (i, field) in draft.fields.iter_mut().filter(|f| !f.name.starts_with("ki_")).enumerate() {
+        match (n + i) % 6 {
+            0 => (field.bold, field.hidden) = (!field.bold, !field.hidden),
+            1 => (field.italic, field.size) = (!field.italic, 2.0),
+            2 => field.justify = ["", "left", "right top", "bottom"][n % 4].into(),
+            3 => field.named = !field.named,
+            4 => (field.points, field.angle) = (vec![far([0.0, 0.0])], 90.0),
+            _ => field.said += "\"x\"",
+        }
+    }
+    if draft.like.is_some() {
+        return;
+    }
+    for (i, item) in draft.items.iter_mut().enumerate() {
+        let (pin, text) = (item.kind == "pin", item.kind == "text");
+        match (n + i) % 5 {
+            0 if pin => (item.does, item.shape, item.length) = ("bidirectional".into(), "clock".into(), 5.08),
+            1 if pin => (item.name, item.number_size, item.hidden) = ("~{RESET}".into(), 1.0, !item.hidden),
+            2 if pin => item.others = vec![Other { name: "A \"q\"".into(), does: "input".into(), shape: "line".into() }],
+            0 | 1 if text => (item.bold, item.justify, item.angle) = (true, "left top".into(), 90.0),
+            0 if !pin && !text => (item.width, item.dash) = (0.3, "dot".into()),
+            _ => {}
+        }
+    }
+    let new = match n % 8 {
+        0 => new_item("pin", &[far([0.0, 0.0])]),
+        1 => new_item("rectangle", &[far([0.0, 0.0]), far([5.08, 2.54])]),
+        2 => new_item("arc", &[far([0.0, 0.0]), far([1.27, 1.27]), far([2.54, 0.0])]),
+        3 => new_item("circle", &[far([0.0, 0.0])]),
+        4 => new_item("polyline", &[far([0.0, 0.0]), far([5.08, 2.54]), far([1.27, 1.27])]),
+        5 => new_item("bezier", &[far([0.0, 0.0]), far([5.08, 2.54]), far([1.27, 1.27]), far([2.54, 2.54])]),
+        6 => new_item("text", &[far([0.0, 0.0])]),
+        _ => new_item("text_box", &[far([0.0, 0.0]), far([10.16, 5.08])]),
+    };
+    draft.items.push(new);
+    match n % 5 {
+        0 => draft.names_hidden = !draft.names_hidden,
+        1 => draft.numbers_hidden = !draft.numbers_hidden,
+        2 => draft.names_offset = [0.0, 0.508, 1.0][n % 3],
+        3 => draft.power = ["", "local", "global"][n % 3].into(),
+        _ => draft.in_bom = draft.in_bom.map(|b| !b),
+    }
+}
+
+fn symbols(from: &str, to: &str, every: usize) {
+    let (path, mut project) = (Path::new("library.kicad_sym"), Project::default());
+    project.open(path, File::read(Kind::Symbols, std::fs::read_to_string(from).unwrap()).unwrap());
+    let drafts: Vec<Draft> = project.file(path).unwrap().pieces().iter().filter(|p| p.trim_start().starts_with("(symbol")).map(|p| Draft::read(p).unwrap()).collect();
+    let pins: String = (1..=48)
+        .map(|n| match n {
+            1 | 24 | 36 | 48 => format!("{n}\tVDD\tPower\n"),
+            8 | 23 | 35 | 47 => format!("{n}\tVSS\tGround\n"),
+            7 => format!("{n}\tNRST\tInput\n"),
+            _ => format!("{n}\tP{}{}\tI/O\n", ["A", "B", "C"][n / 17], n % 17),
+        })
+        .collect();
+    let change = |w: &mut Work| {
+        for (n, draft) in drafts.iter().step_by(every).enumerate() {
+            let mut new = draft.clone();
+            edited(&mut new, n);
+            // Those that are drawn as it follow its new name.
+            if n % 9 == 0 && draft.like.is_none() && !drafts.iter().any(|d| d.like.as_ref() == Some(&draft.name)) {
+                new.name += "_2";
+            }
+            kicad::put_symbol(w, path, Some(&draft.name), &new)?;
+        }
+        kicad::put_symbol(w, path, None, &kicad::boxed(&Draft::new("BoardView_Chip48"), &kicad::pins_in(&pins).rows))
+    };
+    project.change("the referee's", change).unwrap_or_else(|e| panic!("{from}: {e}"));
+    std::fs::write(to, project.file(path).unwrap().to_string()).unwrap();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args[1] == "--symbols" {
+        return symbols(&args[2], &args[3], args[4].parse().unwrap());
+    }
     let edits: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();
     let mut project = Project::default();
     walk(Path::new(&args[1]), &mut project);

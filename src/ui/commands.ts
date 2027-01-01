@@ -7,12 +7,13 @@ import { commandFor, pressed } from "../commands.ts";
 import { themeButton } from "../theme.ts";
 import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
-import { dialogOpen } from "./ask.ts";
+import { dialogOpen, inDialog } from "./ask.ts";
 import { colourPictures, openChooser } from "./chooser.ts";
 import { clickThere, pointerThere, step, there } from "./crosshair.ts";
 import { $, log, mac } from "./dom.ts";
 import { handIs } from "./doing.ts";
 import { redo, save, undo } from "./edit.ts";
+import { colourEditor } from "./editor.ts";
 import { openField } from "./fields.ts";
 import { field } from "./finder.ts";
 import { choose, openFolder } from "./folder.ts";
@@ -30,6 +31,7 @@ import { askForSet, openShortcuts } from "./shortcuts.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
+import { editSelected } from "./symbol-editor.ts";
 import { selectRows } from "./table.ts";
 import { closeTab, cycle } from "./tabs.ts";
 import { back, resize, switchGrid, switchUnit, toggle, use } from "./tools.ts";
@@ -40,11 +42,12 @@ const setTheme = themeButton($("#theme"), () => {
   showLayers();
   look();
   colourPictures();
+  colourEditor();
 });
 const checkForUpdates = offerUpdates("BoardView", $(".finder"), "Installing closes every tab but the one in front.");
 
 /** In a text field, undoing is about what was typed there. */
-const typing = () => document.activeElement?.matches("input:not([type=checkbox]), select") ?? false;
+const typing = () => document.activeElement?.matches("input:not([type=checkbox]), select, textarea") ?? false;
 const inField = (command: "undo" | "redo", other: () => void) => () => {
   if (typing()) document.execCommand(command);
   else if (page.canEdit && !dialogOpen()) other();
@@ -124,6 +127,7 @@ const commands: Record<string, () => void> = {
   "edit-value": change("Value"),
   "edit-reference": change("Reference"),
   "edit-footprint": change("Footprint"),
+  "edit-part": edits(editSelected),
   delete: edits(() => void remove()),
   place: edits(openChooser),
   duplicate: edits(() => void duplicate()),
@@ -146,7 +150,9 @@ const commands: Record<string, () => void> = {
   "theme-light": () => setTheme("light"),
   "theme-dark": () => setTheme("dark"),
 };
-void listen<string>("menu", ({ payload }) => commands[payload]?.());
+/** A dialog can have its own for some. In a text field the first ones are about what was typed there. */
+const does = (id: string): void => void ((/^(undo|redo|select-all)$/.test(id) && typing()) || !inDialog(id) ? commands[id]?.() : undefined);
+void listen<string>("menu", ({ payload }) => does(payload));
 $("#open").addEventListener("click", () => commands.open!());
 $("#empty .primary").addEventListener("click", () => commands.open!());
 $("#tab-add").addEventListener("click", () => commands.open!());
@@ -200,5 +206,5 @@ addEventListener("keydown", (e) => {
   // A text field has its own undo.
   if (/^(undo|redo|select-all)$/.test(command.id) && typing()) return;
   e.preventDefault();
-  commands[command.id]!();
+  does(command.id);
 });
