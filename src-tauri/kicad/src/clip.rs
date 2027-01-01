@@ -167,9 +167,10 @@ impl Names {
     /// Those on the board, or on the sheets under the first one of `sheet`. Under another name of the project they count
     /// too: it can have been renamed.
     fn of<'f>(files: impl Iterator<Item = (&'f Path, &'f File)>, kind: Kind, project: &str, sheet: &str) -> Self {
-        let files: Vec<_> = files.filter(|(_, f)| f.kind() == kind).collect();
+        // The settings say which sheets count.
+        let files: Vec<_> = files.collect();
         let (mut taken, places, first) = (HashMap::<String, Option<Units>>::new(), places(files.iter().copied()), sheet.split('/').nth(1));
-        for (_, file) in files {
+        for (_, file) in files.into_iter().filter(|(_, f)| f.kind() == kind) {
             for piece in file.pieces() {
                 match name(piece) {
                     "footprint" => taken.extend(fields(piece).into_iter().filter(|(n, _)| n == "Reference").map(|(_, v)| (v, None))),
@@ -492,8 +493,9 @@ pub(crate) fn paste(work: &mut Work, path: &Path, text: &str, steps: &[Step]) ->
     Ok(())
 }
 
-/// Gives everything on a sheet a reference for one more place where it is used, and on those below it too.
-fn use_again(work: &mut Work, path: &Path, project: &str, sheet: &str) -> Result<(), Refused> {
+/// Gives everything on a sheet a reference for one more place where it is used, and on those below it too. If it was used
+/// there before, it has one already, and gets another only if that was taken since.
+pub(crate) fn use_again(work: &mut Work, path: &Path, project: &str, sheet: &str) -> Result<(), Refused> {
     let file = now(work, path)?;
     let (mut names, mut pages) = (Names::of(work.files(), Kind::Sheet, project, sheet), Pages::of(work.files(), project));
     let (mut parts, mut given, mut below) = (Parts::default(), HashMap::<(String, usize), String>::new(), Vec::new());
@@ -501,24 +503,30 @@ fn use_again(work: &mut Work, path: &Path, project: &str, sheet: &str) -> Result
         let Ok(list) = parse(piece) else { continue };
         let all = list.get("instances");
         let own = all.into_iter().flat_map(|i| i.all("project")).find(|p| p.atom(1).is_some_and(|a| a.value() == project));
-        if own.is_some_and(|p| p.all("path").any(|p| p.atom(1).is_some_and(|a| a.value() == sheet))) {
-            continue;
-        }
+        let before = own.and_then(|p| p.all("path").find(|p| p.atom(1).is_some_and(|a| a.value() == sheet)));
         let says = if name(piece) == "sheet" {
             let id = id_of(piece).unwrap_or_default();
             below.push((sheet_file(piece, path, work.files())?, format!("{sheet}/{id}")));
+            if before.is_some() {
+                continue;
+            }
             format!("(page {})", quote(&pages.next()))
         } else {
+            let said = before.and_then(|p| text_of(p, "reference"));
             let any = own.or_else(|| all?.lists().next()).and_then(|p| text_of(p.all("path").next()?, "reference"));
-            let like = any.or_else(|| fields(piece).into_iter().find(|(n, _)| n == "Reference").map(|(_, v)| v)).unwrap_or_else(|| "?".into());
+            let like = said.clone().or(any).or_else(|| fields(piece).into_iter().find(|(n, _)| n == "Reference").map(|(_, v)| v)).unwrap_or_else(|| "?".into());
             let unit = unit_of(&list);
-            let reference = given.entry(parts.which(&like, &unit)).or_insert_with(|| names.free(&like, false, None));
+            let reference = given.entry(parts.which(&like, &unit)).or_insert_with(|| names.free(&like, true, None));
+            if said.as_ref() == Some(reference) {
+                continue;
+            }
             format!("(reference {}) (unit {unit})", quote(reference))
         };
         let path_text = format!("(path {} {says})", quote(sheet));
         let mut new = Changes::default();
         let before_end = |l: &List| l.at.end - 1..l.at.end - 1;
         match (own, all) {
+            (Some(_), _) if before.is_some() => new.set(before.map_or(0..0, |p| p.at.clone()), path_text),
             (Some(p), _) => new.set(before_end(p), path_text),
             (None, Some(i)) => new.set(before_end(i), format!("(project {} {path_text})", quote(project))),
             (None, None) => new.set(before_end(&list), format!("(instances (project {} {path_text}))", quote(project))),

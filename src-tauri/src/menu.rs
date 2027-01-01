@@ -99,10 +99,12 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 "File",
                 true,
                 &[
+                    &item("new-project", "New Project…", Some("CmdOrCtrl+N"))?,
                     &item("open", "Open Folder…", Some("CmdOrCtrl+O"))?,
                     &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
                     &item("save", "Save", Some("CmdOrCtrl+S"))?,
                     &line()?,
+                    &item("page", "Page and Title…", None)?,
                     &item("libraries", "Libraries…", None)?,
                     &line()?,
                     &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
@@ -148,6 +150,20 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &item("delete", "Delete", None)?,
                     &line()?,
                     &item("find", "Find…", Some("CmdOrCtrl+F"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Sheet",
+                true,
+                &[
+                    &item("sheet-new", "New Sheet", None)?,
+                    &item("sheet-add", "Add a Sheet from a File…", None)?,
+                    &line()?,
+                    &item("sheet-rename", "Rename the Sheet", None)?,
+                    &item("sheet-up", "Move the Sheet Up", None)?,
+                    &item("sheet-down", "Move the Sheet Down", None)?,
+                    &item("sheet-remove", "Remove the Sheet…", None)?,
                 ],
             )?,
             &Submenu::with_items(

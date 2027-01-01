@@ -1,10 +1,10 @@
 // Reads a project: its board, and its schematic with every sheet as often as it is used.
 import { wrap } from "./boxes.ts";
 import { linkNets, readDesign } from "./kiviewer/kicad.js";
-import { finish } from "./kiviewer/model.js";
+import { finish, sort } from "./kiviewer/model.js";
 import { leaf, stem } from "./kiviewer/project-files.js";
 import { drawingRules } from "./kiviewer/schematic.js";
-import { parse, val } from "./kiviewer/sexpr.js";
+import { all, get, parse, val } from "./kiviewer/sexpr.js";
 import { decodeName } from "./kiviewer/stroke-font.js";
 import { drawingSheet, frame } from "./kiviewer/worksheet.js";
 import type { Block, Doc, Item, Part } from "./types.ts";
@@ -109,7 +109,12 @@ export class Files {
 const MOST_SHEETS = 1000;
 
 type Fields = Record<string, string>;
-type Raw = Doc & { fields: Fields; pages: Map<string, string>; fresh?: { items: Item[]; parts: Part[] } };
+type Raw = Doc & { fields: Fields; pages: Map<string, string>; fresh?: { items: Item[]; parts: Part[] }; paper?: unknown };
+
+/** In the order of the pages. Those without a number come after the others, as they are in the file. */
+const byPage = (a: string | undefined, b: string | undefined): number => (a && b ? sort(a, b) : Number(!a) - Number(!b));
+/** The border and the title block of a board are off at first. */
+const DRAWING_SHEET = "Drawing sheet";
 
 const slashes = (path: string) => path.replaceAll("\\", "/");
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
@@ -197,11 +202,11 @@ export async function openProject(path: string, from: Read | Files): Promise<Pro
     const fields = { "#": number, SHEETPATH: above.names, SHEETNAME: inside.length ? title : "", FILENAME: doc.name };
     Object.assign(doc.fields, fields);
     rests.push(JSON.stringify(fields));
-    const first = sheets[0]!;
-    for (const block of (doc.blocks ?? []) as Block[]) {
+    const first = sheets[0]!, pageOf = (b: Block) => b.page ?? first.pages.get(b.uuid);
+    for (const block of ((doc.blocks ?? []) as Block[]).slice().sort((a, b) => byPage(pageOf(a), pageOf(b)))) {
       const name = expand(block.file).replace(/^\$\{KIPRJMOD\}\//, folder);
       const next = { path: `${at}/${block.uuid}`, names: `${above.names}${block.title}/` };
-      block.target = await readSheet(resolve(folderOf(file), name), block.title, next, [...inside, file], block.page ?? first.pages.get(block.uuid));
+      block.target = await readSheet(resolve(folderOf(file), name), block.title, next, [...inside, file], pageOf(block));
     }
     return at;
   };
@@ -210,20 +215,28 @@ export async function openProject(path: string, from: Read | Files): Promise<Pro
   const readSheets = async () => {
     const list = tops.filter((t) => t.filename);
     if (!list.length) list.push({ filename: `${name}.kicad_sch` });
-    for (const top of list) await readSheet(resolve(folder, top.filename!), top.name || name, { path: "", names: "/" }, []);
+    const found = await Promise.all(list.map(async (top) => {
+      const file = resolve(folder, top.filename!);
+      const own = await (async () => all(get(await files.tree(file) as never, "sheet_instances"), "path").find((p: unknown[]) => p[1] === "/"))().catch(() => null);
+      return { file, title: top.name || name, page: own && val(own, "page") };
+    }));
+    found.sort((a, b) => byPage(a.page ?? undefined, b.page ?? undefined));
+    // With more than one, KiCad has their names in front of those of their nets.
+    for (const { file, title } of found) await readSheet(file, title, { path: "", names: found.length > 1 ? `/${title}/` : "/" }, []);
   };
 
   const [board] = await Promise.all([readBoard(), readSheets()]);
 
   // The border and the title block, KiCad's own or the project's.
   let border = drawingSheet(), drawn = "";
-  const own: string | undefined = config.schematic?.page_layout_descr_file;
-  if (own && sheets.length) {
+  const own = async (named: string | undefined): Promise<string> => (named ? text(resolve(folder, expand(named).replace(/^\$\{KIPRJMOD\}\//, folder))) : "");
+  const onSheets: string | undefined = config.schematic?.page_layout_descr_file, onBoard: string | undefined = config.pcbnew?.page_layout_descr_file;
+  if (onSheets && sheets.length) {
     try {
-      drawn = await text(resolve(folder, expand(own).replace(/^\$\{KIPRJMOD\}\//, folder)));
+      drawn = await own(onSheets);
       border = drawingSheet(drawn);
     } catch (e) {
-      problem(leaf(own), e);
+      problem(leaf(onSheets), e);
     }
   }
   const fill = (doc: Raw) => {
@@ -243,8 +256,13 @@ export async function openProject(path: string, from: Read | Files): Promise<Pro
   };
   if (board) {
     if (decode(board)) finish(board);
-    fill(board);
+    const filled = fill(board);
     delete board.fresh;
+    Object.assign(board.fields, { "#": "1", "##": "1", SHEETPATH: "", SHEETNAME: "" });
+    let around = border;
+    if (onBoard !== onSheets || !sheets.length) around = await own(onBoard).then((t) => (t ? drawingSheet(t) : drawingSheet()), () => drawingSheet());
+    board.items.push(...(frame(around, board.paper as never, filled, true, board.problems) as never[]));
+    board.layers.push(DRAWING_SHEET);
   }
   const symbols = new Map<string, Set<string>>();
   for (const s of sheets) for (const p of s.parts) symbols.set(p.ref, (symbols.get(p.ref) ?? new Set()).add(p.symbolId!));

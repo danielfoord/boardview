@@ -70,7 +70,7 @@
       <nav id="nav" class="nav" aria-label="Projects, sheets and layers" hidden>
         <h2 class="head">Projects</h2>
         <div id="projects"></div>
-        <h2 class="head" id="sheets-head">Sheets</h2>
+        <h2 class="head" id="sheets-head"><span class="grow">Sheets</span><button id="sheet-add" title="Add a sheet" aria-label="Add a sheet" aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></h2>
         <div id="sheets"></div>
         <h2 class="head" id="layers-head">Board layers</h2>
         <div id="layers" class="layers"></div>
@@ -100,7 +100,7 @@
         <div id="empty" class="empty" hidden>
           <div class="card">
             <header><svg viewBox="30 22 140 156" aria-hidden="true"><use href="#mark"/></svg><div><h1>Open a KiCad folder</h1>Your files stay as they are until you save</div></header>
-            <div class="open"><p></p><button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button></div>
+            <div class="open"><p></p><button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button><button id="new-project" data-keys="new-project" title="Make a new project">New Project…</button></div>
             <section id="recent" hidden><div class="head"><h2>Recent folders</h2><button class="small">Clear</button></div><ul></ul></section>
           </div>
         </div>

@@ -8,6 +8,8 @@ import { page, panes, shown } from "./shown.ts";
 
 const usually = (layer: string) => {
   if (/\.SilkS$/.test(layer)) return layer.startsWith(shown.flipped ? "B." : "F.");
+  // The page around a board, unless there is nothing else to see.
+  if (layer === "Drawing sheet") return !!shown.project?.board?.page;
   return !/Mask|Paste|Fab|CrtYd|Adhes|User|Margin/.test(layer);
 };
 export const isOn = (layer: string) => shown.turned.get(layer) ?? usually(layer);

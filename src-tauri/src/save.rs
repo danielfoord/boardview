@@ -106,9 +106,10 @@ impl New {
     }
 }
 
-/// Whether the file is to go: one of a library that has nothing in it. Nothing else is ever removed.
+/// Whether the file is to go: one that has nothing in it, such as a library or a sheet that the user doesn't want any
+/// more. A board and the settings never go.
 fn gone(f: &Changed) -> bool {
-    f.file.kind().is_library() && f.file.pieces().is_empty()
+    f.file.kind().can_begin() && f.file.pieces().is_empty()
 }
 
 /// For new libraries of footprints, which are folders.
@@ -491,6 +492,12 @@ mod tests {
         // in BoardView's folder.
         let may = ["save.rs", "settings.rs", "fills.rs", "lock.rs", "unsaved.rs", "theme.rs", "updates.rs", "index.rs", "fetch.rs"];
         let writes = ["fs::write", "fs::rename", "fs::copy", "fs::remove", "File::create", "OpenOptions"];
+        // That makes new projects, and only files that aren't there yet.
+        let may = [&may[..], &["create.rs"]].concat();
+        let create = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/create.rs")).unwrap();
+        let create = create.split("#[cfg(test)]").next().unwrap();
+        assert_eq!((create.matches("OpenOptions").count(), create.matches("create_new(true)").count()), (1, 1));
+        assert!(!["fs::write", "fs::rename", "fs::copy", "File::create("].iter().any(|w| create.contains(w)));
         let files: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap()).collect();
         assert!(files.len() > 10);
         for file in files.iter().filter(|f| !may.iter().any(|m| f.file_name() == *m)) {

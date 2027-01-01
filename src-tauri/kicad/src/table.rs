@@ -36,22 +36,24 @@ pub fn rows(table: &File) -> Vec<Row> {
     table.pieces().iter().filter_map(|p| parse(p).ok()).filter(|l| l.name() == "lib").filter_map(|l| row_of(&l)).collect()
 }
 
-/// A table or a library that isn't there yet. It isn't on the disk as long as there is nothing in it.
+/// A table, a library or a sheet that isn't there yet. It isn't on the disk as long as there is nothing in it.
 pub fn nothing(kind: Kind) -> File {
     let head = match kind {
         Kind::SymbolTable => "(sym_lib_table",
         Kind::FootprintTable => "(fp_lib_table",
         Kind::Symbols => "(kicad_symbol_lib",
         Kind::Footprint => "(footprint",
-        _ => unreachable!("only libraries are made here"),
+        Kind::Sheet => "(kicad_sch",
+        Kind::DrawingSheet => "(kicad_wks",
+        Kind::Board | Kind::Project => unreachable!("a project begins with one"),
     };
     File::read(kind, format!("{head}\n)\n")).expect("it is one").made()
 }
 
-/// What a new table or library has in it before anything else. `name` is that of a footprint.
+/// What a new table, library or sheet has in it before anything else. `name` is that of a footprint.
 pub fn beginning(kind: Kind, name: &str) -> Vec<Text> {
     let mut all = vec![format!("\n\t(version {})", kind.version())];
-    if matches!(kind, Kind::Symbols | Kind::Footprint) {
+    if matches!(kind, Kind::Symbols | Kind::Footprint | Kind::Sheet) {
         all.extend(["\n\t(generator \"boardview\")".into(), "\n\t(generator_version \"10.0\")".into()]);
     }
     if kind == Kind::Footprint {

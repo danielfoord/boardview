@@ -187,7 +187,7 @@ fn save(places: &Places, watch: &Watch, projects: &Projects, project: &Path, dra
     if draft.like.is_some() && goal.copy.is_some() {
         return Err("A symbol that is drawn as another can't be put on the sheets like this. Give it a drawing of its own first.".to_string().into());
     }
-    projects.change_libraries(project, watch, file.as_slice(), &format!("Symbol {}", draft.name), |work| {
+    projects.change_files(project, watch, file.as_slice(), &format!("Symbol {}", draft.name), |work| {
         if let Some(file) = &file {
             kicad::put_symbol(work, file, goal.was.as_deref(), draft)?;
         }
@@ -201,7 +201,7 @@ fn save(places: &Places, watch: &Watch, projects: &Projects, project: &Path, dra
 fn delete(places: &Places, watch: &Watch, projects: &Projects, project: &Path, library: &str, name: &str) -> Result<Done, Not> {
     let open = projects.libraries(project);
     let file = file_for(&own(places, project, What::Symbols, &open, library)?, name, &open)?;
-    projects.change_libraries(project, watch, std::slice::from_ref(&file), &format!("Delete {name}"), |work| kicad::remove_symbol(work, &file, name))
+    projects.change_files(project, watch, std::slice::from_ref(&file), &format!("Delete {name}"), |work| kicad::remove_symbol(work, &file, name))
 }
 
 #[tauri::command(async)]

@@ -6,7 +6,8 @@ import { readyToSnap } from "../grid.ts";
 import { chosen } from "../link.ts";
 import { readyToPick } from "../pick.ts";
 import { Files, openProject, type Project } from "../project.ts";
-import { $, el, log } from "./dom.ts";
+import type { Doc } from "../types.ts";
+import { $, log } from "./dom.ts";
 import { look, showLayers } from "./layers.ts";
 import { showLayout } from "./layout.ts";
 import { notice } from "./notice.ts";
@@ -26,18 +27,7 @@ export function showProject(): void {
   const { project } = shown, board = project?.board ?? null, sheets = project?.sheets ?? [];
   $("#board .none").hidden = !project || board !== null;
   $("#schematic .none").hidden = !project || sheets.length > 0;
-  $("#sheets-head").hidden = sheets.length < 2;
-  $("#sheets").replaceChildren(
-    ...(sheets.length < 2 ? [] : sheets).map((s) => {
-      const b = el("button", { "data-sheet": s.path, title: s.name }, el("span", { class: "name" }, s.title), el("span", { class: "muted" }, s.pageNumber));
-      b.style.paddingLeft = `${12 + 12 * s.depth}px`;
-      b.addEventListener("click", () => {
-        if (shown.layout === "parts") showLayout("schematic");
-        showSheet(s);
-      });
-      return b;
-    }),
-  );
+  listSheets(sheets);
   put(panes.board, board);
   put(panes.schematic, sheets.find((s) => s.path === shown.sheet) ?? sheets[0] ?? null);
   showLayers();
@@ -47,6 +37,10 @@ export function showProject(): void {
   if (project && shown.link) follow();
   getReady();
 }
+
+let listSheets = (_: readonly Doc[]): void => {};
+/** Who lists the sheets. Editing them has the project loaded again, which is up to this file. */
+export const onSheets = (list: typeof listSheets): void => void (listSheets = list);
 
 let idle = 0;
 /** Those whose libraries were looked for. */

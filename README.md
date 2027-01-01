@@ -43,7 +43,7 @@ designs is ever sent.
 
 ## Use
 
-**Open Folder…** finds every KiCad project in a folder and lists them. Each project that you open gets a tab. The one
+**New Project…** (`⌘N`) [makes one](#new-projects-and-sheets). **Open Folder…** finds every KiCad project in a folder and lists them. Each project that you open gets a tab. The one
 in front opens again next time.
 
 - Use two fingers, the right or middle button of the mouse, or Space and a drag to move. Pinch, turn the mouse wheel or
@@ -155,6 +155,20 @@ again, for now in KiCad. Tracks don't follow a part yet.
 
 A footprint that gets another reference is no longer tied to a symbol in the schematic.
 
+### New projects and sheets
+
+**File ▸ New Project…**, also on the page that greets you, makes a project in a folder of its own: a board and a sheet, both empty, with
+KiCad's settings. It can also start as a copy of another one of yours. The copy gets the new name everywhere, and says beforehand how many
+files it takes. Nothing that is there is ever written over.
+
+- **Sheets**, at the left, lists them in the order of their pages. **+** adds one, new or from a file. Drag a sheet to another place, double-click
+  it for another name, and remove it with **⋯**. The pages are numbered again, and everything that is on a sheet stays connected.
+- A sheet that you remove leaves its file where it is. Only if you choose so it goes too, once you save, and a copy is kept.
+- **File ▸ Page and Title…** has the paper, the title, the date, the revision, the company and the comments of the sheet or the board in
+  front. Tick what is to be the same on all sheets.
+- The border and the title block can be drawn by a drawing sheet of your own (`.kicad_wks`). One from elsewhere is copied into the project.
+- Around a board they are the layer **Drawing sheet**, which is off as soon as there is something on the board.
+
 ### Place parts
 
 `A` (or the chip with a plus in the toolbar) finds a symbol in all libraries, or a footprint if the board is in front. Type a few
@@ -230,7 +244,7 @@ board at once. **Add a Field…** gives a part a new one.
   get their new name on the board when you update it from the schematic in KiCad.
 - `⌘E` changes [what its symbol looks like](#make-and-change-symbols), or on the board [its footprint](#make-and-change-footprints).
 - Another footprint that you type is only set in the schematic. [Swap it](#update-parts-and-swap-them) on the board to change both.
-- No wires, tracks or shapes can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+- No wires, tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 **Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
 `⇧`, type, and press `Enter`. `⌘` adds one or takes it out. Click a name of a column to sort by it, and type into **Filter** to only
@@ -314,8 +328,11 @@ devbox run changelog    # what the next release will say
 
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
 - `src-tauri/kicad/` is the library that edits KiCad's files, with undo, keeping every byte that wasn't edited. It knows no disk and no window.
-- `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes them.
+- `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes over them.
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
+- `src-tauri/src/create.rs` makes new projects, and `sheets.rs` changes their sheets and pages. In `src-tauri/kicad/src`, `new.rs` has what
+  is in a new project, `tree.rs` its sheets, `page.rs` the paper and the title block, and `json.rs` changes one value in the settings.
+  `src/ui/new-project.ts`, `sheet-list.ts` and `page-settings.ts` have what the page shows of it.
 - `src-tauri/src/libraries.rs` lists the libraries of a project, `places.rs` knows where KiCad has them, `index.rs` keeps what is in them
   for the next start, and `find.rs` searches it. `fetch.rs` gets KiCad's for those without it. For a newer version of them, change the
   numbers at its top, and run `cargo test -- --ignored kicads_libraries_are_still_what_they_were`, which says the digest. `src-tauri/kicad/src/part.rs` takes a part out of one, as KiCad places it.

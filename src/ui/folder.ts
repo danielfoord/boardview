@@ -48,6 +48,16 @@ function showFolder(next: Folder, link: Link | null = null): void {
   if (again) void load(tab);
 }
 
+/** Shows a project that was just made, in the folder that is open if it is in there. */
+export async function openMade(project: string): Promise<void> {
+  const folder = [shown, ...tabs].map((t) => t.folder?.path).find((f) => f && (project.startsWith(`${f}/`) || project.startsWith(`${f}\\`)));
+  try {
+    showFolder(await invoke<Folder>("open_folder", { path: folder ?? (project.replace(/[\\/][^\\/]*$/, "") || "/"), project }));
+  } catch (e) {
+    notice(String(e));
+  }
+}
+
 export async function openFolder(path: string): Promise<void> {
   // One that is open already goes on with what it shows.
   const open = [shown, ...tabs].find((t) => t.folder?.path === path);

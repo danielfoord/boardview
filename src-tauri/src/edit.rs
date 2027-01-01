@@ -125,9 +125,10 @@ impl Open {
         None
     }
 
-    /// Has a library or a table ready to be changed, as it is on the disk now. One that isn't there yet has nothing in it.
-    fn open_library(&mut self, path: &Path, fills: &Fills) -> Result<(), String> {
-        let kind = Kind::at(path).filter(|k| k.is_library()).ok_or_else(|| format!("{} isn't a library", path.display()))?;
+    /// Has a file ready to be changed that the page doesn't read, as it is on the disk now. One that isn't there yet has
+    /// nothing in it.
+    fn open_file(&mut self, path: &Path, fills: &Fills) -> Result<(), String> {
+        let kind = Kind::at(path).filter(|k| k.can_begin()).ok_or_else(|| format!("{} isn't a library or a sheet", path.display()))?;
         let bytes = match std::fs::read(path) {
             Ok(bytes) => Some(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -144,13 +145,13 @@ impl Open {
         Ok(())
     }
 
-    /// What was kept of libraries can only be compared with them once they are open.
+    /// What was kept of libraries, and of sheets that weren't saved once, can only be compared with them once they are open.
     fn open_recorded(&mut self, record: &Record, fills: &Fills) {
         for f in &record.files {
-            if !Kind::at(&f.path).is_some_and(Kind::is_library) || self.project.file(&f.path).is_some() {
+            if !Kind::at(&f.path).is_some_and(Kind::can_begin) || self.project.file(&f.path).is_some() {
                 continue;
             }
-            let _ = self.open_library(&f.path, fills);
+            let _ = self.open_file(&f.path, fills);
         }
     }
 
@@ -293,7 +294,7 @@ impl Projects {
         for path in self.libraries(project).into_keys() {
             watch.read(project, &path);
             let read = self.with(project, |p| {
-                p.open_library(&path, &self.fills)?;
+                p.open_file(&path, &self.fills)?;
                 p.settle(project);
                 Ok::<_, String>(())
             });
@@ -303,12 +304,22 @@ impl Projects {
         }
     }
 
-    /// Changes libraries or tables. They don't have to be open, or there.
-    pub fn change_libraries(&self, project: &Path, watch: &Watch, files: &[PathBuf], name: &str, work: impl FnOnce(&mut Work) -> Result<(), Refused>) -> Result<Done, Not> {
+    /// Opens a file that is to be made, with nothing in it yet.
+    pub fn begin(&self, project: &Path, watch: &Watch, path: &Path, nothing: File) -> Result<(), String> {
+        watch.read(project, path);
+        self.with(project, |p| {
+            p.read(path, None, &self.fills);
+            p.project.open(path, nothing);
+            Ok(())
+        })
+    }
+
+    /// Changes libraries, tables or sheets. They don't have to be open, or there.
+    pub fn change_files(&self, project: &Path, watch: &Watch, files: &[PathBuf], name: &str, work: impl FnOnce(&mut Work) -> Result<(), Refused>) -> Result<Done, Not> {
         self.with(project, |p| {
             for file in files {
                 watch.read(project, file);
-                p.open_library(file, &self.fills)?;
+                p.open_file(file, &self.fills)?;
             }
             p.change(project, name, work)
         })

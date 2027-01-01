@@ -1,3 +1,4 @@
+mod create;
 mod edit;
 mod fetch;
 mod fills;
@@ -16,6 +17,7 @@ mod places;
 mod renew;
 mod save;
 mod settings;
+mod sheets;
 mod theme;
 mod unsaved;
 mod updates;
@@ -219,6 +221,14 @@ pub fn run() {
             fetch::kicads,
             fetch::fetch_kicads,
             fetch::stop_fetching,
+            create::new_project,
+            create::about_template,
+            sheets::add_sheet,
+            sheets::rename_sheet,
+            sheets::move_sheet,
+            sheets::remove_sheet,
+            sheets::page_settings,
+            sheets::set_pages,
             edit::undo,
             edit::redo,
             edit::edit_anyway,
