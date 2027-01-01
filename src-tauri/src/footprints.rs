@@ -6,26 +6,31 @@ use crate::libraries::{OpenFiles, places};
 use crate::parts::{own, said};
 use crate::places::Places;
 use crate::watch::Watch;
-use kicad::{Complaint, File, Kind, Mark, Measures, Pattern, Repeat};
+use kicad::{Complaint, File, Kind, Mark, Measures, New, Pattern, Repeat, Take};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 
-fn open(places: &Places, project: &Path, open: &OpenFiles, library: &str, name: &str) -> Result<Pattern, String> {
+/// The text of a footprint in the folder of a library, with the changes that aren't saved.
+pub fn text_of(folder: &Path, library: &str, name: &str, open: &OpenFiles) -> Result<String, String> {
     let missing = || format!("There is no {name} in {library}.");
-    let it = own(places, project, What::Footprints, open, library)?;
-    let folder = it.path.ok_or_else(|| it.problems.join("\n"))?;
     // The name is that of a file, and only that.
     if name.contains(['/', '\\']) {
         return Err(missing());
     }
-    let path = kicad::footprint_file(&folder, name);
-    let text = match open.get(&path) {
-        Some(file) if file.pieces().is_empty() => return Err(missing()),
-        Some(file) => file.to_string(),
-        None => std::fs::read_to_string(&path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { crate::index::unreadable(&path, &e) })?,
-    };
-    let file = File::read(Kind::Footprint, text).map_err(|e| format!("{} can't be read: {e}", path.display()))?;
+    let path = kicad::footprint_file(folder, name);
+    match open.get(&path) {
+        Some(file) if file.pieces().is_empty() => Err(missing()),
+        Some(file) => Ok(file.to_string()),
+        None => std::fs::read_to_string(&path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { crate::index::unreadable(&path, &e) }),
+    }
+}
+
+fn open(places: &Places, project: &Path, open: &OpenFiles, library: &str, name: &str) -> Result<Pattern, String> {
+    let it = own(places, project, What::Footprints, open, library)?;
+    let folder = it.path.ok_or_else(|| it.problems.join("\n"))?;
+    let text = text_of(&folder, library, name, open)?;
+    let file = File::read(Kind::Footprint, text).map_err(|e| format!("{name} in {library} can't be read: {e}"))?;
     if file.look_only().is_some() {
         return Err(format!("{name} was saved by another version of KiCad. Open it in KiCad 10 and save it there to edit it here."));
     }
@@ -61,13 +66,26 @@ pub struct Packaged {
 pub struct Goal {
     library: String,
     was: Option<String>,
+    /// Those on the board become like it too, by what they are called now: lamp:R_1206.
+    board: Option<String>,
 }
 
 fn save(places: &Places, watch: &Watch, projects: &Projects, project: &Path, draft: &Pattern, goal: &Goal) -> Result<Done, Not> {
     let folder = folder(places, project, &projects.libraries(project), &goal.library)?;
     let names = [Some(&draft.name), goal.was.as_ref().filter(|w| **w != draft.name)];
     let files: Vec<_> = names.into_iter().flatten().filter(|n| !n.contains(['/', '\\'])).map(|n| kicad::footprint_file(&folder, n)).collect();
-    projects.change_libraries(project, watch, &files, &format!("Footprint {}", draft.name), |work| kicad::put_footprint(work, &folder, goal.was.as_deref(), draft, &mut new_id))
+    projects.change_libraries(project, watch, &files, &format!("Footprint {}", draft.name), |work| {
+        kicad::put_footprint(work, &folder, goal.was.as_deref(), draft, &mut new_id)?;
+        let Some(was) = &goal.board else { return Ok(()) };
+        let ids = kicad::those_called(work.files(), Kind::Board, was);
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let file = kicad::footprint_file(&folder, &draft.name);
+        let text = work.files().find(|(p, _)| *p == file).map(|(_, f)| f.to_string()).unwrap_or_default();
+        let new = New { name: format!("{}:{}", goal.library, draft.name), text, ..New::default() };
+        kicad::update(work, &ids, &|_, _| Ok(new.clone()), &Take::default(), &mut new_id).map(|_| ())
+    })
 }
 
 fn delete(places: &Places, watch: &Watch, projects: &Projects, project: &Path, library: &str, name: &str) -> Result<Done, Not> {
@@ -161,7 +179,7 @@ mod tests {
         }
 
         fn save(&self, draft: &Pattern, library: &str, was: Option<&str>) -> Result<(), String> {
-            let goal = Goal { library: library.into(), was: was.map(Into::into) };
+            let goal = Goal { library: library.into(), was: was.map(Into::into), board: None };
             save(&self.places, &self.watch, &self.projects, &self.project, draft, &goal).map(|_| ()).map_err(|e| serde_json::to_string(&e).unwrap())
         }
 
@@ -230,5 +248,28 @@ mod tests {
         let drawn = draw_footprint(desk.open("lamp", "QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm_ThermalVias").unwrap()).unwrap();
         assert_eq!(drawn.complaints, []);
         assert_eq!(drawn.text.matches("(pad \"17\" thru_hole").count(), 4);
+    }
+
+    /// Two of them are on the board. It gets another name too.
+    #[test]
+    fn a_footprint_can_be_saved_with_those_on_the_board_in_one_change() {
+        let desk = desk("board");
+        let board = desk.dir.join("lamp/night-light.kicad_pcb");
+        desk.projects.read(&desk.project, &board, Some(&std::fs::read(&board).unwrap()));
+        let those = |name: &str| desk.projects.look(&desk.project, |p| Ok(kicad::those_called(p.files(), Kind::Board, name).len())).unwrap();
+        let text = || desk.projects.look(&desk.project, |p| Ok(p.file(&board).unwrap().to_string())).unwrap();
+        let (before, mut draft) = (text(), desk.open("lamp", "R_1206").unwrap());
+        draft.name = "R_big".into();
+        draft.items.iter_mut().filter(|i| i.kind == "pad").for_each(|p| p.sizes = [1.5, 2.25]);
+        let save = |board: Option<&str>| {
+            save(&desk.places, &desk.watch, &desk.projects, &desk.project, &draft, &Goal { library: "lamp".into(), was: Some("R_1206".into()), board: board.map(Into::into) })
+        };
+        save(None).map_err(|e| serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!((text() == before, those("lamp:R_1206")), (true, 2));
+        desk.projects.step(&desk.project, false).map_err(|e| serde_json::to_string(&e).unwrap()).unwrap();
+        save(Some("lamp:R_1206")).map_err(|e| serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!((those("lamp:R_1206"), those("lamp:R_big"), text().matches("(size 1.5 2.25)").count()), (0, 2, 4));
+        desk.projects.step(&desk.project, false).map_err(|e| serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!((text(), desk.open("lamp", "R_1206").is_ok()), (before, true), "both are one change");
     }
 }

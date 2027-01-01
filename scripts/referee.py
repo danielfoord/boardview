@@ -10,6 +10,8 @@ For each project, KiCad saves its files. Then BoardView's library and KiCad each
 - Parts get a new field and another reference. KiCad saves the board again, and nothing may change by that.
 - Parts of libraries are placed: those of the projects, and some from each of KiCad's own. KiCad may find no difference between
   them and their library, and nothing may change when it saves them.
+- Parts are brought up to date with libraries that were changed. KiCad may find no difference after that, and BoardView has to find
+  each that KiCad found before.
 - KiCad has no such module for schematics. It opens BoardView's sheets and saves them again, and nothing may change by
   that. Its netlist has to have the new values, and nothing else new, also when everything on them is turned, mirrored and
   moved.
@@ -610,6 +612,171 @@ def judge_footprints(program, cli, folders, most):
     return f"{count} footprints are as KiCad saves them, and it has nothing to say about {len(names)} from measurements"
 
 
+# What a part of a board keeps when its library has something else.
+OF_DESIGN = ("FP_EXCLUDE_FROM_POS_FILES", "FP_EXCLUDE_FROM_BOM", "FP_BOARD_ONLY", "FP_DNP")
+
+
+def judge_updates(program, cli, folders, most):
+    """Parts that are brought up to date with libraries that were changed. What KiCad finds to be different BoardView has to find too, and
+    after that KiCad may find nothing. Parts stay where they are, with what they are connected to and what was changed about them."""
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
+        work = Path(work)
+        for who in ("first", "ours", "some"):
+            (work / who).mkdir()
+        symbols, footprints = libraries(folders)
+        return f"{update_footprints(program, cli, footprints, most, work)} and {update_symbols(program, cli, symbols, most, work)} are up to date"
+
+
+def update_all(program, cli, file, was, libraries, work):
+    """Has BoardView do it. Gives what it said about each part before and after."""
+    job = {"files": [str(file)], "was": was, "libraries": libraries, "said": str(work / "said.json")}
+    (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    run(program, "--update", work / "job.json")
+    said = json.loads((work / "said.json").read_text(encoding="utf-8"))
+    for when, what in (("first", "the library that it is from"), ("after", "its library once it is up to date")):
+        wrong = [r for r in said[when] if r["changes"] or r["problem"]]
+        if wrong:
+            raise Fault(f"BoardView finds {len(wrong)} parts that differ from {what}: " + "; ".join(f"{r['name']}: {r['problem'] or ' '.join(r['changes'])}" for r in wrong[:8]))
+    return {i: r for r in said["before"] for i in r["ids"]}
+
+
+def update_footprints(program, cli, all, most, work):
+    import pcbnew
+
+    total = sum(len(names) for _, names in all)
+    def each(path, names):
+        if names:
+            some = work / "some" / path.name
+            some.mkdir()
+            for name in names[:: max(1, min(len(names), total // most))]:
+                (some / f"{name}.kicad_mod").symlink_to((path / f"{name}.kicad_mod").resolve())
+            run(cli, "fp", "upgrade", "--force", "-o", work / "first" / path.name, some)
+            run(program, "--footprints", work / "first" / path.name, work / "ours" / path.name, 1)
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(lambda a: each(*a), all))
+    chosen = [(path.stem, f.stem) for path in sorted((work / "first").glob("*.pretty")) for f in sorted(path.glob("*.kicad_mod"))]
+    if not chosen:
+        return "no footprints"
+    load = lambda who, library, name: pcbnew.FootprintLoad(str(work / who / f"{library}.pretty"), name)
+    file, board, across = work / "update.kicad_pcb", pcbnew.BOARD(), int(len(chosen) ** 0.5) + 1
+    apart = min(100, 2000 // across)
+    (work / "update.kicad_pro").write_text("{}")
+    for n, (library, name) in enumerate(chosen):
+        footprint = load("first", library, name)
+        footprint.SetFPIDAsString(f"{library}:{name}")
+        footprint.SetReference(f"X{n}"), footprint.SetValue(f"v {n}")
+        place = pcbnew.VECTOR2I_MM(n % across * apart, n // across * apart)
+        footprint.SetPosition(place)
+        board.Add(footprint)
+        # BoardView can't flip a pad with other copper on each layer yet, and says so.
+        if n % 3 == 1 and "(padstack" not in read(work / "first" / f"{library}.pretty" / f"{name}.kicad_mod"):
+            footprint.Flip(place, pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+        footprint.SetOrientationDegrees((0, 90, 37, 180, 45, 270, 211.5)[n % 7])
+        for number in sorted({p.GetNumber() for p in footprint.Pads() if p.GetNumber() and p.IsOnCopperLayer()}):
+            net = pcbnew.NETINFO_ITEM(board, f"{n}/{number}")
+            board.Add(net)
+            for pad in footprint.Pads():
+                if pad.GetNumber() == number:
+                    pad.SetNet(net)
+    pcbnew.SaveBoard(str(file), board)
+    ends = {"was": "first", "is": "ours"}
+    about = lambda f: (f.GetReference(), f.GetValue(), tuple(f.GetPosition()), round(f.GetOrientationDegrees(), 4), f.GetLayer())
+
+    def differing(board):
+        found = {}
+        for footprint in board.GetFootprints():
+            own = load("ours", *footprint.GetFPIDAsString().split(":", 1))
+            for flag in (getattr(pcbnew, f) for f in OF_DESIGN):
+                own.SetAttributes(own.GetAttributes() & ~flag | footprint.GetAttributes() & flag)
+            if footprint.FootprintNeedsUpdate(own):
+                found[footprint.m_Uuid.AsString()] = footprint.GetFPIDAsString()
+        return found
+
+    before = {f.m_Uuid.AsString(): about(f) for f in pcbnew.LoadBoard(str(file)).GetFootprints()}
+    wanted = differing(pcbnew.LoadBoard(str(file)))
+    said = update_all(program, cli, file, *({library: str(work / who / f"{library}.pretty") for library, _ in chosen} for who in ends.values()), work)
+    missed = [name for i, name in wanted.items() if not said[i]["changes"]]
+    if missed:
+        raise Fault(f"KiCad finds {len(missed)} footprints to be different that BoardView doesn't: " + ", ".join(missed[:8]))
+    board, text = pcbnew.LoadBoard(str(file)), read(file)
+    left = differing(board)
+    if left:
+        raise Fault(f"KiCad finds {len(left)} of {len(before)} footprints to be different once they are up to date: " + ", ".join(list(left.values())[:8]))
+    for footprint in board.GetFootprints():
+        name, n = footprint.GetFPIDAsString(), footprint.GetReference()[1:]
+        if before.get(footprint.m_Uuid.AsString()) != about(footprint):
+            raise Fault(f"{name} isn't where or what it was: {about(footprint)}, and not {before.get(footprint.m_Uuid.AsString())}")
+        had = {p.GetNumber() for p in load("first", *name.split(":", 1)).Pads() if p.GetNumber() and p.IsOnCopperLayer()}
+        for pad in footprint.Pads():
+            net = f"{n}/{pad.GetNumber()}" if pad.GetNumber() in had and pad.IsOnCopperLayer() else ""
+            if pad.GetNetname() != net:
+                raise Fault(f"Pad {pad.GetNumber()} of {name} is on the net {pad.GetNetname()!r}, and not on {net!r}")
+    edit_in_kicad(file, [])
+    for kind, a, b in pairs(tree(text), tree(read(file))):
+        if kind == "footprint":
+            compare_part(a, b)
+    return f"{len(before)} footprints"
+
+
+def update_symbols(program, cli, all, most, work):
+    total = sum(len(names) for _, names in all)
+
+    def each(path, names):
+        if names:
+            run(program, "--symbols", path, work / "ours" / path.name, max(1, min(len(names), total // most)))
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(lambda a: each(*a), all))
+    chosen = []
+    for path, names in all:
+        # The ones that the editor changed. Some have another name now.
+        left = set(re.findall(r'^\t\(symbol "((?:[^"\\]|\\.)*)"', read(work / "ours" / path.name), re.M)) if names else ()
+        chosen += [(path, name) for name in names[:: max(1, min(len(names), total // most))] if name in left]
+    if not chosen:
+        return "no symbols"
+    sheets, across = work / "sheets", int(len(chosen) ** 0.5) + 1
+    sheets.mkdir()
+    file = sheets / "parts.kicad_sch"
+    (sheets / "parts.kicad_pro").write_text("{}")
+    file.write_text('(kicad_sch\n\t(version 20260306)\n\t(generator "eeschema")\n\t(uuid "b0a2d71e-0000-4000-9000-000000000001")\n\t(paper "A0")\n\t(lib_symbols)\n)\n')
+    save_sheets(cli, sheets)
+    place = {"file": file.name, "project": "parts", "place": [(str(path), name, n % across * 127, n // across * 127) for n, (path, name) in enumerate(chosen)]}
+    (work / "place.json").write_text(json.dumps([place]), encoding="utf-8")
+    run(program, sheets, work / "place.json")
+    turned = []
+    for n, symbol in enumerate(p for p in lists(tree(read(file))) if p[0] == "symbol"):
+        about = next([float(v) for v in l[1:3]] for l in lists(symbol) if l[0] == "at")
+        steps = [{"turn": {"about": about, "by": 90 * (n % 4)}}] * (n % 4 > 0) + [{"mirror": {"about": about, "down": False}}] * (n % 3 == 0)
+        if steps:
+            turned.append({"place": {"ids": [own_id(symbol).strip('"')], "steps": steps}})
+    (work / "turn.json").write_text(json.dumps([{"file": file.name, "acts": turned}]), encoding="utf-8")
+    run(program, sheets, work / "turn.json")
+    save_sheets(cli, sheets)
+    rows = "".join(f'\t(lib (name "{p.stem}") (type "KiCad") (uri "{(work / "ours" / p.name).as_posix()}") (options "") (descr ""))\n' for p in dict.fromkeys(p for p, _ in chosen))
+    (sheets / "sym-lib-table").write_text(f"(sym_lib_table\n\t(version 7)\n{rows})\n", encoding="utf-8")
+
+    def differing():
+        run(cli, "sch", "erc", "--severity-all", "--format", "json", "-o", work / "erc.json", file)
+        found = [v for s in json.loads(read(work / "erc.json"))["sheets"] for v in s["violations"] if v["type"].startswith("lib_symbol")]
+        return {v["items"][0]["uuid"]: v["description"] for v in found}
+
+    wanted, before = differing(), netlist(cli, file, work / "before.xml")[0]
+    said = update_all(program, cli, file, *({p.stem: str(folder(p)) for p, _ in chosen} for folder in (lambda p: p, lambda p: work / "ours" / p.name)), work)
+    missed = [what for i, what in wanted.items() if not said[i]["changes"]]
+    if missed:
+        raise Fault(f"KiCad finds {len(missed)} symbols to be different that BoardView doesn't: " + "; ".join(missed[:8]))
+    left = differing()
+    if left:
+        raise Fault(f"KiCad finds {len(left)} of {len(said)} symbols to be different once they are up to date: " + "; ".join(list(left.values())[:8]))
+    if netlist(cli, file, work / "after.xml")[0].keys() != before.keys():
+        raise Fault("KiCad's netlist has other parts once they are up to date")
+    text = read(file)
+    save_sheets(cli, sheets)
+    compare("parts.kicad_sch up to date", text, read(file))
+    return f"{len(said)} symbols"
+
+
 def main(program, cli, *folders):
     if folders[0] in ("--one", "--mistake"):
         try:
@@ -625,9 +792,9 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
-    if folders[0] in ("--symbols", "--footprints"):
+    if folders[0] in ("--symbols", "--footprints", "--updates"):
         try:
-            print((judge_symbols if folders[0] == "--symbols" else judge_footprints)(program, cli, folders[2:], int(folders[1])))
+            print({"--symbols": judge_symbols, "--footprints": judge_footprints, "--updates": judge_updates}[folders[0]](program, cli, folders[2:], int(folders[1])))
         except Fault as fault:
             print(fault)
             sys.exit(1)
@@ -646,7 +813,7 @@ def main(program, cli, *folders):
 
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        others = {"placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed)}
+        others = {"placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0
             print(f"{'WRONG' if fault else 'ok   '} {project.stem}: {said}", flush=True)

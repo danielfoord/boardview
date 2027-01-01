@@ -45,8 +45,8 @@ export function layerColour(layer: string, theme: Theme): string {
   return pair[theme === "light" ? 1 : 0];
 }
 
-/** `tool` is for what a tool shows while it is used. What is selected is amber, and nothing else is amber or yellow. That is too faint for text on light, which is dark on amber there. */
+/** `tool` is for what a tool shows while it is used. What is selected is amber, and nothing else is amber or yellow. That is too faint for text on light, which is dark on amber there. Where a part is over the one in its library, `onlyHere` and `onlyThere` are what the other doesn't have. */
 export const INK = {
-  dark: { back: "#14171e", board: "#073a30", hole: "#0c1417", body: "#1f2530", found: "#ffb020", foundText: "#ffb020", foundGround: "transparent", foundBody: "#46371a", knockout: "#073a30", foundKnockout: "#073a30", sheet: "rgba(255, 176, 32, 0.14)", dim: 0.22, grid: "#4b5670", tool: "#ff8ad8" },
-  light: { back: "#fbfcfe", board: "#e3efe9", hole: "#ffffff", body: "#eef1f6", found: "#c87400", foundText: "#1d2430", foundGround: "#ffb020", foundBody: "#ffe9bd", knockout: "#e3efe9", foundKnockout: "#10151d", sheet: "rgba(255, 176, 32, 0.2)", dim: 0.24, grid: "#a9b4c6", tool: "#b01e86" },
+  dark: { back: "#14171e", board: "#073a30", hole: "#0c1417", body: "#1f2530", found: "#ffb020", foundText: "#ffb020", foundGround: "transparent", foundBody: "#46371a", knockout: "#073a30", foundKnockout: "#073a30", sheet: "rgba(255, 176, 32, 0.14)", dim: 0.22, grid: "#4b5670", tool: "#ff8ad8", same: "#7c879b", onlyHere: "#ff7d88", onlyThere: "#58b4ff" },
+  light: { back: "#fbfcfe", board: "#e3efe9", hole: "#ffffff", body: "#eef1f6", found: "#c87400", foundText: "#1d2430", foundGround: "#ffb020", foundBody: "#ffe9bd", knockout: "#e3efe9", foundKnockout: "#10151d", sheet: "rgba(255, 176, 32, 0.2)", dim: 0.24, grid: "#a9b4c6", tool: "#b01e86", same: "#7d8798", onlyHere: "#c42b3c", onlyThere: "#1668c7" },
 } as const;

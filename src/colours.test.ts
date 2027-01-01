@@ -26,6 +26,13 @@ test("only what is selected is amber or yellow", () => {
   }
 });
 
+test("what differs from a library can be read on both grounds", () => {
+  for (const { back, same, onlyHere, onlyThere } of Object.values(INK)) {
+    assert.ok(contrast(same, back) >= 3, `${same} on ${back}`);
+    for (const ink of [onlyHere, onlyThere]) assert.ok(contrast(ink, back) >= 4.5 && !isAmber(ink), `${ink} on ${back}`);
+  }
+});
+
 test("what is selected can be seen, and its text can be read", () => {
   for (const { back, board, found, foundText, foundGround, foundKnockout } of Object.values(INK)) {
     assert.ok(contrast(found, back) >= 3, `${found} on ${back}`);

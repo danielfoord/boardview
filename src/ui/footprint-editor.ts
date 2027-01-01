@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { apart, canJoin, copied, field, joined, linesOf, made, type Mark, mirrored, type Model, modelPath, nextNumber, nextPad, type Pattern, renamed, sidesOf, widthOn, withField, withSides, withType } from "../footprint.ts";
 import { INK } from "../colours.ts";
+import { byNumber } from "../parts.ts";
 import { readPart } from "../project.ts";
 import { bulge, neat } from "../shapes.ts";
 import type { Point } from "../types.ts";
@@ -46,9 +47,9 @@ interface Repeat {
 }
 
 /** Opens one that is there. `then` gets its name once it is saved. */
-export async function editFootprint(tab: Tab, library: string, name: string, then: Then = () => {}): Promise<void> {
+export async function editFootprint(tab: Tab, library: string, name: string, then: Then = () => {}, follow = false): Promise<void> {
   try {
-    edit(tab, await invoke<Pattern>("open_footprint", { project: tab.path, library, name }), library, name, then);
+    edit(tab, await invoke<Pattern>("open_footprint", { project: tab.path, library, name }), library, name, then, follow);
   } catch (e) {
     notice(String(e), tab);
     then(null, null);
@@ -61,14 +62,14 @@ export function editSelectedFootprint(): void {
   if (shown.mine) return notice("This is the version on the disk. Go back to yours to change something.");
   const [library, ...name] = (part.footprint ?? "").split(":");
   if (!library || !name.length) return notice(`${part.ref} doesn't say which library its footprint is from.`);
-  void editFootprint(shown, library, name.join(":"));
+  void editFootprint(shown, library, name.join(":"), undefined, true);
 }
 /** Begins one with nothing in it. */
 export async function newFootprint(tab: Tab, then: Then = () => {}): Promise<void> {
   edit(tab, await invoke<Pattern>("new_footprint", { name: "" }), "", "", then);
 }
 
-function edit(tab: Tab, start: Pattern, library: string, name: string, then: Then): void {
+function edit(tab: Tab, start: Pattern, library: string, name: string, then: Then, follow = false): void {
   let layer = "F.SilkS", result: [string, string] | null = null, room = 0.25, now = () => start;
   /** Another panel in the place of the usual one, until it is done with. */
   let instead: ((e: Pads) => Node[]) | null = null;
@@ -106,7 +107,8 @@ function edit(tab: Tab, start: Pattern, library: string, name: string, then: The
     { id: "text", name: "Text", icon: "M5 7V5h14v2M12 5v14M9 19h6", clicks: 1, once: true, make: ([p]) => (p ? made("text", [p], layer, { said: "Text" }) : null), hint: "Click where it is to be" },
   ];
 
-  const where = saving(tab, "footprints", { library, name, copy: null, used: 0 }, () => now().name);
+  const onBoard = name ? (tab.project?.board?.parts ?? []).filter((p) => p.footprint === `${library}:${name}`).map((p) => p.ref).sort(byNumber) : [];
+  const where = saving(tab, "footprints", { library, name, copy: null, used: 0, board: onBoard, follow }, () => now().name);
   const kit: Kit<Pattern, Mark> = {
     title: name ? `Footprint ${name}` : "New Footprint",
     start,
@@ -161,7 +163,7 @@ function edit(tab: Tab, start: Pattern, library: string, name: string, then: The
     async save(d) {
       const goal = await where.goal();
       if (typeof goal === "string") return goal;
-      const why = await change(tab, "save_footprint", { draft: d, goal: { library: goal.library, was: goal.was } });
+      const why = await change(tab, "save_footprint", { draft: d, goal: { library: goal.library, was: goal.was, board: goal.board } });
       if (!why) result = [d.name, goal.library!];
       return why;
     },

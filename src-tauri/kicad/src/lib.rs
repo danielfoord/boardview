@@ -11,6 +11,7 @@ mod act;
 mod arrange;
 mod check;
 mod clip;
+mod compare;
 mod contents;
 mod edit;
 mod field;
@@ -31,6 +32,7 @@ mod stock;
 mod symbol;
 mod table;
 mod text;
+mod update;
 
 pub use act::{Act, act};
 pub use check::{faults, outline};
@@ -52,3 +54,4 @@ pub use stock::{copy_of, count_of, footprint_file, library_of, put_footprint, pu
 pub use symbol::{Complaint, DOES, Draft, Item, Other, SHAPES, Unit, complaints, wrong_part_name};
 pub use table::{Row, add_row, beginning, nothing, remove_row, rows, wrong_name};
 pub use text::Text;
+pub use update::{Compared, Differs, New, Overlay, Take, compare, loses, names_used, overlay, those_called, update};
