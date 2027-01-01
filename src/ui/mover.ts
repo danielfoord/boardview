@@ -1,9 +1,9 @@
 // Moving, turning, mirroring and deleting what is selected. What it will be is drawn over the picture, and the app is
 // asked to do it once it is put down.
 
-import { type Act, placing, removing } from "../acts.ts";
+import { type Act, junction, placing, removing } from "../acts.ts";
 import { INK } from "../colours.ts";
-import { type Changes, follow, spare, type Wiring, wiringOf } from "../follow.ts";
+import { type Changes, dotsFor, follow, spare, type Wiring, wiringOf } from "../follow.ts";
 import { anchorAt, onGrid } from "../grid.ts";
 import { called } from "../kinds.ts";
 import { outlines, reach } from "../outline.ts";
@@ -21,6 +21,13 @@ import { onPlaceChange } from "./place.ts";
 import { select } from "./selection.ts";
 import { page, panes, shown, type Tab } from "./shown.ts";
 import { mark, type Snapped, snapped } from "./snap.ts";
+
+/** What is pasted: each copy as the app made it ready, and where it goes before all are moved together. */
+export interface Copy {
+  text: string;
+  doc: Doc;
+  steps: Step[];
+}
 
 interface Moving {
   tab: Tab;
@@ -40,7 +47,9 @@ interface Moving {
   wiring: Wiring | null;
   /** What becomes of the wires, once that is known for where it is now. */
   followed: Changes | null;
-  loose: Loose;
+  loose: Loose[];
+  /** It isn't on the drawing yet. `pieces` are those of the first. */
+  copies: Copy[] | null;
   /** What the picture is without. */
   taken: ReadonlySet<Piece>;
   /** Puts it down a moment after the last arrow key. */
@@ -61,13 +70,13 @@ const plus = (a: Point, b: Point): Point => [tidy(a[0] + b[0]), tidy(a[1] + b[1]
 const minus = (a: Point, b: Point): Point => [tidy(a[0] - b[0]), tidy(a[1] - b[1])];
 
 /** What is selected, in the drawing it was selected in. */
-function chosen(): { pane: Pane; pieces: Piece[] } {
+export function chosen(): { pane: Pane; pieces: Piece[] } {
   const pane = shown.selectedIn ?? current();
   return { pane, pieces: pane.doc ? piecesOf(pane.doc, shown.selection) : [] };
 }
 
 /** Those that may be changed. Says which are locked. */
-function free(pieces: Piece[]): Piece[] {
+export function free(pieces: Piece[]): Piece[] {
   if (!page.canEdit || !pieces.length) return [];
   if (shown.mine) return notice("This is the version on the disk. Go back to yours to change something."), [];
   const locked = pieces.filter((p) => p.locked), rest = pieces.filter((p) => !p.locked);
@@ -84,8 +93,13 @@ function moving(pane?: Pane): Moving | null {
 /** Whether something is held that the next click puts down. */
 export const holds = (pane?: Pane): boolean => moving(pane) !== null;
 
+/** Called when something is taken up or let go that is to be pasted. */
+let onPasting: (pieces: ReadonlySet<Piece> | null) => void = () => {};
+export const onPastingChange = (then: typeof onPasting): void => void (onPasting = then);
+
 function drop(): void {
   if (!now) return;
+  if (now.copies) onPasting(null);
   clearTimeout(now.later);
   clearTimeout(resting);
   now.pane.take(new Set());
@@ -101,6 +115,10 @@ function middle(doc: Doc, pieces: readonly Piece[]): Point {
   return onGrid([(left + right) / 2, (top + bottom) / 2], gridOf(doc));
 }
 
+/** As it is drawn over the picture, turned and mirrored but not moved. */
+const looseOf = ({ doc, copies, steps, pane }: Moving, pieces: Iterable<Piece>) =>
+  copies ? copies.map((c) => new Loose(c.doc, c.doc.pieces.values(), [...c.steps, ...steps], pane.view.flipped)) : [new Loose(doc, pieces, steps, pane.view.flipped)];
+
 function begin(pane: Pane, pieces: Piece[], wires: boolean, at: Pointer | null): Moving {
   const doc = pane.doc!, set = new Set(pieces), mine = (_: unknown, p: Piece) => set.has(p);
   // Where the pointer holds it, if that is a pin or an end. Else the place that it has in the file.
@@ -109,13 +127,14 @@ function begin(pane: Pane, pieces: Piece[], wires: boolean, at: Pointer | null):
   document.body.classList.add("carries");
   return (now = {
     tab: shown, pane, doc, pieces: set, grip, off: at ? minus(at.at, grip) : [0, 0], steps: [], by: [0, 0], to: null, wires: wires && doc.schematic,
-    wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: new Loose(doc, set, [], pane.view.flipped), taken: new Set(), later: 0, done: null,
+    wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: [new Loose(doc, set, [], pane.view.flipped)], copies: null, taken: new Set(), later: 0, done: null,
   });
 }
 
 /** What becomes of the wires, for where it is now. */
 function followed(m: Moving): Changes {
   const to = through([...m.steps, { move: m.by }]);
+  if (m.copies) return (m.followed ??= { moved: new Set(), shifted: [], lines: [], removed: [], added: [], junctions: [] });
   return (m.followed ??= m.wiring ? follow(m.wiring, m.pieces, to, m.wires) : { moved: new Set(m.pieces), shifted: [], lines: [], removed: [], added: [], junctions: [] });
 }
 
@@ -127,7 +146,7 @@ function show(m: Moving): void {
     const from = performance.now(), { moved, lines, removed, shifted } = followed(m);
     slow = performance.now() - from > QUICK;
     const taken = new Set([...moved, ...removed, ...lines.map((l) => l.from), ...shifted.map((s) => s.from)]);
-    if ([...moved].some((p) => !m.taken.has(p))) m.loose = new Loose(m.doc, moved, m.steps, m.pane.view.flipped);
+    if ([...moved].some((p) => !m.taken.has(p))) m.loose = looseOf(m, moved);
     m.pane.take((m.taken = taken));
   };
   clearTimeout(resting);
@@ -144,7 +163,7 @@ function carry(m: Moving, p: Pointer): void {
   show(m);
 }
 
-const changed = (m: Moving) => m.steps.length > 0 || m.by.some((v) => v !== 0);
+const changed = (m: Moving) => m.copies !== null || m.steps.length > 0 || m.by.some((v) => v !== 0);
 const verb = (steps: Step[]) => (steps.some((s) => "move" in s) ? "Move" : steps.every((s) => "turn" in s) ? "Turn" : "Mirror");
 
 /** Has the app do it. What is drawn over the picture stays until the drawing has it. */
@@ -153,9 +172,59 @@ function put(m: Moving): Promise<void> {
   clearTimeout(resting);
   if (!changed(m)) return drop(), Promise.resolve();
   const steps: Step[] = [...m.steps, ...(m.by.some((v) => v !== 0) ? [{ move: m.by }] : [])];
+  if (m.copies) return putCopies(m, m.copies, steps);
   const what = `${verb(steps) === "Mirror" && !m.doc.schematic ? "Flip" : verb(steps)} ${called([...m.pieces])}`, acts = placing(followed(m), steps);
   return (m.done = act(m.tab, what, m.doc.file, acts).finally(() => m === now && drop()));
 }
+
+/** Puts what was pasted on the drawing, and selects it. */
+function putCopies(m: Moving, copies: Copy[], steps: Step[]): Promise<void> {
+  const all = copies.map((c) => ({ text: c.text, steps: [...c.steps, ...steps] })), before = new Set(m.doc.pieces.keys());
+  const dots = m.wiring ? dotsFor(m.wiring, copies.map((c, n) => ({ pieces: c.doc.pieces.values(), to: through(all[n]!.steps) }))) : [];
+  const acts: Act[] = [...all.map((paste) => ({ paste })), ...(dots.length ? [{ add: { pieces: dots.map(junction) } }] : [])];
+  const done = act(m.tab, `Paste ${called([...m.pieces])}${copies.length > 1 ? `, ${copies.length} times` : ""}`, m.doc.file, acts);
+  return (m.done = done.finally(() => {
+    if (m === now) drop();
+    const { doc } = m.pane;
+    if (m.tab === shown && doc?.path === m.doc.path) select([...doc.pieces.values()].filter((p) => !before.has(p.id)).map(thing), m.pane);
+  }));
+}
+
+/** Has copies hang on the pointer, until a click puts them down. */
+export async function hold(pane: Pane, copies: Copy[], at: Pointer | null): Promise<void> {
+  await settle();
+  const of = copies[0]!.doc, pieces = [...of.pieces.values()], only = pieces.length === 1 ? pieces[0]!.at : undefined, about = middle(of, pieces);
+  const grip = only ?? anchorAt(of, about, Infinity)?.at ?? about, { x, y } = pane.view;
+  const m = (now = { ...begin(pane, pieces, false, null), copies, grip, off: [0, 0] });
+  m.loose = looseOf(m, pieces);
+  onPasting(m.pieces);
+  if (at) return carry(m, at);
+  m.by = minus(onGrid([x, y], gridOf(m.doc)), grip);
+  show(m);
+}
+/** Puts copies down at once, where they are. */
+export async function putAtOnce(pane: Pane, copies: Copy[]): Promise<void> {
+  await settle();
+  const m = (now = { ...begin(pane, [...copies[0]!.doc.pieces.values()], false, null), copies });
+  m.loose = looseOf(m, []);
+  await put(m);
+}
+/** What hangs there with other references, or as often as it is wanted. It stays where it is. */
+export function holdOthers(copies: Copy[]): void {
+  const m = moving();
+  if (!m?.copies) return;
+  m.copies = copies;
+  m.loose = looseOf(m, []);
+  m.pane.draw();
+}
+export const held = (): Piece[] => [...(now?.pieces ?? [])];
+/** Where it was taken from. */
+export const gripOf = (): Point => now?.grip ?? [0, 0];
+/** The size of what is pasted, and of the grid it goes on. */
+export const roomOf = (doc: Doc, pieces: readonly Piece[]): { size: Point; grid: number; first: Point } => {
+  const [left, top, right, bottom] = reach(pieces.flatMap((p) => p.items.flatMap(outlines)));
+  return { size: [right - left, bottom - top], grid: gridOf(doc).size, first: middle(doc, pieces) };
+};
 
 /** Takes up what is selected, or what is under the pointer. The next click puts it down. */
 export function take(wires: boolean, at: (pane: Pane) => Pointer | null): void {
@@ -211,14 +280,14 @@ async function change(step: (about: Point) => Step): Promise<void> {
   const held = moving();
   if (held) {
     held.steps.push(step(held.grip));
-    held.loose = new Loose(held.doc, held.taken.size ? followed(held).moved : held.pieces, held.steps, held.pane.view.flipped);
+    held.loose = looseOf(held, held.taken.size ? followed(held).moved : held.pieces);
     return show(held);
   }
   const { pane, pieces } = chosen(), all = free(pieces);
   if (!all.length) return;
   const m = begin(pane, all, false, null);
   m.steps.push(step(middle(m.doc, all)));
-  m.loose = new Loose(m.doc, all, m.steps, pane.view.flipped);
+  m.loose = looseOf(m, all);
   show(m);
   await put(m);
 }
@@ -264,7 +333,7 @@ async function putAt(pane: Pane, piece: Piece, to: { x?: number; y?: number; ang
   const m = begin(pane, [only], true, null);
   if (to.angle !== undefined && to.angle !== (piece.angle ?? 0)) m.steps.push({ turn: { about: at, by: to.angle - (piece.angle ?? 0) } });
   m.by = minus([to.x ?? at[0], to.y ?? at[1]], at);
-  m.loose = new Loose(m.doc, m.pieces, m.steps, pane.view.flipped);
+  m.loose = looseOf(m, m.pieces);
   show(m);
   await put(m);
 }
@@ -287,7 +356,7 @@ export function paint(pane: Pane, ctx: CanvasRenderingContext2D, pixel: number):
   const m = now;
   if (m?.pane !== pane || m.doc !== pane.doc) return;
   const ink = INK[page.theme], scale = Math.hypot(ctx.getTransform().a, ctx.getTransform().b), way = { scale, pixel: pixel * scale, hidden: hiddenOf(m.doc), theme: page.theme };
-  m.loose.paint(ctx, m.by, way);
+  for (const l of m.loose) l.paint(ctx, m.by, way);
   if (m.followed) {
     const { lines, added, junctions, shifted } = m.followed;
     ctx.strokeStyle = ctx.fillStyle = ink.found;

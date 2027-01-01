@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { placing } from "./acts.ts";
-import { follow, spare, wiringOf } from "./follow.ts";
+import { dotsFor, follow, spare, wiringOf } from "./follow.ts";
 import { called } from "./kinds.ts";
 import { openProject } from "./project.ts";
 import { type Step, through } from "./steps.ts";
@@ -53,6 +53,18 @@ test("a dot goes when only two wires are left at it", () => {
   assert.equal(wires.length, 3);
   assert.deepEqual(spare(all, new Set(wires.slice(0, 1))), [dot]);
   assert.deepEqual(spare(all, new Set([piece("C1")])), []);
+});
+
+test("what is pasted gets a dot where it ends on a wire, and none where it only crosses", () => {
+  const ends = (p: Piece) => p.items[0]!.points!, wires = [...doc.pieces.values()].filter((p) => p.kind === "wire"), long = (p: Piece) => Math.hypot(ends(p)[1]![0] - ends(p)[0]![0], ends(p)[1]![1] - ends(p)[0]![1]);
+  const level = wires.filter((p) => ends(p)[0]![1] === ends(p)[1]![1]).sort((a, b) => long(b) - long(a))[0]!, upright = wires.find((p) => ends(p)[0]![0] === ends(p)[1]![0])!;
+  // A place on the level one where nothing else is.
+  const [[x, y], [u]] = ends(level) as [Point, Point], from = ends(upright)[0]!, all = wiringOf(doc);
+  const middle = [0.3, 0.4, 0.6].map((part): Point => [x + (u - x) * part, y]).find((p) => !all.at(p).ends.length && all.at(p).through.length === 1)!;
+  const put = (at: Point) => dotsFor(all, [{ pieces: [upright], to: ([a, b]) => [a + at[0] - from[0], b + at[1] - from[1]] }]);
+  assert.deepEqual(put(middle).map((p) => p.map((v) => v.toFixed(3))), [middle.map((v) => v.toFixed(3))]);
+  assert.deepEqual(put([middle[0], middle[1] - (ends(upright)[1]![1] - from[1]) / 2]), []);
+  assert.deepEqual(put([500, 500]), []);
 });
 
 test("a change is called after what it is about", () => {

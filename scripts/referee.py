@@ -308,6 +308,46 @@ def judge_sheets(program, cli, base, sheet, nets, work):
         compare(f"{path.relative_to(ours)} turned", text, read(path))
 
 
+def without_ids(text):
+    """What is in a file, in any order and without the ids."""
+    plain = lambda x: f"({' '.join(plain(y) for y in x if not (isinstance(y, list) and y[0] in ('uuid', 'members')))})" if isinstance(x, list) else x
+    return sorted(plain(x) for x in lists(tree(text)) if x[0] not in ("lib_symbols", "uuid"))
+
+
+def judge_pasted(program, cli, base, board, sheet, parts, nets, work):
+    """Everything cut and pasted. Only its ids are others then, and KiCad can read what is on the clipboard."""
+    import pcbnew
+
+    ours, clipboard = work / "ours pasted", work / "clipboard.txt"
+    shutil.copytree(base, ours)
+    files = [ours / board.name] * board.exists() + (kinds(ours, ".kicad_sch") if parts else [])
+    (work / "paste.json").write_text(json.dumps([{"file": str(p.relative_to(ours)), "project": board.stem, "again": str(clipboard) + p.suffix} for p in files]), encoding="utf-8")
+    run(program, ours, work / "paste.json")
+    if board.exists():
+        pasted = read(ours / board.name)
+        edit_in_kicad(ours / board.name, [])
+        for what, a, b in (("KiCad saves", pasted, read(ours / board.name)), ("was there before", read(ours / board.name), read(board))):
+            a, b = without_ids(a), without_ids(b)
+            if a != b:
+                one = next((x for x in a if x not in b), "nothing"), next((x for x in b if x not in a), "nothing")
+                start = next((n for n, (x, y) in enumerate(zip(*one)) if x != y), 0)
+                raise Fault(f"{board.name} is another than what {what}, once everything was cut and pasted\n    {one[0][:60]} … {one[0][max(0, start - 60):][:200]}\n    {one[1][:60]} … {one[1][max(0, start - 60):][:200]}")
+        text = (work / (clipboard.name + board.suffix)).read_text(encoding="utf-8")
+        item, count = pcbnew.PCB_IO_KICAD_SEXPR().Parse(text), len(re.findall(r"^\t?\(footprint", text, re.M))
+        found = len(item.Cast().GetFootprints()) if text.startswith("(kicad_pcb") else 1
+        if not item or found != count:
+            raise Fault(f"KiCad finds {found} footprints on the clipboard, not {count}")
+    if parts:
+        now, now_nets = netlist(cli, ours / sheet.name, work / "pasted.xml")
+        plain = lambda parts: {ref: (value, units) for ref, (value, _, units) in parts.items()}
+        if plain(now) != plain(parts) or now_nets != nets:
+            raise Fault("KiCad's netlist has other parts or nets once everything was cut and pasted")
+        before = {p: read(p) for p in kinds(ours, ".kicad_sch")}
+        save_sheets(cli, ours)
+        for path, text in before.items():
+            compare(f"{path.relative_to(ours)} pasted", text, read(path))
+
+
 def judge(program, cli, project, mistake=False):
     with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
         work = Path(work)
@@ -345,6 +385,8 @@ def judge(program, cli, project, mistake=False):
             if not mistake:
                 judge_turned(program, base / board.name, work)
             said += ", the board is the same, also turned and flipped"
+        if not mistake:
+            judge_pasted(program, cli, base, base / board.name, sheet, parts, nets, work)
         if parts:
             before = {p: read(p) for p in kinds(ours, ".kicad_sch")}
             now, now_nets = netlist(cli, ours / sheet.name, work / "ours.xml")

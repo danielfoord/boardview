@@ -264,4 +264,15 @@ button.update { color: var(--accent); }
 .updates .notes { max-height: 240px; margin-top: 12px; padding: 8px 10px; overflow: auto; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; user-select: text; -webkit-user-select: text; }
 .updates .warn { padding: 8px 10px; background: var(--busy-soft); border-radius: 6px; }
 .updates .check { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.dialog .rows { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.dialog .rows[hidden] { display: none; }
+.dialog .rows input:not([type]) { width: 120px; height: 26px; padding: 0 8px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.dialog .choice { display: flex; gap: 16px; margin-top: 12px; }
+.dialog .choice label, .dialog .rows label.check { display: flex; align-items: center; gap: 6px; }
+.dialog .choice label { white-space: nowrap; }
+.dialog .choice input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.dialog .why { min-height: 1.4em; color: var(--select); }
+.floating { position: absolute; z-index: 2; bottom: 14px; left: 50%; display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px var(--shadow); transform: translateX(-50%); white-space: nowrap; }
+.floating[hidden] { display: none; }
+.floating label { display: flex; align-items: center; gap: 6px; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

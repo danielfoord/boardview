@@ -16,6 +16,8 @@ export interface Project {
   sheets: Doc[];
   /** What could not be read. */
   problems: string[];
+  /** How the project has its sheets drawn. */
+  rules?: unknown;
 }
 
 /** Gives a file's contents. Fails if there is none. */
@@ -87,6 +89,11 @@ export function resolve(folder: string, file: string): string {
     else if (part !== ".") parts.push(part);
   }
   return parts.join("/");
+}
+
+/** What is to be pasted on a drawing, as one of its own. */
+export function readPasted(text: string, on: Doc, { rules }: Project): Doc {
+  return readDesign(parse(text.trim()), on.name, rules as never, on.path) as unknown as Doc;
 }
 
 export async function openProject(path: string, from: Read | Files): Promise<Project> {
@@ -196,5 +203,5 @@ export async function openProject(path: string, from: Read | Files): Promise<Pro
   }
   for (const doc of board ? [board, ...sheets] : sheets) for (const p of new Set(doc.problems)) if (!problems.includes(`${doc.name}: ${p}`)) problems.push(`${doc.name}: ${p}`);
   if (!board && !sheets.length && !problems.length) problems.push(`There is no board or schematic next to ${leaf(path)}.`);
-  return { name, board, sheets, problems };
+  return { name, board, sheets, problems, rules };
 }

@@ -21,6 +21,7 @@ import { notice } from "./notice.ts";
 import { selectAll, selectJoined, startBox } from "./pointer.ts";
 import { drawDetail } from "./selection.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
+import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
 import { closeTab, cycle } from "./tabs.ts";
 import { back, resize, switchGrid, switchUnit, toggle, use } from "./tools.ts";
@@ -87,6 +88,8 @@ const commands: Record<string, () => void> = {
   "mirror-across": edits(() => mirror(false)),
   "mirror-down": edits(() => mirror(true)),
   delete: edits(() => void remove()),
+  duplicate: edits(() => void duplicate()),
+  array: edits(() => void duplicateAsArray()),
   find: () => field.focus(),
   "show-board": () => showLayout("board"),
   "show-schematic": () => showLayout("schematic"),
@@ -118,7 +121,7 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEv
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
 
 // On macOS the menu has these.
-const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", a: "select-all", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", u: "unit", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
+const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", a: "select-all", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", u: "unit", d: "duplicate", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
 

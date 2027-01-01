@@ -9,6 +9,7 @@
 
 mod act;
 mod arrange;
+mod clip;
 mod edit;
 mod field;
 mod file;
@@ -21,6 +22,7 @@ mod sexpr;
 mod text;
 
 pub use act::{Act, act};
+pub use clip::{Target, copy, prepare};
 pub use edit::{part_fields, set_file, set_part_field};
 pub use field::{fields, set_field};
 pub use file::{File, Kind, LookOnly};

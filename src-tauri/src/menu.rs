@@ -80,6 +80,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &P::cut(app, None)?,
                     &P::copy(app, None)?,
                     &P::paste(app, None)?,
+                    &item("duplicate", "Duplicate", Some("CmdOrCtrl+D"))?,
+                    &item("array", "Duplicate as Array…", None)?,
                     &item("select-all", "Select All", Some("CmdOrCtrl+A"))?,
                     &item("select-joined", "Select Connected", Some("Shift+CmdOrCtrl+A"))?,
                     &line()?,

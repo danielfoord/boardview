@@ -9,7 +9,9 @@ export type Act =
   | { points: { id: string; points: readonly Point[] } }
   | { remove: { ids: string[] } }
   /** Each as KiCad's text. */
-  | { add: { pieces: string[] } };
+  | { add: { pieces: string[] } }
+  /** What the app has made of the clipboard. */
+  | { paste: { text: string; steps: Step[] } };
 
 const ids = (pieces: Iterable<Piece>) => [...pieces].map((p) => p.id);
 const id = () => `(uuid "${crypto.randomUUID()}")`;

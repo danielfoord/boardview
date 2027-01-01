@@ -134,6 +134,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(link::Links::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(watch::Watch::default())
         .manage(edit::Projects::default())
         .manage(unsaved::Unsaved::default())
@@ -170,6 +171,9 @@ pub fn run() {
             edit::part_fields,
             edit::set_part_field,
             edit::act,
+            edit::copy,
+            edit::set_clipboard,
+            edit::prepare_paste,
             edit::undo,
             edit::redo,
             edit::edit_anyway,
