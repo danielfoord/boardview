@@ -209,11 +209,8 @@ function plainText(n, str, attrs) {
 }
 
 const square = (n) => {
-  // KiCad counts the height of a cell from below once its table was turned.
-  const [a, b] = xy(n),
-    [right, down] = xy(n, "size"),
-    [x, y] = [Math.min(a, a + right), Math.min(b, b + down)],
-    [w, h] = [Math.abs(right), Math.abs(down)];
+  const [x, y] = xy(n),
+    [w, h] = xy(n, "size");
   return [
     [x, y],
     [x + w, y],
