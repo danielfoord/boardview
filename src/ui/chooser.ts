@@ -104,15 +104,15 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     pictures[on].parentElement!.classList.toggle("none-yet", !doc);
   };
 
-  const find = async () => {
+  /** With one that is to stay chosen, if it is still there. */
+  const find = async (stay?: Found) => {
     const mine = ++turn, words = search.value, wanted = symbol && fitting.checked ? { filters: symbol.part.filters, pins: symbol.part.pins } : null;
     if (what === "symbols") typed = words;
     const answer = await invoke<Answer>("find_parts", { project: tab.path, what, words, wanted }).catch((e) => void (why.textContent = String(e)));
     if (!answer || mine !== turn || !box.open) return;
     const reading = answer.reading || !known;
-    const last = all[at];
     all = [...answer.recent, ...answer.parts];
-    at = last && !words ? Math.max(0, all.findIndex((p) => id(p) === id(last))) : 0;
+    at = stay ? Math.max(0, all.findIndex((p) => id(p) === id(stay))) : 0;
     const group = (name: string, parts: Found[], before: number) => (parts.length ? [el("h3", {}, name), ...parts.map((p, n) => row(p, before + n))] : []);
     const name = what === "symbols" ? "symbol" : "footprint", found = count(answer.total, name) + (answer.total > answer.parts.length ? `, the best ${answer.parts.length} here` : "");
     list.replaceChildren(
@@ -183,7 +183,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   };
 
   /** Turns to the symbols, or to the footprints for one of them. */
-  const turnTo = (next: What, of: typeof symbol) => {
+  const turnTo = (next: What, of: typeof symbol, stay?: Found) => {
     [what, symbol, all, at] = [next, of, [], 0];
     title.textContent = of ? `A Footprint for ${of.found.name}` : what === "symbols" ? "Place a Symbol" : "Place a Footprint";
     search.placeholder = what === "symbols" ? "Name, description, a field, or 8 pins" : "Name, description, or 8 pads";
@@ -194,7 +194,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     hint.textContent = of ? "Esc goes back to the symbol" : what === "symbols" ? `${ENTER} chooses the footprint` : "";
     both.replaceChildren(...(what === "symbols" ? (["symbols", "footprints"] as const) : (["footprints"] as const)).map((w) => el("div", { class: "picture" }, pictures[w])));
     search.select();
-    void find();
+    void find(stay);
   };
   const toFootprints = () => {
     if (what !== "symbols" || !chosen) return;
@@ -202,9 +202,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     turnTo("footprints", chosen);
   };
   const back = () => {
-    const was = symbol!.found;
-    turnTo("symbols", null);
-    all = [was];
+    turnTo("symbols", null, symbol!.found);
   };
 
   const take = async () => {
@@ -244,7 +242,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     shows++;
     box.remove();
   });
-  again = () => void find();
+  again = () => void find(all[at]);
   box.append(title, el("div", { class: "bar" }, search, onlyFitting), el("div", { class: "halves" }, list, el("div", { class: "preview" }, both, about)), why, el("div", { class: "actions" }, hint, button("Cancel", {}, () => box.close()), ok));
   $("body").append(box);
   box.showModal();
@@ -252,6 +250,6 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   // What has changed since is read, and then listed again.
   void invoke("libraries", { project: tab.path }).catch((e) => (why.textContent = String(e))).then(() => {
     known = true;
-    if (box.open && list.querySelector(".reading")) void find();
+    if (box.open && list.querySelector(".reading")) void find(all[at]);
   });
 }
