@@ -4,7 +4,7 @@ import type { Point } from "./types.ts";
 
 /** What both editors have in common. Lengths are in millimetres, and y goes down. */
 export interface Shape {
-  /** rectangle, polyline, polygon, circle, arc, bezier, text, text_box, property, pin, pad, or another that is only kept. */
+  /** rectangle, line, polyline, polygon, circle, arc, bezier, text, text_box, property, pin, pad, zone, or another that is only kept. */
   kind: string;
   /** The corners, or where it is. */
   points: Point[];
@@ -90,7 +90,7 @@ export function lines(s: Shape): Line[] {
     case "property":
       return [{ points: room(s), closed: true }];
     default:
-      return [{ points, closed: s.kind === "polygon" }];
+      return [{ points, closed: s.kind === "polygon" || s.kind === "zone" }];
   }
 }
 
@@ -119,7 +119,7 @@ export function at<S extends Shape>(all: ReadonlyMap<string, S>, p: Point, near:
       // A pin and a pad come before what they are on.
       const far = distance(p, line) * (/^(pin|pad)$/.test(s.kind) ? 0.5 : 1);
       if (far < least || (far === least && best === null)) [best, least] = [key, far];
-      if (line.closed && (s.fill === "outline" || s.fill === "solid" || isText(s.kind) || s.kind === "pad") && inside(line.points, p)) {
+      if (line.closed && (/^(outline|solid|yes)$/.test(s.fill) || isText(s.kind) || s.kind === "pad") && inside(line.points, p)) {
         const area = size(boxOf([s], of)!) * (s.kind === "pad" || isText(s.kind) ? 1e-6 : 1);
         if (!within || area < within[1]) within = [key, area];
       }
@@ -167,7 +167,7 @@ export function handles(s: Shape): Point[] {
   if (!a) return [];
   if (s.kind === "rectangle" || s.kind === "text_box") return b ? corners(a, b) : [];
   if (s.kind === "circle") return [[neat(a[0] + s.radius), a[1]]];
-  return /^(arc|polyline|polygon|bezier)$/.test(s.kind) ? s.points : [];
+  return /^(line|arc|polyline|polygon|bezier|zone)$/.test(s.kind) ? s.points : [];
 }
 /** With one of them somewhere else. */
 export function pulled<S extends Shape>(s: S, n: number, [x, y]: Point): S {

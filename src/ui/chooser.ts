@@ -15,6 +15,7 @@ import { offerOfKicads } from "./fetch.ts";
 import { current } from "./layout.ts";
 import { notice } from "./notice.ts";
 import { page, panes, shown, type Tab } from "./shown.ts";
+import { editFootprint, newFootprint } from "./footprint-editor.ts";
 import { editSymbol, newSymbol } from "./symbol-editor.ts";
 
 /** A part in the list, as find.rs has it. */
@@ -100,8 +101,12 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     search.value = name;
     void find({ library, name, about: "", pins: 0, kind: "" });
   };
-  const change = button("Edit…", { title: "Change it, or make another one from it" }, () => chosen && void editSymbol(tab, { from: "library", library: chosen.found.library, name: chosen.found.name }, edited));
-  const create = button("New Symbol…", {}, () => void newSymbol(tab, edited));
+  const change = button("Edit…", { title: "Change it, or make another one from it" }, () => {
+    if (!chosen) return;
+    const { library, name } = chosen.found;
+    void (what === "symbols" ? editSymbol(tab, { from: "library", library, name }, edited) : editFootprint(tab, library, name, edited));
+  });
+  const create = button("", {}, () => void (what === "symbols" ? newSymbol : newFootprint)(tab, edited));
   /** Which ones are listed, and for which symbol a footprint is looked for. */
   let what = first, symbol: { found: Found; part: Part } | null = null;
   let known = false, typed = "", offer: HTMLElement[] = [];
@@ -203,7 +208,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     search.setAttribute("aria-label", title.textContent);
     search.value = next === "symbols" ? typed : "";
     onlyFitting.hidden = !of;
-    change.hidden = create.hidden = what !== "symbols";
+    create.textContent = what === "symbols" ? "New Symbol…" : "New Footprint…";
     ok.textContent = of ? "Use It" : "Place";
     hint.textContent = of ? "Esc goes back to the symbol" : what === "symbols" ? `${ENTER} chooses the footprint` : "";
     both.replaceChildren(...(what === "symbols" ? (["symbols", "footprints"] as const) : (["footprints"] as const)).map((w) => el("div", { class: "picture" }, pictures[w])));

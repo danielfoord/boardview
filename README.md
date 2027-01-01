@@ -186,6 +186,25 @@ resistor that is `A`, `r`, `Enter` and a click. With nothing typed, the ones tha
 - **Save in** says where it goes: to one of your libraries, or only to this schematic. KiCad's own libraries stay as they are, since
   KiCad replaces them when it is updated. Saved only to the schematic, all of its symbols that looked the same change with it.
 
+### Make and change footprints
+
+**New Footprint…** and **Edit…** are where you place parts while the board is in front. For a part on the board `⌘E` opens its footprint
+in its library.
+
+- **From Measurements…** makes a footprint from the numbers in a datasheet: with two ends, with leads at two or four sides, with pins
+  through the board, or with a grid of balls. Write `2.9 – 3.1` or `3.0 ±0.1`, and the pads get the room for solder that IPC-7351 asks
+  for. Or write how large the datasheet wants them. The pad in the middle of a chip gets its openings for paste and its holes.
+  The body, the mark at pin 1, the courtyard and a name like those of KiCad's own come with it.
+- **Repeat It…** makes a row, a grid or a circle of a pad, and numbers them.
+- Pads have every shape that KiCad has, with holes and slots, cut corners, and margins for mask and paste of their own. Draw shapes,
+  select them, and **Make a Pad of Them**. **Take It Apart** gives the shapes back.
+- Lines and texts go on the layer that **Draw on** names. **Draw the Courtyard** puts one around all of it.
+- **3D Models** have their file, and how they are moved, turned and scaled. BoardView doesn't show them yet.
+- **To check** says what is probably wrong: no courtyard or an open one, pads that touch or are less than 0.1 mm apart, a pad without
+  a number, a hole as large as its pad.
+
+What is on a board already stays as it is when its library changes.
+
 ### Edit
 
 Click a value in the details to change it: the reference, the value, the footprint or any other field of a part, its side of the
@@ -195,7 +214,7 @@ board at once. **Add a Field…** gives a part a new one.
 - With several things selected, what you type is for all of them. **Different** says that they don't have the same now.
 - A reference that is taken, or can't be one, is said beside the field. Nets that KiCad named after a pin, such as `Net-(R1-Pad1)`,
   get their new name on the board when you update it from the schematic in KiCad.
-- `⌘E` changes [what its symbol looks like](#make-and-change-symbols).
+- `⌘E` changes [what its symbol looks like](#make-and-change-symbols), or on the board [its footprint](#make-and-change-footprints).
 - Another footprint is only set in the schematic. The board keeps its own until it is updated from there, for now in KiCad.
 - No wires, tracks or shapes can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
@@ -288,6 +307,9 @@ devbox run changelog    # what the next release will say
 - `src-tauri/src/parts.rs` opens and saves what is in the symbol editor. `symbol.rs`, `pins.rs` and `stock.rs` in `src-tauri/kicad/src` read and
   write a symbol, understand a table of pins, and put a symbol into its library and the sheets. `src/symbol.ts` and `src/shapes.ts` have
   the editor's logic, and `src/ui/editor.ts` its window.
+- `src-tauri/src/footprints.rs` does the same for footprints. In `src-tauri/kicad/src`, `footprint.rs` reads and writes one, `package.rs`
+  makes one from measurements, and `check.rs` says what is probably wrong with it. `src/footprint.ts` has the logic,
+  `src/ui/footprint-editor.ts` what is in the same window, and `src/ui/measures.ts` the form for measurements.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
   a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only

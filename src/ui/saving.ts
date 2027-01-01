@@ -27,7 +27,7 @@ export function saving(tab: Tab, what: What, opened: { library: string; name: st
     if (goal === HERE) return `${opened.used === 1 ? `Only this ${part} changes.` : `All ${opened.used} ${part}s in this ${design} that are drawn like this change.`} ${opened.library ? `The library ${opened.library} stays as it is.` : "It is from no library."}`;
     const first = from && !from.own && opened.library !== goal ? `${opened.library} came with KiCad and stays as it is. ` : "";
     if (opened.copy !== null) return `${first}The library gets it, and so does the ${design}: ${those} from there from now on.`;
-    return `${first}${opened.library === goal && opened.name ? `What is in a ${design} already stays as it is until it is updated from the library.` : ""}`;
+    return `${first}${opened.library === goal && opened.name ? `What is ${symbols ? "in" : "on"} a ${design} already stays as it is until it is updated from the library.` : ""}`;
   };
   const draw = () => {
     const select = el("select", { name: "goal", "aria-label": "Save it in" }) as HTMLSelectElement;

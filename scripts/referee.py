@@ -546,6 +546,70 @@ def judge_symbols(program, cli, folders, most):
     return f"{count} symbols are as KiCad saves them"
 
 
+def judge_footprints(program, cli, folders, most):
+    """Footprints of each library that were changed as in the editor, which KiCad saves, and some from measurements, which it checks."""
+    import pcbnew
+
+    def without_generator(text):
+        return re.sub(r"^\t\(generator.*\n", "", text, flags=re.M)
+
+    def sorted_lists(text):
+        return "".join(sorted(re.findall(r"^\t\(.*?(?:\)|^\t\))\n", text, flags=re.M | re.S)))
+
+    def each(path, names, work):
+        if not names:
+            return 0, 0
+        # Many of KiCad's own were written by another program. What KiCad makes of them is what is changed.
+        first, ours, kicads = (work / who / path.name for who in ("first", "ours", "kicads"))
+        every = max(1, min(len(names), total // most))
+        some = work / "some" / path.name
+        some.mkdir()
+        for file in sorted(path.glob("*.kicad_mod"))[::every]:
+            (some / file.name).symlink_to(file.resolve())
+        run(cli, "fp", "upgrade", "--force", "-o", first, some)
+        run(program, "--footprints", first, ours, 1)
+        run(cli, "fp", "upgrade", "--force", "-o", kicads, ours)
+        files, other = sorted(ours.glob("*.kicad_mod")), 0
+        for file in files:
+            mine, its = (without_generator(read(f)) for f in (file, kicads / file.name))
+            if mine != its and sorted_lists(mine) == sorted_lists(its):
+                other += 1
+                continue
+            compare(f"{path.stem}/{file.name}", mine, its)
+        return len(files), other
+
+    all = libraries(folders)[1]
+    total = sum(len(names) for _, names in all)
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work, ThreadPoolExecutor(os.cpu_count()) as pool:
+        work = Path(work)
+        for who in ("some", "first", "ours", "kicads"):
+            (work / who).mkdir()
+        count, other = map(sum, zip(*pool.map(lambda a: each(*a, work), all)))
+        # Of two things in the same place KiCad has one or the other first. Of anything else the order is known.
+        if other > count / 50:
+            raise Fault(f"{other} of {count} footprints are in another order than KiCad saves them")
+        run(program, "--packages", work / "made.pretty")
+        board, x = pcbnew.BOARD(), 0
+        names = sorted(f.stem for f in (work / "made.pretty").glob("*.kicad_mod"))
+        for n, name in enumerate(names):
+            footprint = pcbnew.FootprintLoad(str(work / "made.pretty"), name)
+            footprint.SetFPIDAsString(f"made:{name}")
+            footprint.SetReference(f"U{n + 1}")
+            footprint.SetPosition(pcbnew.VECTOR2I_MM(50 + n * 20, 50))
+            board.Add(footprint)
+        edge = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_RECT)
+        edge.SetStart(pcbnew.VECTOR2I_MM(30, 30)), edge.SetEnd(pcbnew.VECTOR2I_MM(50 + len(names) * 20, 80)), edge.SetLayer(pcbnew.Edge_Cuts)
+        board.Add(edge)
+        pcbnew.SaveBoard(str(work / "made.kicad_pcb"), board)
+        (work / "made.kicad_pro").write_text("{}")
+        (work / "fp-lib-table").write_text('(fp_lib_table\n\t(version 7)\n\t(lib (name "made") (type "KiCad") (uri "${KIPRJMOD}/made.pretty") (options "") (descr ""))\n)\n')
+        run(cli, "pcb", "drc", "--severity-all", "--format", "json", "-o", work / "drc.json", work / "made.kicad_pcb")
+        wrong = json.loads(read(work / "drc.json"))["violations"]
+        if wrong:
+            raise Fault(f"KiCad finds {len(wrong)} faults in footprints from measurements: " + "; ".join(f"{v['type']}: {v['description']} {[i['description'] for i in v['items']]}" for v in wrong[:8]))
+    return f"{count} footprints are as KiCad saves them, and it has nothing to say about {len(names)} from measurements"
+
+
 def main(program, cli, *folders):
     if folders[0] in ("--one", "--mistake"):
         try:
@@ -561,9 +625,9 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
-    if folders[0] == "--symbols":
+    if folders[0] in ("--symbols", "--footprints"):
         try:
-            print(judge_symbols(program, cli, folders[2:], int(folders[1])))
+            print((judge_symbols if folders[0] == "--symbols" else judge_footprints)(program, cli, folders[2:], int(folders[1])))
         except Fault as fault:
             print(fault)
             sys.exit(1)
@@ -582,7 +646,7 @@ def main(program, cli, *folders):
 
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        others = {"placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "changed in the editor": pool.submit(start, "--symbols", 2000, *folders, *installed)}
+        others = {"placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0
             print(f"{'WRONG' if fault else 'ok   '} {project.stem}: {said}", flush=True)

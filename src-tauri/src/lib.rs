@@ -3,6 +3,7 @@ mod fetch;
 mod fills;
 mod find;
 mod folder;
+mod footprints;
 mod index;
 mod jobview;
 mod libraries;
@@ -201,6 +202,14 @@ pub fn run() {
             parts::box_symbol,
             parts::save_symbol,
             parts::delete_symbol,
+            footprints::open_footprint,
+            footprints::new_footprint,
+            footprints::draw_footprint,
+            footprints::measured_footprint,
+            footprints::repeat_pad,
+            footprints::draw_courtyard,
+            footprints::save_footprint,
+            footprints::delete_footprint,
             fetch::kicads,
             fetch::fetch_kicads,
             fetch::stop_fetching,
