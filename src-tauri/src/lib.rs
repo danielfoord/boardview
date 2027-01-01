@@ -8,6 +8,7 @@ mod menu;
 mod save;
 mod settings;
 mod theme;
+mod unsaved;
 mod updates;
 mod watch;
 
@@ -66,9 +67,9 @@ fn open_project(watch: State<watch::Watch>, edits: State<edit::Projects>, path: 
 }
 
 #[tauri::command]
-fn close_project(watch: State<watch::Watch>, edits: State<edit::Projects>, path: PathBuf) {
+fn close_project(watch: State<watch::Watch>, edits: State<edit::Projects>, unsaved: State<unsaved::Unsaved>, path: PathBuf) {
     watch.close(&path);
-    edits.close(&path);
+    unsaved.forget(&path, || edits.close(&path));
 }
 
 /// A file of an open project, with the changes that aren't saved. It is looked at for changes from now on.
@@ -134,12 +135,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(watch::Watch::default())
         .manage(edit::Projects::default())
+        .manage(unsaved::Unsaved::default())
         .manage(jobview::Projects::default())
         .manage(updates::Offer::default())
         .setup(|app| {
             theme::init(app.handle());
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             watch::run(app.handle().clone());
+            edit::run(app.handle().clone());
             jobview::run(app.handle().clone());
             link::run(app.handle());
             Ok(())
@@ -170,6 +173,9 @@ pub fn run() {
             edit::save_project,
             edit::keep_mine,
             edit::take_theirs,
+            edit::unsaved_before,
+            edit::unsaved_elsewhere,
+            edit::restore,
             edit::close_anyway,
             #[cfg(target_os = "macos")]
             menu::show_undo,
@@ -192,6 +198,7 @@ pub fn run() {
     app.run(|_app, _event| {
         if matches!(_event, tauri::RunEvent::Exit) {
             _app.state::<edit::Projects>().close_all();
+            _app.state::<unsaved::Unsaved>().end();
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &_event {

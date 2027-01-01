@@ -15,7 +15,7 @@ mod project;
 mod sexpr;
 mod text;
 
-pub use edit::{part_fields, set_part_field};
+pub use edit::{part_fields, set_file, set_part_field};
 pub use field::{fields, set_field};
 pub use file::{File, Kind, LookOnly};
 pub use layout::{number, quote, tidy};

@@ -114,7 +114,7 @@ pub fn save(project: &Path, files: &[Changed], backups: &Path, now: SystemTime, 
         if !other.is_empty() {
             return Err(Stopped::Changed(other));
         }
-        let old = files.iter().filter(|f| f.expected.is_some()).map(|f| (f.path.as_path(), None));
+        let old = files.iter().filter(|f| f.expected.is_some()).map(|f| f.path.as_path());
         keep(project, old, backups, now)
             .map_err(|e| Stopped::Failed(format!("Nothing was saved, as the version before can't be kept in {}: {e}. Your changes are still here.", backups.display())))?;
         for (f, new) in files.iter().zip(news) {
@@ -127,17 +127,31 @@ pub fn save(project: &Path, files: &[Changed], backups: &Path, now: SystemTime, 
     (done, result)
 }
 
+/// A name for what is kept of a project, which no other has: `lamp-1a2b3c4d`.
+pub fn name_of(project: &Path) -> String {
+    let id: String = digest(project.as_os_str().as_encoded_bytes())[..4].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}-{id}", project.file_stem().unwrap_or_default().to_string_lossy())
+}
+
 /// How many versions of a project are kept, how many however old they are, and for how long the others.
 const MOST: usize = 50;
 const LEAST: usize = 5;
 const DAYS: u64 = 30;
 
-/// Copies files, or what they would be, into a new folder for this moment: `backups/lamp-1a2b3c4d/2026-12-31 23.05.59.123Z/`.
-pub fn keep<'a>(project: &Path, files: impl Iterator<Item = (&'a Path, Option<&'a File>)>, backups: &Path, now: SystemTime) -> io::Result<()> {
-    let id: String = digest(project.as_os_str().as_encoded_bytes())[..4].iter().map(|b| format!("{b:02x}")).collect();
-    let of = backups.join(format!("{}-{id}", project.file_stem().unwrap_or_default().to_string_lossy()));
+/// Copies files into a new folder for this moment: `backups/lamp-1a2b3c4d/2026-12-31 23.05.59.123Z/`.
+fn keep<'a>(project: &Path, files: impl Iterator<Item = &'a Path>, backups: &Path, now: SystemTime) -> io::Result<()> {
+    put(project, files.map(|path| (path, path)), backups, now, |path, to| fs::copy(path, to).map(drop))
+}
+
+/// The same with what the files would be.
+pub fn keep_texts<'a>(project: &Path, files: impl Iterator<Item = (&'a Path, &'a str)>, backups: &Path, now: SystemTime) -> io::Result<()> {
+    put(project, files, backups, now, |text, to| fs::write(to, text))
+}
+
+fn put<'a, T>(project: &Path, files: impl Iterator<Item = (&'a Path, T)>, backups: &Path, now: SystemTime, write: impl Fn(T, &Path) -> io::Result<()>) -> io::Result<()> {
+    let of = backups.join(name_of(project));
     let (dir, home) = (of.join(moment(now)), project.parent().unwrap_or(Path::new("")));
-    for (path, text) in files {
+    for (path, from) in files {
         let within = path.strip_prefix(home).ok().or(path.file_name().map(Path::new)).unwrap_or(path);
         let mut to = dir.join(within);
         // Two sheets from outside the project's folder can have the same name.
@@ -145,10 +159,7 @@ pub fn keep<'a>(project: &Path, files: impl Iterator<Item = (&'a Path, Option<&'
             to.set_file_name(format!("_{}", to.file_name().unwrap_or_default().to_string_lossy()));
         }
         fs::create_dir_all(to.parent().unwrap_or(&dir))?;
-        match text {
-            Some(file) => fs::write(&to, file.to_string())?,
-            None => drop(fs::copy(path, &to)?),
-        }
+        write(from, &to)?;
         // It could have come from a file that is only for reading.
         fs::File::open(&to)?.sync_all().or_else(|e| if cfg!(windows) { Ok(()) } else { Err(e) })?;
     }
@@ -403,7 +414,7 @@ mod tests {
     fn old_versions_go_but_never_the_last_few() {
         let (project, board, backups) = lamp("old");
         let start = SystemTime::now();
-        let save = |days: u64, n: u64| keep(&project, [(board.as_path(), None)].into_iter(), &backups, start + Duration::from_secs(days * 86400 + n)).unwrap();
+        let save = |days: u64, n: u64| keep(&project, [board.as_path()].into_iter(), &backups, start + Duration::from_secs(days * 86400 + n)).unwrap();
         for n in 0..3 {
             save(0, n);
         }
@@ -433,7 +444,7 @@ mod tests {
             dir.join("lamp.kicad_pcb")
         };
         let (a, b) = (other("a"), other("b"));
-        keep(&project, [&board, &a, &b].into_iter().map(|f| (f.as_path(), None)), &backups, SystemTime::now()).unwrap();
+        keep(&project, [&board, &a, &b].into_iter().map(PathBuf::as_path), &backups, SystemTime::now()).unwrap();
         let mut found = kept(&backups);
         found.sort();
         assert_eq!(found, [text("a"), text("b"), text("one")]);

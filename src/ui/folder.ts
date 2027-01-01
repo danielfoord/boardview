@@ -23,6 +23,8 @@ export async function openLinks(links: Asked[]): Promise<void> {
     await invoke<Folder | null>("first_folder").then((f) => f && showFolder(f), (e) => failed.push(String(e)));
   }
   if (first && !tabs.length && $("#empty").hidden) showStart();
+  const lost = first ? await invoke<string[]>("unsaved_elsewhere", { project: shown.path || null }) : [];
+  if (lost.length) failed.push(`BoardView ended before changes to other projects were saved. Open them to restore the changes:`, ...lost);
   for (const why of refused) log(`refused a link: ${why}`);
   if (failed.length || refused.length) notice([...failed, ...refused].join("\n"));
 }

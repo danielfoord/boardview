@@ -1,10 +1,11 @@
 //! What can be done to a project.
 
 use crate::field::{fields, set_field};
+use crate::file::File;
 use crate::project::{Project, Refused, Work};
 use crate::sexpr::parse;
 use crate::text::Text;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Whether a piece is a symbol on a sheet or a footprint on a board, and has one of the ids.
 fn is_part(piece: &str, ids: &[String]) -> bool {
@@ -49,4 +50,14 @@ pub fn set_part_field(work: &mut Work, ids: &[String], name: &str, value: &str) 
         return Err(Refused::Missing(format!("There is no field {name} any more.")));
     }
     new.into_iter().try_for_each(|(path, at, piece)| work.replace(&path, at..at + 1, vec![piece]))
+}
+
+/// Gives a file all the pieces of another version of it. Only those between the first and the last that differ are replaced.
+pub fn set_file(work: &mut Work, path: &Path, to: &File) -> Result<(), Refused> {
+    let from = work.files().find(|(p, _)| *p == path).ok_or_else(|| Refused::NotOpen(path.into()))?.1.pieces();
+    let same = |n: &(usize, (&Text, &Text))| n.1.0 == n.1.1;
+    let start = from.iter().zip(to.pieces()).enumerate().take_while(same).count();
+    let end = from[start..].iter().rev().zip(to.pieces()[start..].iter().rev()).enumerate().take_while(same).count();
+    let (at, with) = (start..from.len() - end, to.pieces()[start..to.pieces().len() - end].to_vec());
+    work.replace(path, at, with)
 }

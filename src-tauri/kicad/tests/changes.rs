@@ -1,6 +1,6 @@
 //! Changes to a whole project, made and undone.
 
-use kicad::{Edit, File, Kind, Project, Refused, Text, part_fields, set_part_field};
+use kicad::{Edit, File, Kind, Project, Refused, Text, part_fields, set_file, set_part_field};
 use std::path::{Path, PathBuf};
 
 const FILES: [&str; 4] = ["night-light.kicad_pro", "night-light.kicad_pcb", "night-light.kicad_sch", "channel.kicad_sch"];
@@ -164,4 +164,54 @@ fn reading_a_file_again_keeps_the_changes_only_if_it_is_the_same() {
     assert_eq!((project.unsaved().len(), project.next().0), (2, Some("Value")));
     project.open(&path, sheet(text.replace("330", "220")));
     assert_eq!((project.unsaved().len(), project.next()), (1, (None, None)));
+}
+
+#[test]
+fn it_knows_what_was_done_since_everything_was_saved() {
+    let mut project = read();
+    let ids = ids(&project);
+    let set = |project: &mut Project, value: &str| {
+        project.change(value, |w| set_part_field(w, &ids[..1], "Value", value)).unwrap();
+    };
+    let save = |project: &mut Project| {
+        for path in project.unsaved().into_iter().map(PathBuf::from).collect::<Vec<_>>() {
+            let file = project.file(&path).unwrap().clone();
+            project.saved(&path, file);
+        }
+    };
+    set(&mut project, "a");
+    set(&mut project, "b");
+    assert_eq!(project.since(), ["a", "b"]);
+    save(&mut project);
+    assert!(project.since().is_empty() && project.unsaved().is_empty());
+    project.undo();
+    assert_eq!((project.since(), project.unsaved().is_empty()), (vec!["Undo b".to_string()], false));
+    // There is no way back to what was saved.
+    set(&mut project, "c");
+    assert_eq!(project.since(), ["a", "c"]);
+    save(&mut project);
+    set(&mut project, "d");
+    assert_eq!(project.since(), ["d"]);
+}
+
+#[test]
+fn a_file_gets_the_pieces_of_another_version_and_only_those_that_differ_change() {
+    let mut project = read();
+    let ids = ids(&project);
+    let was = project.files().map(|(p, f)| (p.to_path_buf(), f.clone())).collect::<Vec<_>>();
+    project.change("one", |w| set_part_field(w, &ids[..1], "Value", "other")).unwrap();
+    let path = project.unsaved()[0].to_path_buf();
+    let other = project.file(&path).unwrap().clone();
+    project.undo();
+    let edits = project.change("again", |w| set_file(w, &path, &other)).unwrap();
+    assert_eq!((edits.len(), edits[0].was.len(), edits[0].now.len()), (1, 1, 1));
+    assert_eq!(project.file(&path).unwrap().to_string(), other.to_string());
+    // One that is much shorter, and back.
+    let (path, full) = was.iter().max_by_key(|(_, f)| f.pieces().len()).unwrap();
+    let mut short = full.clone();
+    short.replace(2..full.pieces().len() - 1, []);
+    for to in [&short, full, full] {
+        project.change("whole", |w| set_file(w, path, to)).unwrap();
+        assert_eq!(project.file(path).unwrap().to_string(), to.to_string());
+    }
 }

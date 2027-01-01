@@ -3,10 +3,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listed } from "../parts.ts";
 import { $, mac } from "./dom.ts";
-import { page, shown } from "./shown.ts";
+import { type Offer, page, shown } from "./shown.ts";
 
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1)!;
 const keysOf = (keys: string) => (mac ? keys : keys.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+"));
+
+const MOST = 3;
+
+function lost({ when, names, changed }: Offer): string {
+  const at = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(when), all = [...new Set(names)], more = all.length - MOST;
+  const what = all.slice(0, MOST).join(", ") + (more > 0 ? ` and ${more} more` : "");
+  const since = changed.length ? ` ${listed(changed.map(fileName))} ${changed.length > 1 ? "have" : "has"} changed since, so you can compare and choose after restoring.` : "";
+  return `BoardView ended on ${at} before this was saved: ${what}.${since}`;
+}
 
 /** Call after something has changed, and when another tab comes to the front. */
 export function showStatus(tab = shown): void {
@@ -17,6 +26,9 @@ export function showStatus(tab = shown): void {
   $("#changed").hidden = !changed.length;
   $("#changed span").textContent = `Another program has changed ${listed(changed.map(fileName))}, and you have changes that aren't saved. Look at both, and choose the one to go on with.`;
   for (const b of document.querySelectorAll<HTMLElement>("[data-version]")) b.setAttribute("aria-pressed", String((b.dataset.version === "theirs") === !!tab.mine));
+  const { offer } = tab;
+  $("#left").hidden = !offer || !!unsaved.length;
+  if (offer) $("#left span").textContent = lost(offer);
   const save = $<HTMLButtonElement>("#save");
   save.disabled = !unsaved.length || !!changed.length;
   save.title = `Save (${keysOf("⌘S")})`;

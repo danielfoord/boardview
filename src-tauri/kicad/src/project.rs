@@ -65,6 +65,8 @@ pub struct Project {
     changes: Vec<Change>,
     /// How many of them are done. The others were undone.
     done: usize,
+    /// How many were done when everything was saved last. None if there is no way back to that.
+    saved: Option<usize>,
 }
 
 /// A change that is being made.
@@ -114,6 +116,7 @@ impl Project {
         if self.changes.iter().any(|c| c.edits.iter().any(|e| e.file == path)) {
             self.changes.clear();
             self.done = 0;
+            self.saved = None;
         }
         self.files.insert(path.into(), Open { now: file.clone(), disk: Some(file) });
     }
@@ -138,6 +141,7 @@ impl Project {
         }
         if !edits.is_empty() {
             self.changes.truncate(self.done);
+            self.saved = self.saved.filter(|n| *n <= self.done);
             self.changes.push(Change { name: name.into(), edits: edits.clone() });
             self.done += 1;
         }
@@ -187,6 +191,17 @@ impl Project {
     pub fn saved(&mut self, path: &Path, file: File) {
         if let Some(open) = self.files.get_mut(path) {
             open.disk = Some(file);
+        }
+        if self.unsaved().is_empty() {
+            self.saved = Some(self.done);
+        }
+    }
+
+    /// What was done since everything was saved, as far as that is known.
+    pub fn since(&self) -> Vec<String> {
+        match self.saved {
+            Some(saved) if saved > self.done => self.changes[self.done..saved].iter().rev().map(|c| format!("Undo {}", c.name)).collect(),
+            saved => self.changes[saved.unwrap_or(0)..self.done].iter().map(|c| c.name.clone()).collect(),
         }
     }
 
