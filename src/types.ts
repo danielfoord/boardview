@@ -12,7 +12,7 @@ export interface Box {
 /** A picture that is stored in the file. */
 export interface Picture {
   bytes: Uint8Array<ArrayBuffer>;
-  type: "image/png" | "image/jpeg";
+  type: "image/png" | "image/jpeg" | "image/gif";
   width: number;
   height: number;
   /** Pixels for each inch. */

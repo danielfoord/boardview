@@ -128,7 +128,8 @@ With editing turned off, a drag moves the drawing, and a click on a track select
 - `R` turns to the left and `⇧R` to the right. `F` has a part go to the other side of the board. `X` and `Y` mirror on a sheet.
   All of them also work while you hold something.
 - Click **X**, **Y** or **Angle** in the details to type a place: `12.7`, `500 mil`, `0.5 in`. On a board any angle will do, and on
-  a sheet 0, 90, 180 and 270.
+  a sheet 0, 90, 180 and 270. A picture stays upright at any angle in between, as in KiCad.
+- A track with a tuned length is selected and moved whole. A table that is mirrored on a sheet can still be read.
 - `⌫` deletes.
 - What is locked stays where it is, and BoardView says so.
 
@@ -217,7 +218,6 @@ the library: grey is in both, red only here, and blue only in the library.
 - **Edit ▸ Swap for Another…** puts another symbol or footprint in the place of the selected ones. Pins and pads with the same numbers
   keep their nets, and before you swap it says what would lose one. Tracks don't follow the pads yet.
 - A footprint that is swapped on the board changes in the schematic too. A symbol without a footprint leaves the one that the part has.
-- A part on the back whose pads have other copper on each layer can't be updated yet. It says so in the list.
 
 ### Edit
 
@@ -291,7 +291,8 @@ file, and what it names but isn't there is said. macOS only, and only once the a
 
 - Drawing wires, routing, rule checks and 3D. KiCad does those.
 - MCP.
-- Pictures other than PNG and JPEG, and very large ones. It says so where there is one.
+- Pictures other than PNG, JPEG and GIF, and very large ones. It says so where there is one.
+- Barcodes on a board. They stay in the file, and move with the part that they are in.
 - Sums in cells of tables (`@{…}`), and tables and boxes with text inside a symbol.
 - Dimensions from KiCad 5 say what the file says. KiCad now writes them in inches.
 - Text in a font of the system can look a little different from KiCad's.

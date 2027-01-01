@@ -114,3 +114,15 @@ test("a member of a group stands for all of it, and a group in a group too", asy
   assert.deepEqual(withGroups(board!, [item("2"), item("4")]).map((s) => s.key).sort(), ["1", "2", "3", "4"]);
   assert.deepEqual(withGroups(board!, [item("4")]), [item("4")]);
 });
+
+test("a track with a tuned length is chosen whole", async () => {
+  const track = (n: number) => `(segment (start ${n} 0) (end ${n + 1} 0) (width 0.2) (layer "F.Cu") (net "A") (uuid "${n}"))`;
+  const file = `(kicad_pcb (layers (0 "F.Cu" signal)) ${[1, 2, 3].map(track).join("")} (generated (uuid "g") (type tuning_pattern) (name "Tuning Pattern") (layer "F.Cu") (members "1" "2")))`;
+  const { board } = await openProject("/g/g.kicad_pro", async (path) => {
+    if (!path.endsWith("pcb")) throw new Error("No such file");
+    return new TextEncoder().encode(file);
+  });
+  const item = (key: string) => ({ type: "item" as const, key });
+  assert.deepEqual(withGroups(board!, [item("2")]).map((s) => s.key).sort(), ["1", "2"]);
+  assert.deepEqual(withGroups(board!, [item("3")]), [item("3")]);
+});

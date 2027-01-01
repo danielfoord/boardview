@@ -33,6 +33,8 @@ function look(b: Uint8Array): Omit<Picture, "bytes"> | null {
       if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) return { type: "image/jpeg", width: view.getUint16(at + 7), height: view.getUint16(at + 5), ppi };
     }
   }
+  // GIF87a or GIF89a. It says nothing of its resolution.
+  if (b.length > 13 && view.getUint32(0) === 0x47494638 && b[5] === 0x61) return { type: "image/gif", width: view.getUint16(6, true), height: view.getUint16(8, true), ppi: 300 };
   return null;
 }
 
@@ -47,7 +49,7 @@ export function readPicture(data: string[], hex = false): Picture {
     throw new Error("a picture is damaged");
   }
   const seen = look(bytes);
-  if (!seen?.width || !seen.height) throw new Error("a picture is neither PNG nor JPEG, or damaged");
+  if (!seen?.width || !seen.height) throw new Error("a picture is not PNG, JPEG or GIF, or damaged");
   if (seen.width * seen.height > MOST_PIXELS) throw new Error("a picture is too large to show");
   return { bytes, ...seen };
 }
