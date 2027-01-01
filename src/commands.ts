@@ -5,7 +5,7 @@ import type { Kind } from "./grid.ts";
 export interface Command {
   id: string;
   name: string;
-  menu: "BoardView" | "File" | "Edit" | "Sheet" | "View";
+  menu: "BoardView" | "File" | "Edit" | "Place" | "Sheet" | "View";
   /** The drawings that it is for, if not for both. */
   on?: Kind;
   /** BoardView's own shortcuts. */
@@ -17,7 +17,7 @@ export interface Command {
 }
 
 const command = (menu: Command["menu"]) => (id: string, name: string, own: string[] = [], more: Partial<Command> = {}): Command => ({ id, name, menu, own, ...more });
-const [app, file, edit, sheet, view] = [command("BoardView"), command("File"), command("Edit"), command("Sheet"), command("View")];
+const [app, file, edit, place, sheet, view] = [command("BoardView"), command("File"), command("Edit"), command("Place"), command("Sheet"), command("View")];
 
 /** In the order of the menu. */
 export const COMMANDS: readonly Command[] = [
@@ -34,8 +34,6 @@ export const COMMANDS: readonly Command[] = [
   file("previous-tab", "Previous Tab", ["Ctrl+Shift+Tab", "Shift+Mod+["]),
   edit("undo", "Undo", ["Mod+Z"]),
   edit("redo", "Redo", ["Shift+Mod+Z", "Mod+Y"]),
-  edit("place", "Place a Part…", ["A"], { also: "add symbol footprint library" }),
-  edit("place-power", "Place a Power Symbol…", ["P"], { on: "schematic", also: "add power port supply net ground gnd vcc" }),
   edit("duplicate", "Duplicate", ["Mod+D"]),
   edit("array", "Duplicate as Array…", [], { kicad: ["Mod+T"], also: "create array" }),
   edit("select-all", "Select All", ["Mod+A"]),
@@ -57,6 +55,13 @@ export const COMMANDS: readonly Command[] = [
   edit("renew", "Update from Libraries…", [], { also: "update symbols footprints from library" }),
   edit("delete", "Delete", ["Delete", "Backspace"], { also: "remove" }),
   edit("find", "Find…", ["Mod+F"], { also: "search" }),
+  place("place", "Part…", ["A"], { also: "add symbol footprint library" }),
+  place("place-power", "Power Symbol…", ["P"], { on: "schematic", also: "add power port supply net ground gnd vcc" }),
+  place("wire", "Wires", ["W"], { on: "schematic", also: "draw line connect" }),
+  place("wire-side", "Corner of the Wire on the Other Side", ["/"], { on: "schematic", also: "switch segment posture" }),
+  place("wire-bend", "Wires Square, Slanted or at Any Angle", ["Shift+Space"], { on: "schematic", also: "line mode 90 45 degrees free" }),
+  place("no-connect", "No-Connect Marks", ["Q"], { on: "schematic", also: "flag unconnected open pin" }),
+  place("no-connect-unused", "No-Connect Marks on All Unused Pins", [], { on: "schematic", also: "flag unconnected open part" }),
   sheet("sheet-new", "New Sheet", [], { also: "add top-level hierarchical page" }),
   sheet("sheet-add", "Add a Sheet from a File…", [], { also: "import existing" }),
   sheet("sheet-rename", "Rename the Sheet"),

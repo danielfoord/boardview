@@ -1,7 +1,7 @@
 // Moving, turning, mirroring and deleting what is selected, and what hangs on the pointer to be pasted or placed. It
 // says what the app has to do once something is put down. It knows no page: what it needs of the window is a `Desk`.
 import { type Act, junction, placing, removing } from "./acts.ts";
-import { type Changes, contacts, dotsFor, follow, spare, type Wiring, wiringOf } from "./follow.ts";
+import { type Changes, contacts, copyOf, cornerAt, dotsFor, follow, followCorner, type Followed, placed, spare, type Wiring, wiringOf } from "./follow.ts";
 import { anchorAt, type Grid, onGrid } from "./grid.ts";
 import { called } from "./kinds.ts";
 import { outlines, reach } from "./outline.ts";
@@ -11,6 +11,7 @@ import { piecesOf, thing } from "./select.ts";
 import { type Snapped, snapped } from "./snap.ts";
 import { elsewhere, type Step, through, tidy } from "./steps.ts";
 import type { Doc, Piece, Point, Selection } from "./types.ts";
+import { clash } from "./wires.ts";
 
 /** A drawing in the window. */
 export interface Drawing {
@@ -84,7 +85,11 @@ interface Moving<T, P> {
   wires: boolean;
   wiring: Wiring | null;
   /** What becomes of the wires, once that is known for where it is now. */
-  followed: Changes | null;
+  followed: Changes | Followed | null;
+  /** It is a corner of wires, and nothing by itself. */
+  corner: boolean;
+  /** The names of nets that it would make one. */
+  clash: string[];
   loose: Loose[];
   /** It isn't on the drawing yet. `pieces` are those of the first. */
   copies: Copy[] | null;
@@ -107,7 +112,7 @@ interface Moving<T, P> {
 }
 type Timer = ReturnType<typeof setTimeout>;
 /** What to draw over a drawing. */
-export type Picture = Readonly<Pick<Moving<unknown, unknown>, "doc" | "by" | "to" | "loose" | "followed" | "touching">>;
+export type Picture = Readonly<Pick<Moving<unknown, unknown>, "doc" | "grip" | "by" | "to" | "loose" | "followed" | "touching" | "clash">>;
 
 /** It only follows wires while it moves if that takes less than this, in milliseconds. Otherwise it does once it rests. */
 const QUICK = 12;
@@ -133,10 +138,20 @@ const looseOf = ({ doc, copies, steps, pane }: Moving<unknown, Drawing>, pieces:
   copies ? copies.map((c) => new Loose(c.doc, c.doc.pieces.values(), [...c.steps, ...steps], pane.view.flipped)) : [new Loose(doc, pieces, steps, pane.view.flipped)];
 
 /** What becomes of the wires, for where it is now. */
-function followed(m: Moving<unknown, unknown>): Changes {
+function followed(m: Moving<unknown, unknown>): Changes | Followed {
   const nothing = (moved: Iterable<Piece>): Changes => ({ moved: new Set(moved), shifted: [], lines: [], removed: [], added: [], junctions: [] });
   if (m.copies) return (m.followed ??= nothing([]));
+  if (m.corner) return (m.followed ??= followCorner(m.wiring!, m.grip, through(wayOf(m))));
   return (m.followed ??= m.wiring ? follow(m.wiring, m.pieces, through(wayOf(m)), m.wires) : nothing(m.pieces));
+}
+
+/** How everything is once it is put down. */
+function afterwards(m: Moving<unknown, unknown>): Wiring | null {
+  const now = followed(m);
+  if (!m.copies) return "after" in now ? now.after : null;
+  const after = copyOf(m.wiring!);
+  for (const c of m.copies) for (const t of placed(c.doc.pieces.values(), through([...c.steps, ...wayOf(m)]))) after.add(t);
+  return after;
 }
 
 /** What takes a thing to what was typed. */
@@ -239,7 +254,7 @@ export class Mover<T, P extends Drawing> {
     return (this.now = {
       tab: this.desk.front(), pane, doc, pieces: set, grip, off: at ? minus(at.at, grip) : [0, 0], steps: [], by: [0, 0], to: null, wires: wires && doc.schematic,
       wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: [new Loose(doc, set, [], pane.view.flipped)], copies: null, verb: "Paste", taken: new Set(), later: null, done: null,
-      next: null, placed: [], before: null, meanwhile: { at: null, click: false, over: false }, touching: [],
+      corner: false, clash: [], next: null, placed: [], before: null, meanwhile: { at: null, click: false, over: false }, touching: [],
     });
   }
 
@@ -255,6 +270,8 @@ export class Mover<T, P extends Drawing> {
       m.pane.take((m.taken = taken));
       const all = m.copies ? m.copies.map((c) => ({ pieces: c.doc.pieces.values(), to: through([...c.steps, ...wayOf(m)]) })) : [{ pieces: moved, to: through(wayOf(m)) }];
       m.touching = m.wiring && !isThere(m) ? all.flatMap((a) => contacts(m.wiring!, a, taken)) : [];
+      const after = m.wiring && !isThere(m) ? afterwards(m) : null;
+      m.clash = after ? clash(m.wiring!, after) : [];
     };
     clearTimeout(this.resting);
     if (!this.slow || !m.taken.size) look();
@@ -278,7 +295,7 @@ export class Mover<T, P extends Drawing> {
     if (isThere(m)) return Promise.resolve();
     const steps: Step[] = [...m.steps, ...(same(m.by, [0, 0]) ? [] : [{ move: m.by }])];
     if (m.copies) return this.putCopies(m, m.copies, steps);
-    const verb = verbOf(steps), what = `${verb === "Mirror" && !m.doc.schematic ? "Flip" : verb} ${called([...m.pieces])}`;
+    const verb = verbOf(steps), what = m.corner ? "Move a Corner" : `${verb === "Mirror" && !m.doc.schematic ? "Flip" : verb} ${called([...m.pieces])}`;
     return (m.done = this.desk.act(m.tab, what, m.doc.file, placing(followed(m), steps)).finally(() => m === this.now && this.drop()));
   }
 
@@ -365,6 +382,20 @@ export class Mover<T, P extends Drawing> {
     if (!all.length) return { move: () => {}, end: () => {}, cancel: () => {} };
     const m = this.begin(pane, all, true, from), mine = () => m === this.now;
     this.desk.doing(`Move ${called(all)}`, "Let go to put it down, Esc leaves it where it was");
+    return { move: (p) => void (mine() && this.carry(m, p)), end: (p) => void (mine() && !m.done && (this.carry(m, p), this.put(m))), cancel: () => void (mine() && this.drop()) };
+  }
+
+  /** Takes hold of a corner or a loose end of a wire, if there is one. `first` is what is on top under the pointer. */
+  draggingCorner(pane: P, from: Pointer, first: Piece | undefined): Drag | null {
+    const { doc } = pane;
+    if (this.now || !doc?.schematic || !this.desk.canEdit() || this.desk.isOld() || !/^(wire|bus)$/.test(first?.kind ?? "")) return null;
+    const wiring = wiringOf(doc), corner = cornerAt(wiring, from.at, from.tolerance), lines = corner ? wiring.at(corner).ends.map((l) => l.from!) : [], [line] = lines;
+    if (!corner || !line) return null;
+    // All that is selected goes together.
+    const chosen = piecesOf(doc, this.desk.selected().selection);
+    if (chosen.some((p) => lines.includes(p)) && chosen.some((p) => !lines.includes(p))) return null;
+    const m = Object.assign(this.begin(pane, [line], true, null), { pieces: new Set<Piece>(), grip: corner, off: minus(from.at, corner), corner: true, loose: [] }), mine = () => m === this.now;
+    this.desk.doing("Move a Corner", "Let go to put it down, Esc leaves it where it was");
     return { move: (p) => void (mine() && this.carry(m, p)), end: (p) => void (mine() && !m.done && (this.carry(m, p), this.put(m))), cancel: () => void (mine() && this.drop()) };
   }
 

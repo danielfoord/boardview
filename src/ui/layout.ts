@@ -27,6 +27,7 @@ export function showLayout(next: Layout): void {
   $("#schematic").hidden = table || next === "board";
   $("#parts").hidden = !table;
   for (const tool of ["#fit", "#measure"]) $(tool).hidden = table;
+  document.body.dataset.layout = next;
   $("#split").hidden = shown.layout !== "both";
   $("#sides").hidden = table || next === "schematic";
   showLayers();

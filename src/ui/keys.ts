@@ -5,10 +5,15 @@ import { accelerator, type Choice, COMMANDS, forMenu, keysOf, shown } from "../c
 import { mac } from "./dom.ts";
 
 export let choice: Choice = { set: "own", changed: {} };
+/** Such as "⌘S". Undefined for a command without a shortcut. */
+export function keyOf(id: string): string | undefined {
+  const [first] = keysOf(COMMANDS.find((c) => c.id === id)!, choice);
+  return first && shown(first, mac);
+}
 /** Such as " (⌘S)", to put behind what a button does. */
 export function hint(id: string): string {
-  const [first] = keysOf(COMMANDS.find((c) => c.id === id)!, choice);
-  return first ? ` (${shown(first, mac)})` : "";
+  const key = keyOf(id);
+  return key ? ` (${key})` : "";
 }
 
 const followers: (() => void)[] = [];

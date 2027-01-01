@@ -25,7 +25,7 @@ export function mark(ctx: CanvasRenderingContext2D, pixel: number, { at: [x, y],
 }
 
 /** Text beside a point, the right way around also on the back of a board. */
-export function caption(ctx: CanvasRenderingContext2D, pixel: number, [x, y]: Point, text: string, flipped: boolean): void {
+export function caption(ctx: CanvasRenderingContext2D, pixel: number, [x, y]: Point, text: string, flipped: boolean, colour?: string): void {
   const ink = INK[page.theme];
   ctx.save();
   ctx.translate(x, y);
@@ -38,13 +38,13 @@ export function caption(ctx: CanvasRenderingContext2D, pixel: number, [x, y]: Po
   const { a, d, e, f } = ctx.getTransform(), { width, height } = ctx.canvas;
   const left = e + (gap + wide) * a > width ? -gap - wide : gap, top = f + (gap + high) * d > height ? -gap - high : gap;
   ctx.fillStyle = ink.back;
-  ctx.strokeStyle = ink.tool;
+  ctx.strokeStyle = colour ?? ink.tool;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.roundRect(left, top, wide, high, 5);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = ink.tool;
+  ctx.fillStyle = colour ?? ink.tool;
   ctx.fillText(text, left + 7, top + high / 2 + 0.5);
   ctx.restore();
 }

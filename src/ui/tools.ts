@@ -7,15 +7,26 @@ import { hide, paint } from "./crosshair.ts";
 import { toolIs } from "./doing.ts";
 import { $, el } from "./dom.ts";
 import { keep, measure, showPointAgain } from "./grid.ts";
+import { keyOf, onKeys } from "./keys.ts";
 import { look } from "./layers.ts";
 import { current, onCurrentChange } from "./layout.ts";
 import { selecting } from "./pointer.ts";
 import { measuring, stopMeasuring } from "./ruler.ts";
 import { select } from "./selection.ts";
-import { panes, shown } from "./shown.ts";
+import { page, panes, shown } from "./shown.ts";
+import { drawer, marking, wiring } from "./wiring.ts";
 
-const TOOLS = { select: selecting, measure: measuring } satisfies Record<string, (pane: Pane) => Tool>;
+/** One for sheets selects on a board. */
+const onSheets = (tool: (pane: Pane) => Tool) => (pane: Pane) => (pane === panes.schematic ? tool : selecting)(pane);
+const TOOLS = { select: selecting, measure: measuring, wire: onSheets(wiring), "no-connect": onSheets(marking) } satisfies Record<string, (pane: Pane) => Tool>;
 type Name = keyof typeof TOOLS;
+/** What the status bar says about each. */
+const ABOUT: Record<Name, () => [name: string, hint?: string]> = {
+  select: () => ["Select"],
+  measure: () => ["Measure", "Click two points, or drag from one to the other"],
+  wire: () => [`Draw Wires ${{ square: "at Right Angles", slanted: "with Slants", free: "at Any Angle" }[drawer.bend]}`, ["Click where one begins, turns and ends", ...[["wire-side", "moves the corner"], ["wire-bend", "turns another way"]].flatMap(([id, does]) => (keyOf(id!) ? [`${keyOf(id!)} ${does}`] : []))].join(" · ")],
+  "no-connect": () => ["Mark as Not Connected", "Click a pin, or a mark to take it away"],
+};
 let used: Name = "select";
 
 export function use(name: Name): void {
@@ -34,11 +45,19 @@ export function use(name: Name): void {
     pane.draw();
   }
   document.body.dataset.tool = name;
-  if (name === "measure") toolIs("Measure", "Click two points, or drag from one to the other");
-  else toolIs("Select");
-  $("#measure").setAttribute("aria-pressed", String(name === "measure"));
+  say();
+  for (const b of document.querySelectorAll<HTMLElement>("[data-tool-button]")) b.setAttribute("aria-pressed", String(b.dataset.toolButton === name));
 }
+const say = () => toolIs(...ABOUT[used]());
 use("select");
+onKeys(say);
+/** Has wires turn in the next way. */
+export function switchBend(): void {
+  drawer.switchBend();
+  say();
+}
+/** What changes something can't be used any more. */
+export const stopEditing = (): void => void (page.canEdit || used === "select" || used === "measure" || use("select"));
 /** Turns a tool on, or off again. */
 export const toggle = (name: Name) => use(used === name ? "select" : name);
 

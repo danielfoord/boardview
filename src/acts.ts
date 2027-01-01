@@ -21,9 +21,11 @@ const at = (p: Point) => p.map(tidy).join(" ");
 export const wire = ([a, b]: readonly [Point, Point], bus: boolean) => `(${bus ? "bus" : "wire"} (pts (xy ${at(a)}) (xy ${at(b)})) (stroke (width 0) (type default)) ${id()})`;
 export const junction = (p: Point) => `(junction (at ${at(p)}) (diameter 0) (color 0 0 0 0) ${id()})`;
 
+export const cross = (p: Point) => `(no_connect (at ${at(p)}) ${id()})`;
+
 /** Puts things somewhere else, with all that follows from it. */
 export function placing({ moved, shifted, lines, removed, added, junctions }: Changes, steps: Step[]): Act[] {
-  const acts: Act[] = [{ place: { ids: ids(moved), steps } }];
+  const acts: Act[] = moved.size ? [{ place: { ids: ids(moved), steps } }] : [];
   for (const { from, by } of shifted) acts.push({ place: { ids: [from.id], steps: [{ move: by }] } });
   for (const { from, ends } of lines) acts.push({ points: { id: from.id, points: ends } });
   if (removed.length) acts.push({ remove: { ids: ids(removed) } });

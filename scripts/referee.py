@@ -434,6 +434,31 @@ def judge_anew(program, cli, project):
         return f"{len(parts)} parts on {len(before)} sheet{'s' * (len(before) != 1)} made again from nothing have the same {len(nets)} nets"
 
 
+def judge_wires(cli, folder):
+    """Wires that scripts/wires.mjs drew, dragged and deleted. After each step KiCad has the same pins connected as the page,
+    and an example with all of its wires drawn again has the nets that it had."""
+    states = sorted(p.parent for p in Path(folder).rglob("connected.json"))
+    if not states:
+        raise Fault(f"There is nothing to judge in {folder}")
+
+    def judge(state):
+        said = json.loads((state / "connected.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
+            _, nets = netlist(cli, state / said["sheet"], Path(work) / "nets.xml")
+            if "as" in said:
+                _, before = netlist(cli, state / said["as"] / said["sheet"], Path(work) / "before.xml")
+                return None if nets == before else f"{state.parent.name}, {said['did']}: the nets were {before}, and are {nets}"
+        ours, kicads = ({tuple(sorted(pins)) for pins in all} for all in (said["pins"], [[f"{ref}.{pin}" for ref, pin in net] for net in nets.values()]))
+        if ours != kicads:
+            return f"{state.parent.name}/{state.name}, {said['did']}: the page has {sorted(ours - kicads)} connected, and KiCad {sorted(kicads - ours)}"
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        wrong = [w for w in pool.map(judge, states) if w]
+    if wrong:
+        raise Fault(f"{len(wrong)} of {len(states)} states are connected in another way:\n  " + "\n  ".join(wrong[:12]))
+    return f"in each of {len(states)} states with wires that were drawn, dragged and deleted, the same pins are connected"
+
+
 # What is in title blocks and on papers, with what has to be written in a special way.
 PAGES = [
     ({"name": "A3"}, [["title", 'A "lamp" \\ (made up)'], ["date", "2026-02-03"], ["rev", "A"], ["company", "Lämp & Co"], ["1", "one"], ["4", "four"], ["9", "nine"]]),
@@ -1016,6 +1041,13 @@ def main(program, cli, *folders):
             print(judge_anew(program, cli, Path(folders[1])))
         except Fault as fault:
             print(fault)
+            sys.exit(1)
+        return
+    if folders[0] == "--wires":
+        try:
+            print("ok   ", judge_wires(cli, folders[1]))
+        except Fault as fault:
+            print("WRONG", fault)
             sys.exit(1)
         return
     if folders[0] == "--turned":
