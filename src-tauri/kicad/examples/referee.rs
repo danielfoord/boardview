@@ -60,6 +60,15 @@ fn again(project: &mut Project, path: &Path, name: &str, clipboard: &Path) {
     let pieces = lists(project);
     let own = |f: &File| f.pieces().iter().filter_map(|p| parse(p).ok()).find(|l| l.name() == "uuid").map(|l| format!("/{}", l.atom(1).unwrap().value()));
     let first = project.files().find(|(p, _)| p.ends_with(format!("{name}.kicad_sch"))).and_then(|(_, f)| own(f)).unwrap_or_default();
+    // Where a place ends that this file is used at: with itself, or with a sheet that names it.
+    let called = path.file_name().unwrap().to_string_lossy().into_owned();
+    let mut ends: Vec<String> = project.file(path).and_then(own).into_iter().collect();
+    for sheet in project.files().flat_map(|(_, f)| f.pieces()).filter_map(|p| parse(p).ok()).filter(|l| l.name() == "sheet") {
+        let file = sheet.all("property").find(|p| p.atom(1).is_some_and(|a| a.value() == "Sheetfile")).and_then(|p| p.atom(2));
+        if file.is_some_and(|f| f.value().rsplit('/').next() == Some(&*called)) {
+            ends.extend(sheet.get("uuid").and_then(|u| u.atom(1)).map(|a| format!("/{}", a.value())));
+        }
+    }
     let is_locked = |l: &List| l.get("locked").is_some_and(|l| l.atom(1).is_some_and(|a| a.text == "yes"));
     let members = |l: &List| l.get("members").into_iter().flat_map(|m| (1..).map_while(|n| Some(m.atom(n)?.value().into_owned()))).collect::<Vec<_>>();
     let locked: Vec<String> =
@@ -68,8 +77,8 @@ fn again(project: &mut Project, path: &Path, name: &str, clipboard: &Path) {
     for list in pieces.iter().filter_map(|p| parse(p).ok()) {
         // With a place on a sheet that is used more often, it is on each of them.
         for of in list.get("instances").into_iter().flat_map(|i| i.lists()) {
-            // A file can still have those of a project that it was copied from.
-            let paths = of.all("path").map(|p| p.atom(1).unwrap().value().into_owned()).filter(|p| p.starts_with(&first));
+            // A file can still have those of a project that it was copied from, and of where it was once.
+            let paths = of.all("path").map(|p| p.atom(1).unwrap().value().into_owned()).filter(|p| p.starts_with(&first) && ends.iter().any(|e| p.ends_with(e.as_str())));
             for path in paths {
                 if !sheets.contains(&path) {
                     sheets.push(path);
