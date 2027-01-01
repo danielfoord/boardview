@@ -1,6 +1,6 @@
 //! Copying and pasting. That KiCad reads what comes of it is for the referee to say.
 
-use kicad::{Act, File, Kind, Project, Refused, Step, Target, act, copy, fields, parse, prepare};
+use kicad::{Act, File, Kind, Project, Refused, Step, Target, act, copy, fields, parse, prepare, unit_to_place};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -258,4 +258,65 @@ fn what_isnt_kicads_or_is_for_the_other_kind_is_refused() {
     assert!(on(&board, &wire).contains("from a schematic"));
     assert!(on(&top, "(footprint \"a\" (uuid \"b\"))").contains("from a board"));
     assert!(on(&board, "(kicad_pcb (version 20240101) (gr_line (uuid \"b\")))").contains("another version"));
+}
+
+/// Without one of the three units of U1, which is on the first sheet.
+fn without_a_unit(unit: &str) -> (Project, PathBuf, String) {
+    let (mut project, _, top, _) = lamp();
+    let gone = pieces(&project, &top, "symbol").into_iter().find(|p| p.contains("lamp:BUF2") && p.contains(&format!("\n\t\t(unit {unit})"))).unwrap().to_string();
+    project.change("Delete", |w| act(w, &top, &[Act::Remove { ids: vec![id(&gone)] }])).unwrap();
+    (project, top, gone)
+}
+
+#[test]
+fn another_unit_of_a_part_belongs_to_it() {
+    for unit in [1, 2, 3] {
+        let (mut project, top, gone) = without_a_unit(&unit.to_string());
+        let sheets = [ROOT.to_string()];
+        let to = Target { file: &top, project: "night-light", sheets: &sheets, keep: false };
+        let text = unit_to_place(&project, &to, "U1", unit).unwrap();
+        // It is where a new part is, and knows what it belongs to.
+        assert!(text.starts_with("(lib_symbols\n\t(symbol \"lamp:BUF2\"\n") && text.contains("\n\t(at 0 0 0)\n"), "{text}");
+        let list = parse(&gone).unwrap();
+        let at = [1, 2].map(|n| list.get("at").unwrap().atom(n).unwrap().text.parse().unwrap());
+        let angle = list.get("at").unwrap().atom(3).unwrap().text.parse().unwrap();
+        paste(&mut project, &to, &text, 1, &[Step::Turn { about: [0.0; 2], by: angle }, Step::Move(at)]).unwrap();
+        let back = pieces(&project, &top, "symbol").into_iter().find(|p| id(p).starts_with("00000000-")).unwrap();
+        let same = |piece: &str| {
+            let list = parse(piece).unwrap();
+            let said = |name: &str| list.get(name).map(|l| piece[l.at.clone()].to_string());
+            (["lib_id", "at", "unit", "in_bom", "on_board", "dnp", "instances"].map(said), fields(piece))
+        };
+        assert_eq!(same(back), same(&gone), "unit {unit}");
+        // There is only one of each.
+        assert_eq!(unit_to_place(&project, &to, "U1", unit), Err(Refused::Missing("That unit of U1 is placed already.".into())));
+    }
+    let (project, top, _) = without_a_unit("3");
+    let to = Target { file: &top, project: "night-light", sheets: &[ROOT.into()], keep: false };
+    assert_eq!(unit_to_place(&project, &to, "U1", 4), Err(Refused::Missing("U1 has no such unit.".into())));
+    assert_eq!(unit_to_place(&project, &to, "U9", 1), Err(Refused::Missing("There is no U9 any more.".into())));
+}
+
+#[test]
+fn another_unit_on_a_sheet_that_is_used_twice_belongs_to_the_part_of_each_use() {
+    let (mut project, _, top, channel) = lamp();
+    // A part with its first unit on the sheet, which is two parts.
+    let first = pieces(&project, &top, "symbol").into_iter().find(|p| p.contains("lamp:BUF2")).map(id).unwrap();
+    let text = copy(&project, &top, &[first], ROOT).unwrap();
+    let sheets = [RIGHT.to_string(), LEFT.to_string()];
+    let to = Target { file: &channel, project: "night-light", sheets: &sheets, keep: false };
+    paste(&mut project, &to, &text, 1, &[]).unwrap();
+    let all = |project: &Project| references(project, &channel).into_iter().filter(|(_, r)| r.starts_with('U')).map(|(p, r)| (p == RIGHT, r)).collect::<Vec<_>>();
+    let before = all(&project);
+    assert_eq!(before.iter().map(|(_, r)| &**r).collect::<HashSet<_>>(), HashSet::from(["U2", "U3"]));
+    // Whichever of them is asked for, the other one gets its own as well.
+    let (right, left) = (before.iter().find(|b| b.0).unwrap().1.clone(), before.iter().find(|b| !b.0).unwrap().1.clone());
+    let text = unit_to_place(&project, &to, &right, 2).unwrap();
+    paste(&mut project, &to, &text, 1, &[]).unwrap();
+    assert_eq!(all(&project), [(false, left.clone()), (false, left.clone()), (true, right.clone()), (true, right)]);
+    let turned = [LEFT.to_string(), RIGHT.to_string()];
+    let to = Target { file: &channel, project: "night-light", sheets: &turned, keep: false };
+    let text = unit_to_place(&project, &to, &left, 3).unwrap();
+    paste(&mut project, &to, &text, 1, &[]).unwrap();
+    assert_eq!(all(&project).iter().filter(|(_, r)| *r == left).count(), 3);
 }

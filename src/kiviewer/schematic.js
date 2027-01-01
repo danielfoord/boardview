@@ -472,10 +472,11 @@ function symbolItems(n, part, anchors) {
     pins = [],
     pads = [],
     letters = [],
-    units = new Set();
+    units = new Map();
   for (const sub of all(part, "symbol")) {
     const [, u, s] = sub[1].match(/_(\d+)_(\d+)$/) || [];
-    if (u && u !== "0") units.add(u);
+    if (u && u !== "0")
+      units.set(+u, val(sub, "unit_name") || units.get(+u) || "");
     if ((u && u !== "0" && u !== unit) || (s && s !== "0" && s !== style))
       continue;
     for (const g of sub.slice(2)) {
@@ -583,6 +584,9 @@ function symbolItems(n, part, anchors) {
           // As in the board's file, which leaves out the first sheet.
           symbolId: here.replace(/^\/[^/]*/, "") + "/" + val(n, "uuid"),
           uuid: val(n, "uuid"),
+          symbol: id,
+          unit: +unit,
+          units: [...units].sort(([a], [b]) => a - b),
           footprint: p.Footprint,
           pads,
           properties: [

@@ -32,3 +32,10 @@ export function through(steps: readonly Step[]): (p: Point) => Point {
   const [a, b, c, d, e, f] = matrixOf(steps);
   return ([x, y]) => [tidy(a * x + c * y + e), tidy(b * x + d * y + f)];
 }
+
+/** The same turns and mirrors for something that is `by` away. */
+export const elsewhere = (steps: readonly Step[], by: Point): Step[] =>
+  steps.map((s) => {
+    const there = ([x, y]: Point): Point => [tidy(x + by[0]), tidy(y + by[1])];
+    return "turn" in s ? { turn: { ...s.turn, about: there(s.turn.about) } } : "mirror" in s ? { mirror: { ...s.mirror, about: there(s.mirror.about) } } : s;
+  });

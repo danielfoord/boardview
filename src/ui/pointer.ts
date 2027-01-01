@@ -12,7 +12,7 @@ import { begin } from "./doing.ts";
 import { showPoint } from "./grid.ts";
 import { hiddenOf } from "./layers.ts";
 import { current } from "./layout.ts";
-import { carryTo, dragging, holds, letGo, paint, putDown, stepBack } from "./mover.ts";
+import { mover, paint } from "./mover.ts";
 import { select, showSheet } from "./selection.ts";
 import { canSelect, page, panes, shown } from "./shown.ts";
 
@@ -55,7 +55,7 @@ function grab(pane: Pane, from: Pointer): Drag | null {
     if (!piece || !(doc.schematic || LOOSE.test(piece.kind))) return null;
     select(grouped(pane, [first!]), pane);
   }
-  return dragging(pane, piecesOf(doc, shown.selection), from);
+  return mover.dragging(pane, piecesOf(doc, shown.selection), from);
 }
 
 export function selecting(pane: Pane): Tool {
@@ -63,7 +63,7 @@ export function selecting(pane: Pane): Tool {
   return {
     click(p, double) {
       const doc = pane.doc!, { at: q, tolerance, shift } = p;
-      if (holds(pane)) return putDown(pane, p);
+      if (mover.holds(pane)) return mover.putDown(pane, p);
       if (box) {
         box.to = q;
         return takeBox(shift);
@@ -84,7 +84,7 @@ export function selecting(pane: Pane): Tool {
       select(found[(now + 1) % found.length] ?? [], pane);
     },
     hover(p) {
-      if (holds(pane)) return carryTo(pane, p);
+      if (mover.holds(pane)) return mover.carryTo(pane, p);
       showPoint(p?.at ?? null, p && box?.pane === pane ? box.from : null);
       if (!p || !box || box.drag || box.pane !== pane) return;
       box.to = p.at;
@@ -92,7 +92,7 @@ export function selecting(pane: Pane): Tool {
     },
     drag(from) {
       if (!page.canEdit) return null;
-      if (holds(pane)) return { move: (p) => carryTo(pane, p), end: (p) => putDown(pane, p), cancel: letGo };
+      if (mover.holds(pane)) return { move: (p) => mover.carryTo(pane, p), end: (p) => mover.putDown(pane, p), cancel: () => void mover.letGo() };
       const held = from.shift ? null : grab(pane, from);
       if (held) return held;
       const mine = (box = { pane, from: from.at, to: from.at, drag: true });
@@ -124,7 +124,7 @@ export function selecting(pane: Pane): Tool {
         ctx.setLineDash([]);
       }
     },
-    cancel: () => stepBack() || dropBox(),
+    cancel: () => mover.stepBack() || dropBox(),
   };
 }
 

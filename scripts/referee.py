@@ -391,6 +391,49 @@ def judge_sheets(program, cli, base, sheet, nets, work):
         compare(f"{path.relative_to(ours)} turned", text, read(path))
 
 
+def as_kicads(text, board=False):
+    """KiCad puts its own name there. Its schematic editor says this about fonts in the first sheet, and kicad-cli never does."""
+    text = text.replace('(generator "boardview")', f'(generator "{"pcbnew" if board else "eeschema"}")', 1)
+    return text if board else text.replace("\t(embedded_fonts no)\n", "")
+
+
+# Some of KiCad's own examples have two thousand parts. Placing each by itself would take longer than all the rest.
+MOST_ANEW = 400
+
+
+def is_small(project):
+    return sum(path.read_text(encoding="utf-8", errors="replace").count("(lib_id ") for path in kinds(project.parent, ".kicad_sch")) <= MOST_ANEW
+
+
+def judge_anew(program, cli, project):
+    """The schematic made again from nothing. The parts have to be the same, and the nets."""
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
+        work = Path(work)
+        base, ours = work / "base", work / "ours"
+        for path in project.parent.rglob("*"):
+            if path.is_file() and (path.suffix in FILES or path.name.endswith("-lib-table") or path.suffix == ".kicad_sym"):
+                to = base / path.relative_to(project.parent)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, to)
+        # What it changes in a sheet from an older KiCad settles the second time.
+        save_sheets(cli, base)
+        save_sheets(cli, base)
+        ours.mkdir()
+        run(program, "--anew", base / project.name, ours)
+        (parts, nets), (now, now_nets) = (netlist(cli, folder / project.with_suffix(".kicad_sch").name, work / f"{folder.name}.xml") for folder in (base, ours))
+        # Everything has an id of its own.
+        known = lambda all: {ref: (value, units) for ref, (value, _, units) in all.items()}
+        if known(parts) != known(now):
+            raise Fault(f"KiCad's netlist has other parts once it is made again: {sorted(known(parts).items() ^ known(now).items())[:6]}")
+        if nets != now_nets:
+            raise Fault(f"KiCad's netlist has other nets once it is made again: {[n for n in {**nets, **now_nets} if nets.get(n) != now_nets.get(n)][:6]}")
+        before = {p: read(p) for p in kinds(ours, ".kicad_sch")}
+        save_sheets(cli, ours)
+        for path, text in before.items():
+            compare(path.relative_to(ours), as_kicads(text), as_kicads(read(path)))
+        return f"{len(parts)} parts on {len(before)} sheet{'s' * (len(before) != 1)} made again from nothing have the same {len(nets)} nets"
+
+
 # What is in title blocks and on papers, with what has to be written in a special way.
 PAGES = [
     ({"name": "A3"}, [["title", 'A "lamp" \\ (made up)'], ["date", "2026-02-03"], ["rev", "A"], ["company", "Lämp & Co"], ["1", "one"], ["4", "four"], ["9", "nine"]]),
@@ -426,10 +469,7 @@ def judge_project(program, cli, project=None):
             for path, text in before.items():
                 if path.suffix == ".kicad_pro" and json.loads(text) != json.loads(read(path)):
                     raise Fault(f"KiCad changed the settings of {what}")
-                # KiCad puts its own name there. Its schematic editor says this about fonts in the first sheet, and kicad-cli never does.
-                fonts = "" if path == board else "\t(embedded_fonts no)\n"
-                ours, kicads = text.replace('(generator "boardview")', f'(generator "{"pcbnew" if path == board else "eeschema"}")', 1), read(path)
-                compare(f"{path.name} of {what}", *(t.replace(fonts, "") if fonts else t for t in (ours, kicads)))
+                compare(f"{path.name} of {what}", *(as_kicads(t, path == board) for t in (text, read(path))))
 
         # kicad-cli finds the settings by the name of the sheet that it is given.
         board, sheet = (settings.with_suffix(e) for e in (".kicad_pcb", ".kicad_sch"))
@@ -971,6 +1011,13 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
+    if folders[0] == "--anew":
+        try:
+            print(judge_anew(program, cli, Path(folders[1])))
+        except Fault as fault:
+            print(fault)
+            sys.exit(1)
+        return
     if folders[0] == "--turned":
         try:
             with tempfile.TemporaryDirectory() as work:
@@ -1002,6 +1049,7 @@ def main(program, cli, *folders):
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         others = {"a new project": pool.submit(start, "--project")} | {f"{p.stem} with other sheets": pool.submit(start, "--project", p) for p in projects if p.with_suffix(".kicad_sch").exists()}
+        others |= {f"{p.stem} from nothing": pool.submit(start, "--anew", p) for p in projects if p.with_suffix(".kicad_sch").exists() and is_small(p)}
         others |= {"turned.kicad_pcb": pool.submit(start, "--turned", Path(__file__).parents[1] / "src-tauri/kicad/tests/turned.kicad_pcb"), "placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0

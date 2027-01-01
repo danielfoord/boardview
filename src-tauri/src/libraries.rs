@@ -403,7 +403,9 @@ pub fn remove_library(watch: State<Watch>, projects: State<Projects>, project: P
 pub fn find_parts(app: AppHandle, libraries: State<Libraries>, projects: State<Projects>, project: PathBuf, what: What, words: String, wanted: Option<Wanted>) -> Answer {
     let (places, open) = (places(&app), projects.libraries(&project));
     let all = libraries.all(&places, &project, what, &open);
-    let recent = if words.trim().is_empty() && wanted.is_none() { recent(&settings::parts(&app), what, &all) } else { vec![] };
+    let power = wanted.as_ref().is_some_and(|w| w.power);
+    let mut recent = if words.trim().is_empty() && (wanted.is_none() || power) { recent(&settings::parts(&app), what, &all) } else { vec![] };
+    recent.retain(|r| !power || !r.part.kind.is_empty());
     Answer { result: find::find(&all, &words, wanted.as_ref(), MOST), recent, reading: libraries.reading.load(Ordering::Acquire) }
 }
 
@@ -451,10 +453,21 @@ pub struct Part {
     /// Or pads.
     pins: usize,
     units: usize,
+    /// "global" or "local" if it is for a net, which has the name `net`.
+    power: String,
+    net: String,
     fields: Vec<(String, String)>,
 }
 
-/// Takes a part out of its library. `footprint` is the one that a symbol is to have.
+/// What a symbol is to have instead of its own.
+#[derive(Default)]
+struct Own {
+    footprint: Option<String>,
+    /// Of one that is for a net.
+    net: Option<String>,
+}
+
+/// Takes a part out of its library. `footprint` is the one that a symbol is to have, and `net` the net that one is for.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 pub fn part(
@@ -466,13 +479,14 @@ pub fn part(
     library: String,
     name: String,
     footprint: Option<String>,
+    net: Option<String>,
 ) -> Result<Part, String> {
     let (places, open) = (places(&app), projects.libraries(&project));
-    libraries.part(&places, &project, &open, what, (&library, &name), footprint)
+    libraries.part(&places, &project, &open, what, (&library, &name), Own { footprint, net })
 }
 
 impl Libraries {
-    fn part(&self, places: &Places, project: &Path, open: &OpenFiles, what: What, (library, name): (&str, &str), footprint: Option<String>) -> Result<Part, String> {
+    fn part(&self, places: &Places, project: &Path, open: &OpenFiles, what: What, (library, name): (&str, &str), Own { footprint, net }: Own) -> Result<Part, String> {
         let all = listed(places, project, what, open);
         let it = all.iter().find(|l| l.name == library).ok_or_else(|| format!("There is no library {library}."))?;
         let path = it.path.as_ref().ok_or_else(|| it.problems.join("\n"))?;
@@ -482,18 +496,29 @@ impl Libraries {
                 let files = self.symbol_files(path, open)?;
                 let whole = kicad::whole_symbol(&files.iter().collect::<Vec<_>>(), name).map_err(|e| e.to_string())?;
                 let it = kicad::symbols([&File::read(Kind::Symbols, format!("(kicad_symbol_lib {})", &*whole)).map_err(|e| e.to_string())?]).pop().ok_or_else(missing)?;
-                let set = footprint.into_iter().map(|f| ("Footprint".to_string(), f)).collect::<HashMap<_, _>>();
+                let value = || kicad::fields(&whole).into_iter().find(|(n, _)| n == "Value").map(|(_, v)| v).unwrap_or_default();
+                let net = if it.power { net.unwrap_or_else(value) } else { String::new() };
+                let own = it.power.then(|| ("Value".to_string(), net.clone()));
+                let set = footprint.clone().into_iter().map(|f| ("Footprint".to_string(), f)).chain(own).collect::<HashMap<_, _>>();
                 let text = kicad::symbol_to_place(&whole, library, 1, &set).map_err(|e| e.to_string())?;
-                let footprint = set.into_values().next().unwrap_or(it.footprint);
+                let power = if it.local {
+                    "local"
+                } else if it.power {
+                    "global"
+                } else {
+                    ""
+                };
                 Ok(Part {
                     text,
                     about: it.about,
                     keywords: it.keywords,
                     datasheet: it.datasheet,
-                    footprint,
+                    footprint: footprint.unwrap_or(it.footprint),
                     filters: it.filters,
                     pins: it.pins,
                     units: it.units,
+                    power: power.into(),
+                    net,
                     fields: it.fields,
                 })
             }
@@ -509,7 +534,19 @@ impl Libraries {
                 };
                 let it = kicad::footprint(name, &text).map_err(|e| e.to_string())?;
                 let text = kicad::footprint_to_place(&text, library, name).map_err(|e| e.to_string())?;
-                Ok(Part { text, about: it.about, keywords: it.tags, datasheet: String::new(), footprint: String::new(), filters: vec![], pins: it.pads, units: 1, fields: vec![] })
+                Ok(Part {
+                    text,
+                    about: it.about,
+                    keywords: it.tags,
+                    datasheet: String::new(),
+                    footprint: String::new(),
+                    filters: vec![],
+                    pins: it.pads,
+                    units: 1,
+                    power: String::new(),
+                    net: String::new(),
+                    fields: vec![],
+                })
             }
         }
     }
@@ -663,7 +700,9 @@ mod tests {
     #[test]
     fn a_part_is_taken_out_of_its_library_with_the_footprint_that_was_chosen() {
         let desk = desk("part");
-        let part = |what, name: (&str, &str), footprint: Option<&str>| desk.libraries.part(&desk.places, &desk.project, &OpenFiles::new(), what, name, footprint.map(Into::into));
+        let part = |what, name: (&str, &str), footprint: Option<&str>| {
+            desk.libraries.part(&desk.places, &desk.project, &OpenFiles::new(), what, name, Own { footprint: footprint.map(Into::into), ..Own::default() })
+        };
         let r = part(What::Symbols, ("Device", "R"), None).unwrap();
         assert!(r.text.contains("(lib_id \"Device:R\")") && r.footprint.is_empty());
         assert_eq!(part(What::Footprints, ("R", "R_0805"), None).unwrap().text.trim(), "(footprint \"R:R_0805\")");
@@ -671,6 +710,29 @@ mod tests {
         assert_eq!(why(What::Symbols, ("Device", "X")), "There is no symbol X in the library.");
         assert_eq!(why(What::Footprints, ("R", "../R.pretty/R_0805")), "There is no ../R.pretty/R_0805 in R.");
         assert_eq!(why(What::Footprints, ("Nobody", "R")), "There is no library Nobody.");
+        std::fs::remove_dir_all(&desk.dir).unwrap();
+    }
+
+    #[test]
+    fn a_symbol_for_a_net_gets_the_name_of_the_net_and_says_how_far_it_goes() {
+        let desk = desk("net");
+        let supply = |name: &str, kind: &str| format!("(symbol \"{name}\" (power {kind}) (property \"Reference\" \"#PWR\" (at 0 0 0)) (property \"Value\" \"GND\" (at 0 0 0)))");
+        let text =
+            format!("(kicad_symbol_lib (version 20251024) {} {} (symbol \"R\" (property \"Value\" \"R\" (at 0 0 0))))", supply("GND", "global"), supply("GND_Sheet", "local"));
+        std::fs::write(desk.dir.join("kicad/symbols/Device.kicad_sym"), text).unwrap();
+        let part = |name, net: Option<&str>| {
+            desk.libraries.part(&desk.places, &desk.project, &OpenFiles::new(), What::Symbols, ("Device", name), Own { net: net.map(Into::into), ..Own::default() }).unwrap()
+        };
+        // The value of the symbol that is placed, which comes after its own in the library.
+        let value = |p: &Part| p.text.rsplit("(property \"Value\" \"").next().unwrap().split('"').next().unwrap().to_string();
+        let (own, other, local) = (part("GND", None), part("GND", Some("VLAMP")), part("GND_Sheet", None));
+        assert_eq!((&*own.power, &*own.net, value(&own)), ("global", "GND", "GND".into()));
+        assert_eq!((&*other.power, &*other.net, value(&other)), ("global", "VLAMP", "VLAMP".into()));
+        assert!(other.text.contains("(lib_id \"Device:GND\")"), "it is still that symbol: {}", other.text);
+        assert_eq!((&*local.power, &*local.net), ("local", "GND"));
+        // A net means nothing for one that isn't for a net.
+        let r = part("R", Some("VLAMP"));
+        assert_eq!((&*r.power, &*r.net, r.text.contains("VLAMP")), ("", "", false));
         std::fs::remove_dir_all(&desk.dir).unwrap();
     }
 

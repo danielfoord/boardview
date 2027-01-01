@@ -13,6 +13,9 @@
 //! `referee --project <a.kicad_pro> <steps.json>` makes that project if it isn't there, and changes its sheets and their pages. It says
 //! which sheets there are then.
 //!
+//! `referee --anew <a.kicad_pro> <folder>` makes that project in another folder from nothing: its parts are placed one by one, from
+//! their libraries.
+//!
 //! `referee --update <job.json>` compares the parts in files with libraries, and brings them up to date with others.
 
 use kicad::{
@@ -497,6 +500,145 @@ fn project(settings: &Path, steps: &[Value]) {
     }
 }
 
+/// What has to be said of a part that was placed, for it to be as another one.
+fn steps_to(list: &List) -> Vec<Step> {
+    let at = |n| list.get("at").and_then(|a| a.atom(n)).map_or(0.0, |a| a.text.parse::<f64>().unwrap());
+    let mirrored = list.get("mirror").and_then(|m| m.atom(1)).map(|a| Step::Mirror { about: [0.0; 2], down: a.text == "x" });
+    [Step::Turn { about: [0.0; 2], by: at(3) }].into_iter().chain(mirrored).chain([Step::Move([at(1), at(2)])]).collect()
+}
+
+/// Draws the schematic of a project again, in a new one. What there is no tool for yet is put there as it is.
+fn anew(from: &Path, folder: &Path) {
+    let (home, name) = (from.parent().unwrap(), from.file_stem().unwrap().to_str().unwrap());
+    let (settings, mut old, mut project) = (folder.join(from.file_name().unwrap()), Project::default(), Project::default());
+    walk(home, &mut old);
+    old.open(from, File::read(Kind::Project, std::fs::read_to_string(from).unwrap()).unwrap());
+    for (ending, text) in kicad::new_project(name, "b0a2d71e-0000-4000-8000-00000000abcd") {
+        let path = settings.with_extension(ending);
+        std::fs::write(&path, &text).unwrap();
+        project.open(&path, File::read(Kind::of(ending).unwrap(), text).unwrap());
+    }
+    let mut count = 0u64;
+    let mut new_id = || {
+        count += 1;
+        format!("b0a2d71e-0000-4000-8002-{count:012x}")
+    };
+    let value = |l: &List, name: &str| l.get(name).and_then(|n| n.atom(1)).map(|a| a.value().into_owned());
+    let there = |path: &Path| folder.join(path.strip_prefix(home).unwrap());
+    let pieces = |project: &Project, path: &Path, kind: &str| -> Vec<Text> {
+        project.file(path).unwrap().pieces().iter().filter(|p| parse(p).is_ok_and(|l| l.name() == kind)).cloned().collect()
+    };
+    let mut put = |project: &mut Project, path: &Path, text: &str, steps: Vec<Step>| {
+        let sheets: Vec<String> = kicad::tree(&settings, project.files()).into_iter().filter(|s| s.file == path).map(|s| s.path).collect();
+        let to = Target { file: path, project: name, sheets: &sheets, keep: false };
+        let text = prepare(project, text, &to, 1, &mut new_id).unwrap_or_else(|e| panic!("{e}")).remove(0);
+        project.change("place", |w| act(w, path, &[Act::Paste { text, steps }])).unwrap_or_else(|e| panic!("{e}"));
+    };
+
+    // The sheets, from the first one down.
+    let all = kicad::tree(from, old.files());
+    let mut files: Vec<&Path> = Vec::new();
+    all.iter().for_each(|s| {
+        if !files.contains(&&*s.file) {
+            files.push(&s.file)
+        }
+    });
+    for (n, path) in files.iter().enumerate().skip(1) {
+        let text = format!(
+            "(kicad_sch (version {}) (generator \"boardview\") (generator_version \"10.0\") (uuid \"b0a2d71e-0000-4000-8003-{n:012x}\") (paper \"A4\") (lib_symbols))",
+            Kind::Sheet.version()
+        );
+        project.open(&there(path), File::read(Kind::Sheet, tidy(&text, 0).unwrap() + "\n").unwrap());
+    }
+    let mut others = 0u64;
+    let mut more = || {
+        others += 1;
+        format!("b0a2d71e-0000-4000-8004-{others:012x}")
+    };
+    for s in all.iter().filter(|s| s.on.is_none() && s.file != files[0]) {
+        project.change("sheet", |w| kicad::add_sheet(w, &settings, &s.name, &there(&s.file), &mut more)).unwrap();
+    }
+    for path in &files {
+        for sheet in pieces(&old, path, "sheet") {
+            put(&mut project, &there(path), &format!("(kicad_sch (version {}) {})", Kind::Sheet.version(), &*sheet), vec![]);
+        }
+    }
+
+    // The parts: of each the first unit from its library, and then the others.
+    let library = |id: &str, variant: Option<String>, on: &Path| -> Text {
+        let (library, own) = id.split_once(':').unwrap();
+        let found = old.files().find(|(p, f)| f.kind() == Kind::Symbols && p.file_stem().is_some_and(|s| s == library));
+        found.and_then(|(_, f)| kicad::whole_symbol(&[f], own).ok()).filter(|_| variant.is_none()).unwrap_or_else(|| {
+            // What the sheet has of it. That can be another one than the library has, with a name of its own.
+            let called = variant.as_deref().unwrap_or(id);
+            let copies = pieces(&old, on, "lib_symbols").remove(0);
+            let list = parse(&copies).unwrap();
+            let copy = list.all("symbol").find(|s| s.atom(1).unwrap().value() == called).unwrap_or_else(|| panic!("there is no {called}"));
+            let units = variant.as_ref().map_or_else(String::new, |v| format!("(symbol \"{}_", v.rsplit(':').next().unwrap()));
+            let text = copies[copy.at.clone()].replacen(&format!("\"{called}\""), &format!("\"{own}\""), 1);
+            Text::from(if units.is_empty() { text } else { text.replace(&units, &format!("(symbol \"{own}_")) })
+        })
+    };
+    let paths = |l: &List| -> Vec<(String, String)> {
+        let all = l.get("instances").into_iter().flat_map(|i| i.all("project")).flat_map(|p| p.all("path"));
+        all.map(|p| (p.atom(1).unwrap().value().into_owned(), value(p, "reference").unwrap())).collect()
+    };
+    for path in &files {
+        let used: Vec<&str> = all.iter().filter(|s| s.file == *path).map(|s| &*s.path).collect();
+        let to = there(path);
+        let mut parts: Vec<(Vec<String>, usize, Text)> = pieces(&old, path, "symbol")
+            .into_iter()
+            .map(|piece| {
+                let list = parse(&piece).unwrap();
+                let called = paths(&list);
+                let own = used.iter().map(|u| called.iter().find(|(p, _)| p == u).unwrap().1.clone()).collect();
+                let unit = value(&list, "unit").map_or(1, |u| u.parse().unwrap());
+                drop(list);
+                (own, unit, piece)
+            })
+            .collect();
+        parts.sort_by(|a, b| kicad::natural(&a.0[0], &b.0[0]).then(a.1.cmp(&b.1)));
+        for (own, unit, piece) in parts {
+            let list = parse(&piece).unwrap();
+            let sheets: Vec<String> = kicad::tree(&settings, project.files()).into_iter().filter(|s| s.file == to).map(|s| s.path).collect();
+            let target = Target { file: &to, project: name, sheets: &sheets, keep: false };
+            let text = kicad::unit_to_place(&project, &target, &own[0], unit).unwrap_or_else(|_| {
+                let id = value(&list, "lib_id").unwrap();
+                kicad::symbol_to_place(&library(&id, value(&list, "lib_name"), path), id.split_once(':').unwrap().0, unit, &HashMap::new()).unwrap()
+            });
+            let before: Vec<String> = pieces(&project, &to, "symbol").iter().filter_map(|p| value(&parse(p).unwrap(), "uuid")).collect();
+            put(&mut project, &to, &text, steps_to(&list));
+            let new = pieces(&project, &to, "symbol").into_iter().find(|p| !before.contains(&value(&parse(p).unwrap(), "uuid").unwrap())).unwrap();
+            let (new_list, id) = (parse(&new).unwrap(), value(&parse(&new).unwrap(), "uuid").unwrap());
+            let place = |l: &List, text: &str| (text[l.get("at").unwrap().at.clone()].to_string(), value(l, "mirror"));
+            assert_eq!(place(&new_list, &new), place(&list, &piece), "{own:?} is somewhere else");
+            let (has, sets) = (kicad::fields(&new), kicad::fields(&piece).into_iter().filter(|(n, _)| n != "Reference"));
+            let sets: Vec<_> = sets
+                .filter(|s| !has.contains(s))
+                .map(|(field, value)| serde_json::from_value(serde_json::json!({"ids": [&id], "field": field, "value": value})).unwrap())
+                .collect();
+            if !sets.is_empty() {
+                project.change("fields", |w| set_fields(w, &sets, &mut more)).unwrap();
+            }
+            let is: Vec<String> = sheets.iter().map(|s| paths(&new_list).into_iter().find(|(p, _)| p == s).unwrap().1).collect();
+            // By way of others, since one can have what the other is to get.
+            let others: Vec<_> = is.iter().zip(&own).enumerate().filter(|(_, (a, b))| a != b).map(|(n, (was, wanted))| (was.clone(), format!("{wanted}X{n}"), wanted)).collect();
+            for (from, to) in others.iter().map(|(was, between, _)| (was, between)).chain(others.iter().map(|(_, between, wanted)| (between, *wanted))) {
+                project.change("reference", |w| set_reference(w, from, to, None)).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
+            }
+        }
+        let rest = ["wire", "bus", "bus_entry", "junction", "no_connect", "label", "global_label", "hierarchical_label", "netclass_flag"];
+        let rest: Vec<String> = rest.iter().flat_map(|kind| pieces(&old, path, kind)).map(|p| p.to_string()).collect();
+        if !rest.is_empty() {
+            project.change("the rest", |w| act(w, &to, &[Act::Add { pieces: rest }])).unwrap();
+        }
+    }
+    for path in project.unsaved() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, project.file(path).unwrap().to_string()).unwrap();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match &*args[1] {
@@ -504,6 +646,7 @@ fn main() {
         "--footprints" => return footprints(&args[2], &args[3], args[4].parse().unwrap()),
         "--packages" => return packages(&args[2]),
         "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
+        "--anew" => return anew(Path::new(&args[2]), Path::new(&args[3])),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),
         _ => {}
     }

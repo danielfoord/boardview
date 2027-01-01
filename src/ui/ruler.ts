@@ -6,7 +6,8 @@ import type { Doc } from "../types.ts";
 import { between } from "../units.ts";
 import { measure, showPoint } from "./grid.ts";
 import { page, panes } from "./shown.ts";
-import { caption, mark, type Snapped, snapped } from "./snap.ts";
+import { caption, mark, snapped } from "./snap.ts";
+import type { Snapped } from "../snap.ts";
 
 /** `done` once the second point is set. It stays until the next one begins. */
 let line: { pane: Pane; doc: Doc; from: Snapped; to: Snapped; done: boolean } | null = null;

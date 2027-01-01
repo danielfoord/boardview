@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { follow, type Followed, type Line, type Spot, Wiring, wiringOf } from "./follow.ts";
+import { contacts, follow, type Followed, type Line, type Spot, Wiring, wiringOf } from "./follow.ts";
 import { openProject } from "./project.ts";
 import type { Doc, Piece, Point } from "./types.ts";
 
@@ -91,4 +91,24 @@ test("what was connected stays connected, wherever something is moved to, and no
     }
   }
   assert.ok(tried >= 100 && landed < tried / 2, `${landed} of ${tried}`);
+});
+
+test("what is put somewhere connects where its pins touch a pin, a wire or a label, and nowhere else", () => {
+  const night = docs.find((d) => d.name.includes("night-light"))!, there = wiringOf(night), none = new Set<Piece>();
+  const part = [...night.pieces.values()].find((p) => p.ref === "C1")!, pins = [...there.things].filter((t): t is Spot => t.from === part).map((t) => t.at), [pin] = pins;
+  const at = (to: Point) => contacts(there, { pieces: [part], to: ([x, y]) => plain([x + to[0] - pin![0], y + to[1] - pin![1]]) }, none).map(key);
+  const wires = [...there.things].filter((t): t is Line => isLine(t) && !t.bus), [first] = wires;
+  const middle = plain([(first!.ends[0][0] + first!.ends[1][0]) / 2, (first!.ends[0][1] + first!.ends[1][1]) / 2]);
+  for (const place of [first!.ends[0], middle, ...[...there.things].filter((t): t is Spot => !isLine(t) && t.kind === "label").map((t) => t.at)]) assert.ok(at(place).includes(key(place)), key(place));
+  // Where there is nothing.
+  assert.deepEqual(at([10.16, 10.16]), []);
+  // It is connected where it is, but not to what goes along.
+  assert.equal(at(pin!).length, pins.length);
+  assert.deepEqual(contacts(there, { pieces: [part], to: (p) => p }, new Set([...there.things].map((t) => t.from!))), []);
+});
+
+test("wires that only cross aren't connected, and one that ends on another is", () => {
+  const wire = (id: string, a: Point, b: Point) => ({ id, kind: "wire", locked: false, items: [{ points: [a, b] }] }) as unknown as Piece;
+  const there = wiringOf({ pieces: new Map([["a", wire("a", [0, 0], [10, 0])]]) } as unknown as Doc), put = (a: Point, b: Point) => contacts(there, { pieces: [wire("b", a, b)], to: (p) => p }, new Set());
+  assert.deepEqual([put([5, -5], [5, 5]), put([5, 0], [5, 5]), put([10, -5], [10, 5]), put([12, -5], [12, 5])], [[], [[5, 0]], [[10, 0]], []]);
 });
