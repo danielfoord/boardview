@@ -1,6 +1,7 @@
 // Edits of the project in front, and saving them. Rust makes them and says what has changed, and the drawings follow.
 
 import { invoke } from "@tauri-apps/api/core";
+import type { Act } from "../acts.ts";
 import { listed } from "../parts.ts";
 import { openProject, type Patch } from "../project.ts";
 import { ask } from "./ask.ts";
@@ -33,7 +34,13 @@ async function edit(tab: Tab, command: string, args: Record<string, unknown>): P
   }
 }
 
-function run(tab: Tab, command: string, args: Record<string, unknown> = {}): Promise<void> {
+let finish = async (): Promise<void> => {};
+/** What was begun with the arrow keys is done before anything else is. */
+export const onOtherEdit = (then: typeof finish): void => void (finish = then);
+export const finished = (): Promise<void> => finish();
+
+async function run(tab: Tab, command: string, args: Record<string, unknown> = {}): Promise<void> {
+  if (command !== "act") await finish();
   return inTurn(tab, async () => {
     if (!tab.files) return notice("Nothing can be edited until every file of the project can be read.", tab);
     // The changes are to the user's version.
@@ -56,6 +63,9 @@ function run(tab: Tab, command: string, args: Record<string, unknown> = {}): Pro
   });
 }
 
+/** `name` is what it is called, to undo it. */
+export const act = (tab: Tab, name: string, file: string, acts: Act[]): Promise<void> => run(tab, "act", { name, file, acts });
+
 onFieldChange((tab, change) => void run(tab, "set_part_field", { ...change }));
 
 export const undo = () => void run(shown, "undo");
@@ -77,8 +87,9 @@ $("#not-now").addEventListener("click", () => {
 
 /** Whether everything is saved now. If not, the tab says why. */
 export async function save(tab = shown): Promise<boolean> {
-  // What is still being typed belongs to it.
+  // What is still being typed belongs to it, and what the arrow keys began.
   if (tab === shown) (document.activeElement as HTMLElement | null)?.blur();
+  await finish();
   await inTurn(tab, async () => {
     const { unsaved } = tab.status;
     if (!unsaved.length) return;

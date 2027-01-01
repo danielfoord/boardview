@@ -105,7 +105,8 @@ export function eachPiece(root, doc, read) {
     if (!id || doc.pieces.has(id)) id = (id ?? "") + "#" + index;
     if (n[0] === "group") {
       const members = n.find((e) => e[0] === "members") || [];
-      groups.push({ id, members: members.slice(1) });
+      const locked = value("locked") === "yes";
+      groups.push({ id, members: members.slice(1), locked });
     }
     const items = doc.items.slice(first);
     if (!items.length) return;
@@ -114,7 +115,10 @@ export function eachPiece(root, doc, read) {
       kind: n[0],
       locked: value("locked") === "yes" || n.includes("locked"),
       items,
-      ...(list("at") && { at: list("at").slice(1, 3).map(Number) }),
+      ...(list("at") && {
+        at: list("at").slice(1, 3).map(Number),
+        angle: Number(list("at")[3] ?? 0) || 0,
+      }),
       ...(doc.parts.length > parts && { ref: doc.parts.at(-1).ref }),
     };
     for (const i of items) i.from = piece;
@@ -125,9 +129,12 @@ export function eachPiece(root, doc, read) {
   const everyone = new Map(groups.map((g) => [g, []]));
   for (const piece of doc.pieces.values()) {
     let group = inside.get(piece.id);
-    for (let deep = 0; deep < 20 && inside.has(group?.id); deep++)
+    for (let deep = 0; deep < 20 && inside.has(group?.id); deep++) {
+      piece.locked ||= group.locked;
       group = inside.get(group.id);
+    }
     if (!group) continue;
+    piece.locked ||= group.locked;
     piece.group = everyone.get(group);
     piece.group.push(piece.id);
   }

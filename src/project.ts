@@ -118,7 +118,7 @@ export async function openProject(path: string, from: Read | Files): Promise<Pro
       return null;
     }
     try {
-      return Object.assign(readDesign(root, leaf(file)) as unknown as Raw, { path: file, title: "Board", depth: 0, pageNumber: "" });
+      return Object.assign(readDesign(root, leaf(file)) as unknown as Raw, { file, path: file, title: "Board", depth: 0, pageNumber: "" });
     } catch (e) {
       problem(leaf(file), e);
       return null;
@@ -138,7 +138,7 @@ export async function openProject(path: string, from: Read | Files): Promise<Pro
       if (inside.length || !/No such file|cannot find/i.test(String(e))) problem(leaf(file), e);
       return;
     }
-    Object.assign(doc, { path: at, title, depth: inside.length });
+    Object.assign(doc, { file, path: at, title, depth: inside.length });
     sheets.push(doc);
     const number = page ?? (inside.length ? undefined : doc.pages.get("")) ?? String(sheets.length);
     Object.assign(doc, { pageNumber: number });

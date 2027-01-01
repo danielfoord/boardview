@@ -7,7 +7,7 @@ import { hintsOf } from "../names.ts";
 import { listed as namesOf } from "../parts.ts";
 import { ask, dialogOpen } from "./ask.ts";
 import { $, el } from "./dom.ts";
-import { save } from "./edit.ts";
+import { finished, save } from "./edit.ts";
 import { field } from "./finder.ts";
 import { flip, showLayout } from "./layout.ts";
 import { load, showProject } from "./load.ts";
@@ -97,6 +97,7 @@ export function activate(tab: Tab): void {
 
 /** Whether the tabs may go: they have nothing that isn't saved, or the user has said what to do with it. */
 async function mayClose(closing: Tab[]): Promise<boolean> {
+  await finished();
   const unsaved = closing.filter((t) => t.status.unsaved.length);
   if (!unsaved.length) return true;
   const answer = await ask(`Save the changes to ${namesOf(unsaved.map(nameOf))}?`, "Without that, the changes since the last save will be lost.", { close: "Don’t Save", save: "Save" });

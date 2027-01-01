@@ -3,14 +3,15 @@
 import { INK } from "../colours.ts";
 import { joined } from "../joined.ts";
 import type { Box4 } from "../outline.ts";
-import type { Pane, Tool } from "../pane.ts";
+import type { Drag, Pane, Pointer, Tool } from "../pane.ts";
 import { at, blockAt, everything, inArea, type Ways } from "../pick.ts";
-import { added, equal, toggled, withGroups } from "../select.ts";
+import { added, equal, piecesOf, thing, toggled, withGroups } from "../select.ts";
 import type { Point, Selection } from "../types.ts";
 import { step, there } from "./crosshair.ts";
 import { showPoint } from "./grid.ts";
 import { hiddenOf } from "./layers.ts";
 import { current } from "./layout.ts";
+import { carryTo, dragging, holds, letGo, paint, putDown } from "./mover.ts";
 import { select, showSheet } from "./selection.ts";
 import { canSelect, page, panes, shown } from "./shown.ts";
 
@@ -39,11 +40,28 @@ function dropBox(): boolean {
   return was !== null;
 }
 
+/** What a drag moves on a board without being selected first. Nobody means to take hold of a zone, or of the edge. */
+const LOOSE = /^(footprint|module|gr_text|gr_text_box|dimension|image|table)$/;
+
+/** Takes hold of what is under the pointer. */
+function grab(pane: Pane, from: Pointer): Drag | null {
+  const doc = pane.doc!, chosen = new Set(piecesOf(doc, shown.selection));
+  const under = at(doc, from.at, from.tolerance, ways(pane)).filter((s) => s.type !== "net"), [first] = under, [piece] = first ? piecesOf(doc, [first]) : [];
+  if (under.some((s) => piecesOf(doc, [s]).some((p) => chosen.has(p)))) {
+    if (shown.selectedIn !== pane) select([...chosen].map(thing), pane);
+  } else {
+    if (!piece || !(doc.schematic || LOOSE.test(piece.kind))) return null;
+    select(grouped(pane, [first!]), pane);
+  }
+  return dragging(pane, piecesOf(doc, shown.selection), from);
+}
+
 export function selecting(pane: Pane): Tool {
   let last: Point | null = null;
   return {
     click(p, double) {
       const doc = pane.doc!, { at: q, tolerance, shift } = p;
+      if (holds(pane)) return putDown(pane, p);
       if (box) {
         box.to = q;
         return takeBox(shift);
@@ -64,6 +82,7 @@ export function selecting(pane: Pane): Tool {
       select(found[(now + 1) % found.length] ?? [], pane);
     },
     hover(p) {
+      if (holds(pane)) return carryTo(pane, p);
       showPoint(p?.at ?? null, p && box?.pane === pane ? box.from : null);
       if (!p || !box || box.drag || box.pane !== pane) return;
       box.to = p.at;
@@ -71,6 +90,9 @@ export function selecting(pane: Pane): Tool {
     },
     drag(from) {
       if (!page.canEdit) return null;
+      if (holds(pane)) return { move: (p) => carryTo(pane, p), end: (p) => putDown(pane, p), cancel: letGo };
+      const held = from.shift ? null : grab(pane, from);
+      if (held) return held;
       const mine = (box = { pane, from: from.at, to: from.at, drag: true });
       return {
         move: ({ at }) => {
@@ -86,6 +108,7 @@ export function selecting(pane: Pane): Tool {
       };
     },
     paint(ctx, pixel) {
+      paint(pane, ctx, pixel);
       const ink = INK[page.theme];
       ctx.lineWidth = 1.25 * pixel;
       ctx.strokeStyle = ink.found;
@@ -98,9 +121,10 @@ export function selecting(pane: Pane): Tool {
         ctx.setLineDash([]);
       }
     },
-    cancel: dropBox,
+    cancel: () => letGo() || dropBox(),
   };
 }
+
 /** Begins a box at the crosshair. The next click ends it. */
 export function startBox(): void {
   if (!page.canEdit) return;

@@ -6,7 +6,7 @@ const SMALLEST = 0.5;
 
 /** Each thing is in cells of about its own size, so that it is in four of them at most. */
 export class Near<T> {
-  private levels = new Map<number, Map<string, { box: Box4; what: T }[]>>();
+  private levels = new Map<number, Map<number, { box: Box4; what: T }[]>>();
 
   add(box: Box4, what: T): void {
     const level = Math.ceil(Math.log2(Math.max(box[2] - box[0], box[3] - box[1], SMALLEST)));
@@ -32,7 +32,10 @@ export class Near<T> {
   }
 }
 
-function* keys(level: number, box: Box4): Generator<string> {
+/** More cells than there can be in a row. */
+const ROW = 2 ** 24;
+
+function* keys(level: number, box: Box4): Generator<number> {
   const size = 2 ** level, [left, top, right, bottom] = box.map((v) => Math.floor(v / size)) as Box4;
-  for (let x = left; x <= right; x++) for (let y = top; y <= bottom; y++) yield `${x},${y}`;
+  for (let x = left; x <= right; x++) for (let y = top; y <= bottom; y++) yield x * ROW + y;
 }

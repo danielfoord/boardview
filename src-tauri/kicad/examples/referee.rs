@@ -1,10 +1,11 @@
 //! Makes edits to the files of a folder with this library, for `scripts/referee.py` to compare with what KiCad makes of
 //! the same edits: `referee <folder> <edits.json> [--mistake]`.
 //!
-//! An edit is `{"ids": [...], "field": "Value", "value": "10k"}` or `{"id": "...", "x": 1500000, "y": 0}`, in nanometres.
+//! An edit is `{"ids": [...], "field": "Value", "value": "10k"}`, or `{"file": "a.kicad_pcb", "acts": [...]}` with what
+//! the page sends.
 //! Everything else is laid out anew, so that KiCad judges that too.
 
-use kicad::{File, Kind, Project, Refused, Text, Work, number, parse, set_part_field, tidy};
+use kicad::{Act, File, Kind, Project, Refused, Step, Text, Work, act, set_part_field, tidy};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -22,33 +23,25 @@ fn walk(dir: &Path, project: &mut Project) {
     }
 }
 
-/// `mistake`: with a decimal too few, for the referee to find.
-fn move_to(piece: &str, nanometres: [i64; 2], mistake: bool) -> Text {
-    let list = parse(piece).unwrap();
-    let at = list.get("at").unwrap();
-    let mut text = piece.to_string();
-    for (n, value) in [(2, nanometres[1]), (1, nanometres[0])] {
-        let mm = value as f64 / 1e6;
-        text.replace_range(at.atom(n).unwrap().range(), &number(if mistake { (mm * 1e5).trunc() / 1e5 } else { mm }));
-    }
-    text.into()
-}
-
 fn all(work: &mut Work, edits: &[Value], mistake: bool) -> Result<(), Refused> {
     let files: Vec<PathBuf> = work.files().map(|(p, _)| p.into()).collect();
     for edit in edits {
-        if let Some(ids) = edit["ids"].as_array() {
-            let ids: Vec<String> = ids.iter().map(|id| id.as_str().unwrap().into()).collect();
-            set_part_field(work, &ids, edit["field"].as_str().unwrap(), edit["value"].as_str().unwrap())?;
+        if let Some(file) = edit["file"].as_str() {
+            let path = files.iter().find(|f| f.ends_with(file)).unwrap_or_else(|| panic!("there is no {file} that can be edited"));
+            let mut acts: Vec<Act> = serde_json::from_value(edit["acts"].clone()).unwrap();
+            // With a decimal too few, for the referee to find.
+            for act in acts.iter_mut().filter(|_| mistake) {
+                if let Act::Place { steps, .. } = act
+                    && let Some(Step::Move(by)) = steps.first_mut()
+                {
+                    *by = by.map(|mm| (mm * 1e5).trunc() / 1e5);
+                }
+            }
+            act(work, path, &acts)?;
             continue;
         }
-        let own = format!("(uuid \"{}\")", edit["id"].as_str().unwrap());
-        let found = work.files().find_map(|(p, f)| {
-            let at = f.pieces().iter().position(|piece| piece.trim_start().starts_with("(footprint") && piece.split("(property").next().unwrap().contains(&own))?;
-            Some((p.to_path_buf(), at, f.pieces()[at].clone()))
-        });
-        let (path, at, piece) = found.unwrap_or_else(|| panic!("there is no footprint with {own}"));
-        work.replace(&path, at..at + 1, vec![move_to(&piece, ["x", "y"].map(|v| edit[v].as_i64().unwrap()), mistake)])?;
+        let ids: Vec<String> = edit["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().into()).collect();
+        set_part_field(work, &ids, edit["field"].as_str().unwrap(), edit["value"].as_str().unwrap())?;
     }
     for path in files {
         let pieces = work.files().find(|(p, _)| *p == path).unwrap().1.pieces().to_vec();

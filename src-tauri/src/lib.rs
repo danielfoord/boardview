@@ -1,4 +1,5 @@
 mod edit;
+mod fills;
 mod folder;
 mod jobview;
 mod link;
@@ -168,6 +169,7 @@ pub fn run() {
             edit::edit_status,
             edit::part_fields,
             edit::set_part_field,
+            edit::act,
             edit::undo,
             edit::redo,
             edit::edit_anyway,
