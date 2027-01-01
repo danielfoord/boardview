@@ -471,9 +471,13 @@ def compare_part(ours, kicads):
 
 
 def libraries(folders):
-    """The libraries in the folders, with the names of what is in each."""
-    symbols = [(p, re.findall(r'^\t\(symbol "((?:[^"\\]|\\.)*)"', read(p), re.M)) for folder in folders for p in kinds(Path(folder), ".kicad_sym")]
-    return symbols, [(p, sorted(f.stem for f in p.glob("*.kicad_mod"))) for folder in folders for p in kinds(Path(folder), ".pretty")]
+    """The libraries in the folders, with the names of what is in each. BoardView places nothing from one of an older KiCad."""
+    def now(path, version):
+        with open(path, encoding="utf-8") as file:
+            return f"(version {version})" in file.read(300)
+
+    symbols = [(p, re.findall(r'^\t\(symbol "((?:[^"\\]|\\.)*)"', read(p), re.M)) for folder in folders for p in kinds(Path(folder), ".kicad_sym") if now(p, 20251024)]
+    return symbols, [(p, sorted(f.stem for f in p.glob("*.kicad_mod") if now(f, 20260206))) for folder in folders for p in kinds(Path(folder), ".pretty")]
 
 
 def judge_parts(program, cli, folders, most):
