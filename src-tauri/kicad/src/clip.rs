@@ -92,7 +92,7 @@ pub fn copy(project: &Project, path: &Path, ids: &[String], sheet: &str) -> Resu
 }
 
 /// Which one of the library's symbols on the sheet it is.
-fn symbol_of(list: &List) -> Option<String> {
+pub(crate) fn symbol_of(list: &List) -> Option<String> {
     text_of(list, "lib_name").or_else(|| text_of(list, "lib_id"))
 }
 
@@ -567,7 +567,7 @@ fn merge(work: &mut Work, path: &Path, file: &File, from: &File) -> Result<HashM
 }
 
 /// A symbol of a library under another name. Its units have that in front of theirs.
-fn called(symbol: &List, text: &str, old: &str, new: &str) -> String {
+pub(crate) fn called(symbol: &List, text: &str, old: &str, new: &str) -> String {
     let mut changes: Vec<_> = symbol.atom(1).map(|a| (a.range(), quote(new))).into_iter().collect();
     for unit in symbol.all("symbol").filter_map(|u| u.atom(1)) {
         if let Some(rest) = unit.value().strip_prefix(old) {

@@ -13,6 +13,8 @@ export interface Library {
   group: string;
   /** It can be taken out of its table. */
   mine: boolean;
+  /** What is in it can be changed here. */
+  own: boolean;
   /** Null until it was read, and if it can't be. */
   count: number | null;
   problems: string[];

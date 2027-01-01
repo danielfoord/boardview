@@ -16,6 +16,18 @@ export function el(tag: string, set: Record<string, string> = {}, ...inside: (No
   return e;
 }
 
+/** A picture for a button, from the lines of its path. */
+export function icon(path: string): SVGSVGElement {
+  const make = (tag: string, set: Record<string, string>) => {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(set)) e.setAttribute(name, value);
+    return e;
+  };
+  const svg = make("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }) as SVGSVGElement;
+  svg.append(make("path", { d: path }));
+  return svg;
+}
+
 /** JobView's mark, for a button that opens it. It is in index.html. */
 export function jobviewMark(): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

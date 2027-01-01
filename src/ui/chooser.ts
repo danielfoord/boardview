@@ -15,6 +15,7 @@ import { offerOfKicads } from "./fetch.ts";
 import { current } from "./layout.ts";
 import { notice } from "./notice.ts";
 import { page, panes, shown, type Tab } from "./shown.ts";
+import { editSymbol, newSymbol } from "./symbol-editor.ts";
 
 /** A part in the list, as find.rs has it. */
 interface Found {
@@ -91,6 +92,16 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   const fitting = Object.assign(el("input", { type: "checkbox" }) as HTMLInputElement, { checked: true }), onlyFitting = el("label", { class: "fitting" }, fitting, "Only those that fit");
   const list = el("div", { class: "list", id: "chooser-list", role: "listbox", "aria-label": "Parts" }), about = el("div", { class: "facts-of" }), both = el("div", { class: "views" }), why = el("p", { class: "why", role: "alert" }), hint = el("span", { class: "muted grow" });
   const ok = button("Place", { class: "primary" }, () => void take());
+  /** Goes on with one that was saved. */
+  const edited = (name: string | null, library: string | null) => {
+    if (!box.open) return;
+    search.focus();
+    if (name === null || library === null) return;
+    search.value = name;
+    void find({ library, name, about: "", pins: 0, kind: "" });
+  };
+  const change = button("Edit…", { title: "Change it, or make another one from it" }, () => chosen && void editSymbol(tab, { from: "library", library: chosen.found.library, name: chosen.found.name }, edited));
+  const create = button("New Symbol…", {}, () => void newSymbol(tab, edited));
   /** Which ones are listed, and for which symbol a footprint is looked for. */
   let what = first, symbol: { found: Found; part: Part } | null = null;
   let known = false, typed = "", offer: HTMLElement[] = [];
@@ -154,7 +165,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   const show = async (found: Found | null) => {
     const mine = ++shows;
     chosen = null;
-    (ok as HTMLButtonElement).disabled = !found;
+    (ok as HTMLButtonElement).disabled = (change as HTMLButtonElement).disabled = !found;
     if (!found) return about.replaceChildren(), look(what, null), what === "symbols" && look("footprints", null);
     const footprint = prints.get(id(found)) ?? (found.footprint || undefined);
     const part = await partOf(what, id(found), footprint).catch((e) => void (mine === shows && (why.textContent = String(e), (ok as HTMLButtonElement).disabled = true)));
@@ -192,6 +203,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     search.setAttribute("aria-label", title.textContent);
     search.value = next === "symbols" ? typed : "";
     onlyFitting.hidden = !of;
+    change.hidden = create.hidden = what !== "symbols";
     ok.textContent = of ? "Use It" : "Place";
     hint.textContent = of ? "Esc goes back to the symbol" : what === "symbols" ? `${ENTER} chooses the footprint` : "";
     both.replaceChildren(...(what === "symbols" ? (["symbols", "footprints"] as const) : (["footprints"] as const)).map((w) => el("div", { class: "picture" }, pictures[w])));
@@ -245,7 +257,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     box.remove();
   });
   again = () => void find(all[at]);
-  box.append(title, el("div", { class: "bar" }, search, onlyFitting), el("div", { class: "halves" }, list, el("div", { class: "preview" }, both, about)), why, el("div", { class: "actions" }, hint, button("Cancel", {}, () => box.close()), ok));
+  box.append(title, el("div", { class: "bar" }, search, onlyFitting), el("div", { class: "halves" }, list, el("div", { class: "preview" }, both, about)), why, el("div", { class: "actions" }, create, change, hint, button("Cancel", {}, () => box.close()), ok));
   $("body").append(box);
   box.showModal();
   turnTo(first, null);

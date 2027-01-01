@@ -22,7 +22,7 @@ fn broken(name: &str) -> impl Fn(crate::Fault) -> Refused {
     move |e| wrong(format!("{name} can't be read: {e}."))
 }
 
-fn can_use(file: &File) -> Result<(), Refused> {
+pub(crate) fn can_use(file: &File) -> Result<(), Refused> {
     match file.look_only() {
         None => Ok(()),
         Some(LookOnly::Older) => Err(wrong("Its library was saved by a KiCad before version 10. Open it in KiCad 10 and save it there to use it here.")),
@@ -41,7 +41,7 @@ fn field<'l, 'a>(property: &'l List<'a>) -> Option<(&'l crate::Atom<'a>, &'l cra
 }
 
 /// The symbol with what it has from the one that it is drawn as.
-fn derived(base: &Text, child: &Text) -> Result<Text, Refused> {
+pub fn on_base(base: &Text, child: &Text) -> Result<Text, Refused> {
     let (old, own) = (parse(base).map_err(broken("A symbol"))?, parse(child).map_err(broken("A symbol"))?);
     let (was, name) = (called(&old, 1), called(&own, 1));
     let mut new = Changes::default();
@@ -102,7 +102,7 @@ pub fn whole_symbol(files: &[&File], name: &str) -> Result<Text, Refused> {
     }
     let mut done = all.pop().expect("there is one").clone();
     while let Some(child) = all.pop() {
-        done = derived(&done, child)?;
+        done = on_base(&done, child)?;
     }
     Ok(done)
 }
@@ -125,9 +125,18 @@ fn first_reference(like: &str) -> String {
 
 /// A symbol to be placed, with its copy for the sheet. `symbol` is a whole one. What is in `set` is said instead of what the library has.
 pub fn symbol_to_place(symbol: &Text, library: &str, unit: usize, set: &HashMap<String, String>) -> Result<String, Refused> {
-    let copy = symbol_in_sheet(symbol, library)?;
-    let list = parse(&copy).map_err(broken("The symbol"))?;
-    let mut text = format!("(symbol (lib_id {}) (at 0 0 0) (unit {unit}) (body_style 1)", quote(&called(&list, 1)));
+    placed(&symbol_in_sheet(symbol, library)?, unit, 1, Some(set))
+}
+
+/// A symbol as it is in its library, to draw it: its texts are where they are there, and it has no number yet.
+pub fn symbol_to_draw(symbol: &Text, unit: usize, style: usize) -> Result<String, Refused> {
+    placed(symbol, unit, style, None)
+}
+
+/// On a sheet, with its copy. With `set` it is a part, and its texts go where KiCad puts them.
+fn placed(copy: &Text, unit: usize, style: usize, set: Option<&HashMap<String, String>>) -> Result<String, Refused> {
+    let list = parse(copy).map_err(broken("The symbol"))?;
+    let mut text = format!("(symbol (lib_id {}) (at 0 0 0) (unit {unit}) (body_style {style})", quote(&called(&list, 1)));
     for (flag, usual) in [("exclude_from_sim", "no"), ("in_bom", "yes"), ("on_board", "yes"), ("in_pos_files", "yes")] {
         text += &format!(" ({flag} {})", list.get(flag).and_then(|l| l.atom(1)).map_or(usual, |a| a.text));
     }
@@ -138,15 +147,16 @@ pub fn symbol_to_place(symbol: &Text, library: &str, unit: usize, set: &HashMap<
     if all.iter().any(|p| sim(&p)) {
         text = text.replace("(exclude_from_sim no)", "(exclude_from_sim yes)");
     }
-    text += " (dnp no) (fields_autoplaced yes) (uuid \"symbol\")";
+    text += if set.is_some() { " (dnp no) (fields_autoplaced yes) (uuid \"symbol\")" } else { " (dnp no) (uuid \"symbol\")" };
     let order = |name: &str| ALWAYS.iter().position(|a| *a == name).unwrap_or(ALWAYS.len());
     let mut sorted: Vec<_> = all.iter().filter(|p| !sim(p)).collect();
     sorted.sort_by_key(|(_, (name, _))| order(&name.value()));
     for (property, (name, said)) in sorted {
         let (name, said) = (name.value(), said.value());
-        let said = match set.get(&*name) {
+        let said = match set.and_then(|s| s.get(&*name)) {
             Some(own) => own.clone(),
-            None if name == "Reference" => first_reference(&said),
+            None if name == "Reference" && set.is_some() => first_reference(&said),
+            None if name == "Reference" => format!("{said}?"),
             None => said.into_owned(),
         };
         let at = property.get("at");
@@ -168,12 +178,10 @@ pub fn symbol_to_place(symbol: &Text, library: &str, unit: usize, set: &HashMap<
             yes_no("do_not_autoplace")
         );
     }
-    // All of them, also those of other units. The second way to draw it has the same ones again.
-    let pins = list.all("symbol").filter(|u| !matches!(called(u, 1).rsplit('_').next(), Some(style) if style != "0" && style != "1")).flat_map(|u| u.all("pin"));
-    for (n, pin) in pins.enumerate() {
-        text += &format!("(pin {} (uuid \"pin {n}\"))", quote(&pin.get("number").map(|l| called(l, 1)).unwrap_or_default()));
+    for (n, number) in crate::stock::pins_of(&list).iter().enumerate() {
+        text += &format!("(pin {} (uuid \"pin {n}\"))", quote(number));
     }
-    let sheet = format!("(lib_symbols {})", &*copy);
+    let sheet = format!("(lib_symbols {})", &**copy);
     let placed = arrange(Text::from(text + ")"), Some(&parse(&sheet).map_err(broken("The symbol"))?));
     let flat = |t: &str| tidy(t, 0).map_err(broken("The symbol"));
     Ok(format!("{}\n{}\n", flat(&sheet)?, flat(&placed)?))

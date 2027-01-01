@@ -167,6 +167,25 @@ resistor that is `A`, `r`, `Enter` and a click. With nothing typed, the ones tha
   many pads as it has pins. Untick **Only those that fit** to see all. BoardView remembers it for the next time.
 - A symbol gets the next free reference.
 
+### Make and change symbols
+
+**New Symbol…** and **Edit…**, where you place parts, open the editor. For a symbol on a sheet it is `⌘E`.
+
+- **From a table**: copy the table of the pins from a datasheet, a spreadsheet or a CSV file, and choose **Pins from a Table…**.
+  BoardView finds the numbers, the names and the types, and shows what it understood. Then it draws a box with supplies at the top,
+  grounds at the bottom, inputs at the left and outputs at the right. Columns named **Side** and **Unit** count too.
+- **Pins** has them all in a table, to go through or to paste several cells into. **Arrange around a Box** sorts them onto the sides
+  that they have there.
+- **Drawing** has tools for pins, rectangles, lines, circles, arcs and texts, under the keys `1` to `7`. What is selected is moved,
+  turned, mirrored and duplicated as on a sheet, and has its properties at the right. Pull at a handle to change a shape. Hold `⌘` to
+  leave the grid.
+- A symbol can have several units, a second drawing for De Morgan, and fields of its own. One that is drawn as another, as many of
+  KiCad's are, has only fields, until you give it a drawing of its own.
+- **To check** says what is probably wrong: two pins with the same number, a pin off the grid of 1.27 mm, a type that is missing.
+  Click it to see which.
+- **Save in** says where it goes: to one of your libraries, or only to this schematic. KiCad's own libraries stay as they are, since
+  KiCad replaces them when it is updated. Saved only to the schematic, all of its symbols that looked the same change with it.
+
 ### Edit
 
 Click a value in the details to change it: the reference, the value, the footprint or any other field of a part, its side of the
@@ -176,6 +195,7 @@ board at once. **Add a Field…** gives a part a new one.
 - With several things selected, what you type is for all of them. **Different** says that they don't have the same now.
 - A reference that is taken, or can't be one, is said beside the field. Nets that KiCad named after a pin, such as `Net-(R1-Pad1)`,
   get their new name on the board when you update it from the schematic in KiCad.
+- `⌘E` changes [what its symbol looks like](#make-and-change-symbols).
 - Another footprint is only set in the schematic. The board keeps its own until it is updated from there, for now in KiCad.
 - No wires, tracks or shapes can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
@@ -265,6 +285,9 @@ devbox run changelog    # what the next release will say
 - `src-tauri/src/libraries.rs` lists the libraries of a project, `places.rs` knows where KiCad has them, `index.rs` keeps what is in them
   for the next start, and `find.rs` searches it. `fetch.rs` gets KiCad's for those without it. For a newer version of them, change the
   numbers at its top, and run `cargo test -- --ignored kicads_libraries_are_still_what_they_were`, which says the digest. `src-tauri/kicad/src/part.rs` takes a part out of one, as KiCad places it.
+- `src-tauri/src/parts.rs` opens and saves what is in the symbol editor. `symbol.rs`, `pins.rs` and `stock.rs` in `src-tauri/kicad/src` read and
+  write a symbol, understand a table of pins, and put a symbol into its library and the sheets. `src/symbol.ts` and `src/shapes.ts` have
+  the editor's logic, and `src/ui/editor.ts` its window.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
   a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only

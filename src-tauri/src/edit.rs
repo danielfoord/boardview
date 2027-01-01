@@ -283,6 +283,11 @@ impl Projects {
         self.with(project, |p| Ok::<_, String>(p.changed())).unwrap()
     }
 
+    /// Reads what a project has open.
+    pub fn look<T>(&self, project: &Path, work: impl FnOnce(&Project) -> Result<T, String>) -> Result<T, String> {
+        self.with(project, |p| work(&p.project))
+    }
+
     /// Looks at the libraries again that are open. Call when the page reads a project's files again.
     pub fn read_libraries(&self, project: &Path, watch: &Watch) {
         for path in self.libraries(project).into_keys() {
@@ -418,7 +423,7 @@ pub fn set_reference(projects: State<Projects>, project: PathBuf, name: String, 
     projects.with(&project, |p| p.change(&project, &name, |work| kicad::set_reference(work, &was, &now, id.as_deref())))
 }
 
-fn new_id() -> String {
+pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 

@@ -10,6 +10,7 @@ mod link;
 mod lock;
 #[cfg(target_os = "macos")]
 mod menu;
+mod parts;
 mod places;
 mod save;
 mod settings;
@@ -192,6 +193,14 @@ pub fn run() {
             libraries::part,
             libraries::part_used,
             libraries::open_link,
+            parts::open_symbol,
+            parts::new_symbol,
+            parts::draw_symbol,
+            parts::own_symbol,
+            parts::pins_in,
+            parts::box_symbol,
+            parts::save_symbol,
+            parts::delete_symbol,
             fetch::kicads,
             fetch::fetch_kicads,
             fetch::stop_fetching,

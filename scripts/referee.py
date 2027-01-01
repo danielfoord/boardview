@@ -524,6 +524,28 @@ def judge_parts(program, cli, folders, most):
     return " and ".join(said) + " are those of their libraries"
 
 
+def judge_symbols(program, cli, folders, most):
+    """Symbols of each library that were changed as in the editor, and a chip from a table of its pins. KiCad saves them."""
+    def without_generator(text):
+        return re.sub(r"^\t\(generator.*\n", "", text, flags=re.M)
+
+    def each(path, names, work):
+        if not names:
+            return 0
+        ours, kicads = (work / f"{path.stem}.{who}.kicad_sym" for who in ("ours", "kicads"))
+        every = max(1, min(len(names), total // most))
+        run(program, "--symbols", path, ours, every)
+        run(cli, "sym", "upgrade", "--force", "-o", kicads, ours)
+        compare(path.name, without_generator(read(ours)), without_generator(read(kicads)))
+        return len(names[::every]) + 1
+
+    all = libraries(folders)[0]
+    total = sum(len(names) for _, names in all)
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work, ThreadPoolExecutor(os.cpu_count()) as pool:
+        count = sum(pool.map(lambda a: each(*a, Path(work)), all))
+    return f"{count} symbols are as KiCad saves them"
+
+
 def main(program, cli, *folders):
     if folders[0] in ("--one", "--mistake"):
         try:
@@ -535,6 +557,13 @@ def main(program, cli, *folders):
     if folders[0] == "--parts":
         try:
             print(judge_parts(program, cli, folders[2:], int(folders[1])))
+        except Fault as fault:
+            print(fault)
+            sys.exit(1)
+        return
+    if folders[0] == "--symbols":
+        try:
+            print(judge_symbols(program, cli, folders[2:], int(folders[1])))
         except Fault as fault:
             print(fault)
             sys.exit(1)
@@ -553,20 +582,21 @@ def main(program, cli, *folders):
 
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        parts = pool.submit(start, "--parts", 400, *folders, *installed)
+        others = {"placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "changed in the editor": pool.submit(start, "--symbols", 2000, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0
             print(f"{'WRONG' if fault else 'ok   '} {project.stem}: {said}", flush=True)
-        fault, said = parts.result()
-        wrong += fault != 0
-        print(f"{'WRONG' if fault else 'ok   '} placed from libraries: {said}", flush=True)
+        for what, done in others.items():
+            fault, said = done.result()
+            wrong += fault != 0
+            print(f"{'WRONG' if fault else 'ok   '} {what}: {said}", flush=True)
     # A referee that sees nothing is no use.
     if any(p.with_suffix(".kicad_pcb").exists() for p in projects):
         fault, said = start("--mistake", next(p for p in projects if p.with_suffix(".kicad_pcb").exists()))
         if not fault or "BoardView wrote  '(at" not in said:
             sys.exit(f"A number with a decimal too few wasn't noticed: {said}")
         print(f"A number with a decimal too few, made on purpose, was noticed: {said}")
-    sys.exit(f"KiCad disagrees about {wrong} of {len(projects)} projects and the parts from libraries." if wrong else 0)
+    sys.exit(f"KiCad disagrees about {wrong} of {len(projects)} projects and the parts of libraries." if wrong else 0)
 
 
 main(*sys.argv[1:])

@@ -364,6 +364,63 @@ button.update { color: var(--accent); }
 .chooser .facts-of .link { color: var(--accent); overflow-wrap: anywhere; }
 .chooser .fitting { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .chooser > .why:empty { display: none; }
+.editor { width: calc(100vw - 40px); max-width: 1500px; outline: none; }
+.editor[open] { display: flex; flex-direction: column; height: calc(100vh - 50px); max-height: none; }
+.editor > .head { gap: 12px; height: 30px; padding: 0; color: var(--text); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.editor > .head h2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor > .head .prop { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+.editor > .head .prop select { width: auto; }
+.editor .middle { flex: 1; min-height: 0; display: flex; margin: 12px -20px 0; border-block: 1px solid var(--line); }
+.editor .tools { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-right: 1px solid var(--line); }
+.editor .tools [aria-pressed="true"] { background: var(--on); border-color: var(--on-line); color: var(--on-text); }
+.editor .stage { position: relative; flex: 1; min-width: 0; background: var(--bg); }
+.editor .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.editor .other { display: none; flex: 1; min-width: 0; flex-direction: column; padding: 10px 12px; }
+.editor.elsewhere .other { display: flex; }
+.editor.elsewhere :is(.stage, .tools, .line) { display: none; }
+.editor .props { flex: 0 0 290px; padding: 4px 16px 16px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); }
+.editor .props h3 { margin: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.editor .props > button.primary { width: 100%; margin-top: 12px; text-align: center; justify-content: center; }
+.editor .prop { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 5px 0; }
+.editor .prop > span:first-child { color: var(--muted); font-size: 12px; }
+.editor .prop.check { display: flex; align-items: flex-start; }
+.editor .prop.check > span { color: var(--text); font-size: 13px; }
+.editor :is(.prop, .pin-table, .saving) :is(input:not([type="checkbox"]), select) { height: 25px; padding: 0 7px; }
+.editor select { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.editor textarea { width: 100%; padding: 5px 7px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); resize: vertical; }
+.editor :is(select, textarea):focus { outline: none; border-color: var(--accent); }
+.editor .sized { display: flex; align-items: center; gap: 6px; }
+.editor .props .link { color: var(--accent); }
+.editor .props .why { display: block; margin: 4px 0; color: var(--select); font-size: 12px; }
+.editor .note { color: var(--muted); font-size: 12px; }
+.editor .units { margin: 4px 0 8px; line-height: 2; }
+.editor > .line { display: flex; align-items: center; gap: 14px; height: 30px; margin: 0 -20px; padding: 0 20px; font-size: 12px; border-bottom: 1px solid var(--line); }
+.editor > .line .where { flex: 0 0 130px; font-variant-numeric: tabular-nums; }
+.editor > .line select { width: auto; height: 20px; }
+.editor > .why:empty { display: none; }
+.editor .actions { align-items: center; margin-top: 12px; }
+.editor .foot { flex: 1; min-width: 0; }
+.editor .saving { display: flex; align-items: center; gap: 8px; }
+.editor .saving > label { white-space: nowrap; }
+.editor .saving .check { display: flex; align-items: center; gap: 6px; }
+.editor .saving select { flex: 0 1 220px; }
+.editor .saving input:not([type="checkbox"]) { flex: 0 0 150px; }
+.editor .saving .note { flex: 1; min-width: 0; }
+.editor .bar { display: flex; align-items: center; gap: 8px; }
+.editor .other > .bar:last-child { margin-top: 10px; }
+.pin-table { flex: 1; min-height: 0; margin-top: 10px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); }
+.pin-table .row { display: grid; grid-template-columns: var(--columns); align-items: center; min-height: 26px; content-visibility: auto; contain-intrinsic-height: 26px; }
+.pin-table .row:nth-child(even) { background: var(--hover-soft); }
+.pin-table .head { position: sticky; top: 0; z-index: 1; padding: 0; background: var(--panel-2); border-bottom: 1px solid var(--line); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.pin-table .head > * { padding: 0 8px; color: inherit; text-align: left; white-space: nowrap; }
+.pin-table .row :is(input:not([type="checkbox"]), select) { border-color: transparent; border-radius: 4px; background: none; }
+.pin-table .row :is(input, select):hover { border-color: var(--hover-line); }
+.pin-table .row :is(input, select):focus { background: var(--bg); border-color: var(--accent); }
+.pin-table .row [aria-invalid] { color: var(--select); border-color: var(--select); }
+.pin-table .row > input[type="checkbox"] { justify-self: center; margin: 0; }
+.pin-table.read .row > * { padding: 0 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor .paste { flex: 0 0 170px; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; white-space: pre; }
+.editor .found { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .libraries .row { white-space: nowrap; }
 .libraries .name { flex: 0 0 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .libraries .about { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
