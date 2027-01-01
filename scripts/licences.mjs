@@ -25,6 +25,8 @@ for (const target of targets) {
   seen.delete(meta.resolve.root);
   for (const id of seen) {
     const p = byId.get(id);
+    // Ours, under BoardView's own licence.
+    if (p.source === null) continue;
     packages.set(`${p.name} ${p.version}`, { licence: p.license ?? `see ${p.license_file}`, source: p.repository, dir: dirname(p.manifest_path) });
   }
 }
