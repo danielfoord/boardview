@@ -4,6 +4,7 @@ import { inMillimetres, type Kind, SIZES } from "../grid.ts";
 import type { Pane, Tool } from "../pane.ts";
 import { nextUnit } from "../units.ts";
 import { hide, paint } from "./crosshair.ts";
+import { toolIs } from "./doing.ts";
 import { $, el } from "./dom.ts";
 import { keep, measure, showPointAgain } from "./grid.ts";
 import { look } from "./layers.ts";
@@ -33,6 +34,8 @@ export function use(name: Name): void {
     pane.draw();
   }
   document.body.dataset.tool = name;
+  if (name === "measure") toolIs("Measure", "Click two points, or drag from one to the other");
+  else toolIs("Select");
   $("#measure").setAttribute("aria-pressed", String(name === "measure"));
 }
 use("select");

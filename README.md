@@ -44,10 +44,10 @@ file. To turn it off, choose BoardView ▸ Check for Updates… (in the status b
 in front opens again next time.
 
 - Use two fingers, the right or middle button of the mouse, or Space and a drag to move. Pinch, turn the mouse wheel or
-  use ⌘+ and ⌘− to zoom. ⌘0 shows everything.
+  use `⌘+` and `⌘−` to zoom. `⌘0` shows everything.
 - Click a part, a track or anything else. Click again for the track's net, and for what is under it.
 - Double-click a sheet to open it.
-- ⌘F finds parts by reference, value or any field, and nets.
+- `⌘F` finds parts by reference, value or any field, and nets.
 - Layers are on the left. **Back** shows the board from behind.
 - When KiCad saves a file, the drawing follows and stays where it was.
 
@@ -66,6 +66,30 @@ devbox run dev                      # the last folder
 devbox run dev /path/to/a/folder    # a folder
 ```
 
+### Shortcuts
+
+The first time, BoardView asks whether you want its own shortcuts or KiCad's. This page names its own. Both have `M` to move, `R` to
+turn, `F` to flip, `X` and `Y` to mirror on a sheet, `G` to move with the wires and `Delete`. These are others with KiCad's:
+
+| | BoardView | KiCad |
+| --- | --- | --- |
+| Zoom in, zoom out, show everything | `⌘+` `⌘−` `⌘0` | also `F1` `F2` `Home` |
+| Reload | `⌘R` | also `F5` |
+| Move with wires | `G` | also `D` on a board |
+| Select what is connected | `⇧⌘A` | `U` on a board |
+| Select nothing | | `⇧⌘A` |
+| Select in a box without a mouse | `B` | |
+| Change the value | `V` | `V` on a sheet |
+| Change the reference, the footprint | | `U`, `F` on a sheet |
+| Duplicate as an array | | `⌘T` |
+
+**Commands and Shortcuts** (`⇧⌘P`, or the keyboard in the toolbar) lists everything that BoardView can do. Type to find something,
+by KiCad's name for it too, and click it to do it. Click a shortcut there to change it, **+** to add one and **×** to take it away. If
+another command has it already, BoardView says which, and you choose. Cut, copy, paste, `Esc`, `Enter`, `Space` and the arrow keys
+always do the same.
+
+The status bar says what the pointer does now: select, measure, or what is being moved or pasted.
+
 ### Select
 
 - Drag a box from left to right to take what is completely inside, or from right to left to take also what it touches.
@@ -75,7 +99,7 @@ devbox run dev /path/to/a/folder    # a folder
 - A click on a member of a group selects the group, and another one the member.
 - Without a mouse: with nothing selected, the arrow keys move a crosshair, with `⇧` ten steps at once. `Enter` clicks there,
   `⇧Enter` adds, and `B` begins a box that `Enter` ends.
-- `Esc` goes back: first out of a box, then to nothing selected.
+- `Esc` goes back one step: out of what you began, then to nothing selected. What the arrow keys have moved stays.
 
 With editing turned off, a drag moves the drawing, and a click on a track selects its whole net.
 

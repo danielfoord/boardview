@@ -3,23 +3,28 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Pane } from "../pane.ts";
+import { commandFor, pressed } from "../commands.ts";
 import { themeButton } from "../theme.ts";
 import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen } from "./ask.ts";
 import { clickThere, pointerThere, step, there } from "./crosshair.ts";
 import { $, log, mac } from "./dom.ts";
+import { handIs } from "./doing.ts";
 import { redo, save, undo } from "./edit.ts";
+import { openField } from "./fields.ts";
 import { field } from "./finder.ts";
 import { choose, openFolder } from "./folder.ts";
 import { look, showLayers } from "./layers.ts";
+import { choice, hint, loadKeys, onKeys } from "./keys.ts";
 import { showKinds } from "./kinds.ts";
 import { current, flip, showLayout } from "./layout.ts";
 import { load } from "./load.ts";
 import { flipOver, holds, letGo, mirror, nudge, putHere, remove, take, turn } from "./mover.ts";
 import { notice } from "./notice.ts";
 import { selectAll, selectJoined, startBox } from "./pointer.ts";
-import { drawDetail } from "./selection.ts";
+import { drawDetail, select } from "./selection.ts";
+import { askForSet, openShortcuts } from "./shortcuts.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
@@ -48,7 +53,18 @@ function setEditing(can: boolean): void {
   look();
   drawDetail();
 }
-void invoke<boolean>("only_look").then((only) => setEditing(!only));
+/** Whether the user has to be asked yet which shortcuts there are. */
+let asks = false;
+function askOnce(): void {
+  if (!asks || !page.canEdit || dialogOpen()) return;
+  asks = false;
+  void askForSet();
+}
+void Promise.all([invoke<boolean>("only_look"), loadKeys()]).then(([only, chosen]) => {
+  asks = !chosen;
+  setEditing(!only);
+  askOnce();
+});
 $("#editing").addEventListener("click", async () => {
   const onlyLook = page.canEdit;
   try {
@@ -57,6 +73,7 @@ $("#editing").addEventListener("click", async () => {
     return notice(String(e));
   }
   setEditing(!onlyLook);
+  askOnce();
   log(onlyLook ? "only looks" : "can edit");
   // Rust takes in the files while they are read.
   for (const tab of tabs) void load(tab);
@@ -71,15 +88,27 @@ const pickUp = (wires: boolean) =>
     take(wires, (pane) => pointerThere(pane) ?? pane.over);
   });
 
+/** Opens a field of what is selected, to type another value. */
+const change = (name: string) => () => void (page.canEdit && !typing() && !dialogOpen() && openField(name));
+
 const commands: Record<string, () => void> = {
   updates: () => void checkForUpdates(),
+  shortcuts: () => openShortcuts((id) => commands[id]!()),
   open: () => void choose(),
   reload: () => shown.folder && void openFolder(shown.folder.path),
   "close-tab": () => void (dialogOpen() || closeTab(shown)),
+  "next-tab": () => void (dialogOpen() || cycle(1)),
+  "previous-tab": () => void (dialogOpen() || cycle(-1)),
   save: () => void (page.canEdit && !dialogOpen() && save()),
   undo: inField("undo", () => void (letGo() || undo())),
   redo: inField("redo", redo),
   "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || (shown.layout === "parts" ? selectRows() : selectAll())),
+  "select-none": () => void (typing() || dialogOpen() || select([])),
+  box: () => {
+    if (dialogOpen() || shown.layout === "parts") return;
+    use("select");
+    startBox();
+  },
   "select-joined": () => dialogOpen() || shown.layout === "parts" || selectJoined(),
   move: pickUp(false),
   drag: pickUp(true),
@@ -88,6 +117,9 @@ const commands: Record<string, () => void> = {
   "flip-over": edits(flipOver),
   "mirror-across": edits(() => mirror(false)),
   "mirror-down": edits(() => mirror(true)),
+  "edit-value": change("Value"),
+  "edit-reference": change("Reference"),
+  "edit-footprint": change("Footprint"),
   delete: edits(() => void remove()),
   duplicate: edits(() => void duplicate()),
   array: edits(() => void duplicateAsArray()),
@@ -116,53 +148,51 @@ $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
 $("#save").addEventListener("click", () => commands.save!());
 $("#measure").addEventListener("click", () => commands.measure!());
+$("#shortcuts").addEventListener("click", () => commands.shortcuts!());
 $("#unit").addEventListener("click", () => commands.unit!());
 $("#undo").addEventListener("click", () => commands.undo!());
 $("#redo").addEventListener("click", redo);
 for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEventListener("click", () => showLayout(b.dataset.layout as Layout));
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
 
-// On macOS the menu has these.
-const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", a: "select-all", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", 4: "show-parts", u: "unit", d: "duplicate", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
+onKeys(showStatus);
+onKeys(() => void ($("#grid").title = `The grid: finer${hint("grid-finer")}, coarser${hint("grid-coarser")}`));
 
-const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-const PLAIN: Record<string, string> = { m: "move", g: "drag", r: "turn", R: "turn-back", f: "flip-over", x: "mirror-across", y: "mirror-down", Delete: "delete", Backspace: "delete" };
-/** Keys for the drawings. A button that has the focus keeps its own. */
-addEventListener("keydown", (e) => {
-  if (shown.layout === "parts" || e.metaKey || e.ctrlKey || e.altKey || typing() || dialogOpen() || (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input"))) return;
-  const arrow = ARROWS[e.key], by = e.shiftKey ? 10 : 1;
-  // They move what is selected, or else the crosshair, and what that holds.
-  if (arrow) (!there() && nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);
-  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : putHere();
-  else if (PLAIN[e.key] ?? PLAIN[e.key.toLowerCase()]) commands[PLAIN[e.key] ?? PLAIN[e.key.toLowerCase()]!]!();
-  else if (e.key.toLowerCase() === "b") use("select"), startBox();
-  else if (e.key.toLowerCase() === "n") resize(e.shiftKey ? -1 : 1);
-  else if (e.key === " ") hand(true);
-  else return;
-  e.preventDefault();
-});
 function hand(on: boolean): void {
   Pane.hand = on;
+  handIs(on);
   document.body.classList.toggle("hand", on);
 }
 addEventListener("keyup", (e) => e.key === " " && hand(false));
 addEventListener("blur", () => hand(false));
 
+const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+/** The keys in a drawing that always do the same. Whether it was one. A button that has the focus keeps its own. */
+function steer(e: KeyboardEvent): boolean {
+  const arrow = ARROWS[e.key], by = e.shiftKey ? 10 : 1;
+  if (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input")) return false;
+  // They move what is selected, or else the crosshair, and what that holds.
+  if (arrow) (!there() && nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);
+  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : putHere();
+  else if (e.key === " ") hand(true);
+  else return false;
+  return true;
+}
+
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") back();
-  const bracket = (mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.code.startsWith("Bracket");
-  if ((e.ctrlKey && e.key === "Tab") || bracket) {
-    e.preventDefault();
-    if (!dialogOpen()) cycle((bracket ? e.code === "BracketLeft" : e.shiftKey) ? -1 : 1);
-    return;
-  }
-  if (mac || !e.ctrlKey || e.altKey) return;
-  const key = e.key.toLowerCase(), command = (e.shiftKey && { a: "select-joined", f: "flip", m: "measure", z: "redo" }[key]) || KEYS[key];
+  // A dialog has its own.
+  if (e.key === "Escape") return dialogOpen() ? undefined : back();
+  const keys = pressed(e, mac), types = !/\b(Mod|Ctrl|Alt)\+|^(Shift\+)?F\d+$/.test(keys ?? "");
+  if (!keys) return;
+  // Single keys are for a text field, or for the table, which begins to type with them.
+  if (types && (typing() || dialogOpen() || shown.layout === "parts")) return;
+  if (types && steer(e)) return e.preventDefault();
+  const command = commandFor(keys, current() === panes.schematic ? "schematic" : "board", choice, mac);
+  if (!command) return;
   // A text field has its own undo.
-  if (!command || (/do$|^select/.test(command) && typing())) return;
+  if (/^(undo|redo|select-all)$/.test(command.id) && typing()) return;
   e.preventDefault();
-  commands[command]!();
+  commands[command.id]!();
 });
-if (!mac) for (const e of document.querySelectorAll<HTMLElement>("[title*='⌘']")) e.title = e.title.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+");

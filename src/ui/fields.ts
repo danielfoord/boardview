@@ -85,6 +85,9 @@ export function typed(dd: HTMLElement, name: string, text: string | null, apply:
   dd.replaceChildren(b);
 }
 
+/** As if the value of this field had been clicked in the details. */
+export const openField = (name: string): void => document.querySelector<HTMLElement>(`#detail dt[data-field="${name}"] + dd button.value`)?.click();
+
 const fact = (name: string, value: string | null) => [el("dt", { "data-field": name }, name), el("dd", value === null ? { class: "muted" } : {}, value ?? DIFFERENT)];
 
 /** A button that becomes the name and the value of a field that isn't there yet. */

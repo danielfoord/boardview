@@ -9,6 +9,7 @@ import { ask, dialogOpen } from "./ask.ts";
 import { $, el } from "./dom.ts";
 import { finished, save } from "./edit.ts";
 import { field } from "./finder.ts";
+import { hint } from "./keys.ts";
 import { flip, showLayout } from "./layout.ts";
 import { load, showProject } from "./load.ts";
 import { showNotice } from "./notice.ts";
@@ -25,7 +26,7 @@ export function openTab(folder: Folder, path: string): Tab {
     return open;
   }
   const tab = newTab(folder, path, shown), name = nameOf(tab);
-  const close = el("button", { class: "icon", title: "Close (⌘W)", "aria-label": `Close ${name}` }, "×");
+  const close = el("button", { class: "icon", title: `Close${hint("close-tab")}`, "data-keys": "close-tab", "data-about": "Close", "aria-label": `Close ${name}` }, "×");
   close.addEventListener("click", (e) => {
     e.stopPropagation();
     void closeTab(tab);

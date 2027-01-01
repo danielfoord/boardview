@@ -8,10 +8,11 @@ import { at, blockAt, everything, inArea, type Ways } from "../pick.ts";
 import { added, equal, piecesOf, thing, toggled, withGroups } from "../select.ts";
 import type { Point, Selection } from "../types.ts";
 import { step, there } from "./crosshair.ts";
+import { begin } from "./doing.ts";
 import { showPoint } from "./grid.ts";
 import { hiddenOf } from "./layers.ts";
 import { current } from "./layout.ts";
-import { carryTo, dragging, holds, letGo, paint, putDown } from "./mover.ts";
+import { carryTo, dragging, holds, letGo, paint, putDown, stepBack } from "./mover.ts";
 import { select, showSheet } from "./selection.ts";
 import { canSelect, page, panes, shown } from "./shown.ts";
 
@@ -29,13 +30,14 @@ function takeBox(add: boolean): void {
   if (!box) return;
   const { pane, from, to } = box, area: Box4 = [Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.max(from[0], to[0]), Math.max(from[1], to[1])];
   const found = grouped(pane, inArea(pane.doc!, area, touching(box), ways(pane)));
-  box = null;
+  dropBox();
   select(add ? added(shown.selection, found) : found, pane);
 }
 
 function dropBox(): boolean {
   const was = box;
   box = null;
+  if (was) begin();
   was?.pane.draw();
   return was !== null;
 }
@@ -94,6 +96,7 @@ export function selecting(pane: Pane): Tool {
       const held = from.shift ? null : grab(pane, from);
       if (held) return held;
       const mine = (box = { pane, from: from.at, to: from.at, drag: true });
+      begin("Select in a Box", "Let go to select what is in it");
       return {
         move: ({ at }) => {
           mine.to = at;
@@ -121,7 +124,7 @@ export function selecting(pane: Pane): Tool {
         ctx.setLineDash([]);
       }
     },
-    cancel: () => letGo() || dropBox(),
+    cancel: () => stepBack() || dropBox(),
   };
 }
 
@@ -129,7 +132,9 @@ export function selecting(pane: Pane): Tool {
 export function startBox(): void {
   if (!page.canEdit) return;
   const from = there() ?? step(0, 0);
-  if (from) box = { pane: from.pane, from: from.at, to: from.at, drag: false };
+  if (!from) return;
+  box = { pane: from.pane, from: from.at, to: from.at, drag: false };
+  begin("Select in a Box", "Click or Enter ends it");
 }
 
 export function selectAll(): void {

@@ -19,35 +19,36 @@
         <svg viewBox="30 22 140 156" aria-hidden="true"><g id="mark" transform="translate(100 100) scale(1.16) translate(-100 -103)"><polygon points="37.6,114.0 100.0,150.0 100.0,135.6 37.6,99.6" fill="#06302A" stroke="#06302A" stroke-width=".7" stroke-linejoin="round"/><polygon points="162.3,114.0 100.0,150.0 100.0,135.6 162.3,99.6" fill="#0B5748" stroke="#0B5748" stroke-width=".7" stroke-linejoin="round"/><polygon points="100.0,63.6 162.3,99.6 100.0,135.6 37.6,99.6" fill="#0F7561" stroke="#0F7561" stroke-width=".7" stroke-linejoin="round"/><g transform="matrix(.6235 .36 -.6235 .36 100 63.6)"><g fill="none" stroke="#C2F5E3" stroke-width="6" stroke-linecap="round"><path d="M36 24V11"/><path d="M50 24V11"/><path d="M64 24V11"/><path d="M76 36H89"/><path d="M76 50H89"/><path d="M76 64H89"/><path d="M36 76V89"/><path d="M50 76V89"/><path d="M64 76V89"/><path d="M24 36H11"/><path d="M24 50H11"/><path d="M24 64H11"/></g></g><polygon points="66.3,99.6 100.0,119.0 100.0,97.4 66.3,78.0" fill="#06302A" stroke="#06302A" stroke-width=".7" stroke-linejoin="round"/><polygon points="133.7,99.6 100.0,119.0 100.0,97.4 133.7,78.0" fill="#0B5748" stroke="#0B5748" stroke-width=".7" stroke-linejoin="round"/><polygon points="100.0,58.6 133.7,78.0 100.0,97.4 66.3,78.0" fill="#C2F5E3" stroke="#C2F5E3" stroke-width=".7" stroke-linejoin="round"/><g transform="matrix(.6235 .36 -.6235 .36 100 42.0)"><circle cx="36" cy="36" r="5" fill="#06302A"/></g></g></svg>
         <span><b>Board</b>View</span>
       </div>
-      <button id="open" title="Open a folder with KiCad projects (⌘O)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button>
+      <button id="open" data-keys="open" title="Open a folder with KiCad projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button>
       <div class="group" id="history" role="group" aria-label="Changes" hidden>
         <button id="undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
         <button id="redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></svg></button>
         <button id="save" disabled>Save</button>
       </div>
       <div class="group" id="layout" role="group" aria-label="What is shown">
-        <button data-layout="board" title="Board (⌘1)">Board</button>
-        <button data-layout="schematic" title="Schematic (⌘2)">Schematic</button>
-        <button data-layout="both" title="Both (⌘3)">Both</button>
-        <button data-layout="parts" title="All parts with their fields (⌘4)">Parts</button>
+        <button data-layout="board" data-keys="show-board" title="Board">Board</button>
+        <button data-layout="schematic" data-keys="show-schematic" title="Schematic">Schematic</button>
+        <button data-layout="both" data-keys="show-both" title="Both">Both</button>
+        <button data-layout="parts" data-keys="show-parts" title="All parts with their fields">Parts</button>
       </div>
       <div class="group" id="sides" role="group" aria-label="Side of the board">
-        <button data-side="front" title="The board from the front (⇧⌘F)">Front</button>
-        <button data-side="back" title="The board from the back (⇧⌘F)">Back</button>
+        <button data-side="front" data-keys="flip" title="The board from the front">Front</button>
+        <button data-side="back" data-keys="flip" title="The board from the back">Back</button>
       </div>
-      <button id="fit" title="Show everything (⌘0)">Fit</button>
-      <button id="measure" class="icon" title="Measure between two points (⇧⌘M)" aria-label="Measure" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 15.5l13-13 6 6-13 13zM6 12l2.5 2.5M9 9l2 2M12 6l2.5 2.5"/></svg></button>
+      <button id="fit" data-keys="fit" title="Show everything">Fit</button>
+      <button id="measure" class="icon" data-keys="measure" title="Measure between two points" aria-label="Measure" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 15.5l13-13 6 6-13 13zM6 12l2.5 2.5M9 9l2 2M12 6l2.5 2.5"/></svg></button>
       <div class="spacer"></div>
       <div class="finder">
-        <input type="search" id="search" placeholder="Find a part or net" title="Find by reference, value, name or net (⌘F)" aria-label="Find a part or net" role="combobox" aria-expanded="false" aria-controls="results" autocomplete="off" spellcheck="false" />
+        <input type="search" id="search" placeholder="Find a part or net" data-keys="find" title="Find by reference, value, name or net" aria-label="Find a part or net" role="combobox" aria-expanded="false" aria-controls="results" autocomplete="off" spellcheck="false" />
         <ul id="results" role="listbox" aria-label="Found" hidden></ul>
       </div>
       <button id="editing" class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5"/><path class="off" d="M4 4l16 16"/></svg></button>
+      <button id="shortcuts" class="icon" data-keys="shortcuts" title="All commands and their shortcuts" aria-label="Commands and shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12.5" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 14.5h.01M17.5 14.5h.01M10 14.5h4"/></svg></button>
       <button id="theme" class="icon"></button>
     </header>
     <nav id="tabs" class="tabs" hidden>
       <div id="tab-list" class="tab-list" role="tablist" aria-label="Open projects"></div>
-      <button id="tab-add" title="Open a folder with KiCad projects (⌘O)" aria-label="Open a folder with KiCad projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="tab-add" data-keys="open" title="Open a folder with KiCad projects" aria-label="Open a folder with KiCad projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     </nav>
     <div id="notice" class="notice" role="status" hidden><span class="grow"></span><button class="small">Close</button></div>
     <div id="left" class="notice" role="status" hidden>
@@ -105,6 +106,6 @@
       </main>
       <aside id="detail" class="side" aria-label="Details" hidden></aside>
     </div>
-    <footer class="status"><span id="about" class="name"></span><span class="grow"></span><span id="unfilled" role="status" title="Something of copper has changed since the zones were filled. Fill them in KiCad (B) before the board is made." hidden>Zones have to be filled again</span><span id="far"></span><span id="point"></span><label>Grid <select id="grid" title="The grid (N is finer, ⇧N coarser)"></select></label><button class="link" id="unit" title="Millimetres, mils or inches (⌘U)" aria-label="Units"></button><button class="link" id="updates" hidden>Check for updates</button></footer>
+    <footer class="status"><span id="doing" role="status"><b>Select</b> <span></span></span><span id="about" class="name"></span><span class="grow"></span><span id="unfilled" role="status" title="Something of copper has changed since the zones were filled. Fill them in KiCad (B) before the board is made." hidden>Zones have to be filled again</span><span id="far"></span><span id="point"></span><label>Grid <select id="grid" title="The grid"></select></label><button class="link" id="unit" data-keys="unit" title="Millimetres, mils or inches" aria-label="Units"></button><button class="link" id="updates" hidden>Check for updates</button></footer>
   </body>
 </html>

@@ -2,6 +2,7 @@
 //! with the app's data, never next to the KiCad files.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -18,6 +19,27 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     /// Nothing can be edited.
     pub only_look: bool,
+    /// None until the user has chosen.
+    pub keys: Option<Keys>,
+}
+
+/// The shortcuts: BoardView's own or KiCad's, and the commands that were given others. The page knows what they mean.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keys {
+    set: String,
+    changed: BTreeMap<String, Vec<String>>,
+}
+
+#[tauri::command(async)]
+pub fn keys(app: AppHandle) -> Option<Keys> {
+    dir(&app).and_then(|d| Settings::read(&d).keys)
+}
+
+#[tauri::command(async)]
+pub fn set_keys(app: AppHandle, keys: Keys) -> Result<(), String> {
+    let Some(dir) = dir(&app) else { return Ok(()) };
+    Settings::change(&dir, |s| s.keys = Some(keys)).map_err(|e| format!("Can't remember the shortcuts for the next time: {e}"))
 }
 
 /// A folder that was open before, as the page gets it.
@@ -94,7 +116,13 @@ mod tests {
     fn settings_are_read_back_and_a_damaged_file_counts_as_none() {
         let dir = std::env::temp_dir().join(format!("boardview-settings-{}", std::process::id()));
         assert_eq!(Settings::read(&dir), Settings::default());
-        let settings = Settings { folder: Some("/a".into()), project: Some("/a/b.kicad_pro".into()), recent: vec!["/a".into()], only_look: true };
+        let settings = Settings {
+            folder: Some("/a".into()),
+            project: Some("/a/b.kicad_pro".into()),
+            recent: vec!["/a".into()],
+            only_look: true,
+            keys: Some(Keys { set: "kicad".into(), changed: [("move".to_string(), vec!["Shift+M".to_string()])].into() }),
+        };
         settings.write(&dir).unwrap();
         assert_eq!(Settings::read(&dir), settings);
         std::fs::write(dir.join("settings.json"), "{").unwrap();
