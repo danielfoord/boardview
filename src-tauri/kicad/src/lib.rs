@@ -9,6 +9,7 @@
 
 mod act;
 mod arrange;
+mod bus;
 mod cells;
 mod check;
 mod clip;
@@ -22,6 +23,7 @@ mod footprint;
 mod item;
 mod json;
 mod layout;
+mod nets;
 mod new;
 mod package;
 mod page;
@@ -52,6 +54,7 @@ pub use file::{File, Kind, LookOnly};
 pub use fills::out_of_date;
 pub use footprint::{Mark, Model, PAD_SHAPES, PAD_TYPES, Pattern};
 pub use layout::{number, quote, tidy};
+pub use nets::{Named, Net, Renamed, Rule, Says, nets, rename_net};
 pub use new::{new_project, renamed};
 pub use package::{Measures, Repeat, package, proposed_name, repeated, with_courtyard};
 pub use page::{Page, Paper, Said, page, set_pages};

@@ -145,6 +145,11 @@ impl File {
         self
     }
 
+    /// The version of the format that it has.
+    pub(crate) fn saved_as(&self) -> u32 {
+        self.version
+    }
+
     pub fn look_only(&self) -> Option<LookOnly> {
         // A table has looked the same since KiCad 5, and a drawing sheet is only copied.
         let table = matches!(self.kind, Kind::SymbolTable | Kind::FootprintTable | Kind::DrawingSheet);

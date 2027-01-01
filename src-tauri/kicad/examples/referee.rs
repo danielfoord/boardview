@@ -16,6 +16,8 @@
 //! `referee --anew <a.kicad_pro> <folder>` makes that project in another folder from nothing: its parts are placed one by one, from
 //! their libraries.
 //!
+//! `referee --nets <a.kicad_pro>` says which pins of that project are connected, by the names of the nets.
+//!
 //! `referee --update <job.json>` compares the parts in files with libraries, and brings them up to date with others.
 
 use kicad::{
@@ -639,6 +641,49 @@ fn anew(from: &Path, folder: &Path) {
     }
 }
 
+/// All sheets in the folder of a project, and its settings. Older ones too.
+fn to_look(settings: &Path, files: &mut Vec<(PathBuf, File)>, folder: &Path) {
+    for path in std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+        if path.is_dir() {
+            to_look(settings, files, &path);
+        } else if let Some(kind) = Kind::at(&path).filter(|k| *k == Kind::Sheet || path == settings) {
+            files.push((path.clone(), File::read(kind, std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()))));
+        }
+    }
+}
+
+fn say_nets(settings: &Path) {
+    let mut files = Vec::new();
+    to_look(settings, &mut files, settings.parent().unwrap());
+    let all = kicad::nets(settings, files.iter().map(|(p, f)| (&**p, f)));
+    println!("{}", serde_json::json!(all.iter().filter(|n| !n.pins.is_empty()).map(|n| serde_json::json!([n.name, n.pins])).collect::<Vec<_>>()));
+}
+
+/// Gives up to `most` of the nets other names, one after the other, and writes the files. It says which, and which not and why.
+fn rename(settings: &Path, most: usize) {
+    let (mut files, mut project) = (Vec::new(), Project::default());
+    to_look(settings, &mut files, settings.parent().unwrap());
+    files.extend(Some(settings.with_extension("kicad_pcb")).filter(|p| p.exists()).map(|p| (p.clone(), File::read(Kind::Board, std::fs::read_to_string(&p).unwrap()).unwrap())));
+    let was: HashMap<PathBuf, String> = files.iter().map(|(p, f)| (p.clone(), f.to_string())).collect();
+    files.into_iter().for_each(|(p, f)| project.open(&p, f));
+    let named: Vec<String> = kicad::nets(settings, project.files()).into_iter().filter(|n| !n.said.is_empty()).map(|n| n.name).collect();
+    let (mut names, mut not) = (Vec::new(), Vec::new());
+    for (n, name) in named.iter().step_by(named.len().div_ceil(most).max(1)).enumerate() {
+        // One that was renamed with another before has the other name by now.
+        let name = names.iter().flatten().fold(name.clone(), |at, (a, b): &(String, String)| if *a == at { b.clone() } else { at });
+        let to = format!("New {}{n}", ["~{A}/", "", "z"][n % 3]);
+        let mut done = None;
+        match project.change("Rename a Net", |work| kicad::rename_net(work, settings, &name, None, &to).map(|r| done = Some(r))) {
+            Ok(_) => names.push(done.unwrap().nets),
+            Err(why) => not.push((name, why.to_string())),
+        }
+    }
+    for (path, file) in project.files().filter(|(p, f)| was[*p] != f.to_string()) {
+        std::fs::write(path, file.to_string()).unwrap();
+    }
+    println!("{}", serde_json::json!({"names": names, "not": not}));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match &*args[1] {
@@ -647,6 +692,8 @@ fn main() {
         "--packages" => return packages(&args[2]),
         "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
         "--anew" => return anew(Path::new(&args[2]), Path::new(&args[3])),
+        "--rename" => return rename(Path::new(&args[2]), args[3].parse().unwrap()),
+        "--nets" => return say_nets(Path::new(&args[2])),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),
         _ => {}
     }

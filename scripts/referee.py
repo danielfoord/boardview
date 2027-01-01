@@ -459,6 +459,65 @@ def judge_wires(cli, folder):
     return f"in each of {len(states)} states with wires that were drawn, dragged and deleted, the same pins are connected"
 
 
+# How many nets of a project get another name, at most. Large ones take long.
+RENAMED, MANY, RENAMED_OF_MANY = 24, 1000, 6
+
+
+def judge_nets(program, cli, project):
+    """Our nets have the pins and the names of KiCad's, and after others got new names too."""
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
+        home = Path(work) / "it"
+        shutil.copytree(project.parent, home)
+        settings, sheet = home / project.name, home / f"{project.stem}.kicad_sch"
+
+        def does(*what):
+            done = subprocess.run([program, *what], capture_output=True, text=True, encoding="utf-8")
+            if done.returncode:
+                raise Fault(f"{what[0]} {project.name} failed: {done.stderr.strip()[-600:]}")
+            return json.loads(done.stdout)
+
+        def kicads():
+            return {name: pins for name, pins in netlist(cli, sheet, Path(work) / "nets.xml")[1].items() if pins}
+
+        def same(when, ours, kicads):
+            # The names of ours are as they are on a board.
+            ours = {name.replace("{slash}", "/"): sorted(map(tuple, pins)) for name, pins in ours}
+            if ours != kicads:
+                other = [f"{name}: ours {ours.get(name)}, KiCad's {kicads.get(name)}" for name in sorted(ours.keys() | kicads.keys()) if ours.get(name) != kicads.get(name)]
+                raise Fault(f"{len(other)} nets of {project.name} are others {when}:\n  " + "\n  ".join(other[:8]))
+
+        was, board = kicads(), settings.with_suffix(".kicad_pcb")
+        same("as it is", does("--nets", settings), was)
+        # Only what this version of KiCad has saved can be changed.
+        save_sheets(cli, home)
+        if board.exists():
+            run(cli, "pcb", "upgrade", "--force", board)
+        before = {p: read(p) for p in (*kinds(home, ".kicad_sch"), board) if p.exists()}
+        was = kicads()
+        same("saved by KiCad 10", does("--nets", settings), was)
+        said = does("--rename", settings, str(RENAMED if len(was) < MANY else RENAMED_OF_MANY))
+        now = was
+        for names in said["names"]:
+            names = {a.replace("{slash}", "/"): b.replace("{slash}", "/") for a, b in names}
+            now = {names.get(name, name): pins for name, pins in now.items()}
+        new = kicads()
+        same("with other names", does("--nets", settings), new)
+        if new != now:
+            raise Fault(f"Another name for a net changed what is connected in {project.name}")
+        # What was written is as KiCad writes it.
+        for path, text in before.items():
+            if (ours := read(path)) != text:
+                saved = []
+                # An old sheet can have something that KiCad leaves out only when it saves it once more.
+                for it in (ours, text):
+                    path.write_bytes(it.encode())
+                    run(cli, "pcb" if path == board else "sch", "upgrade", "--force", path)
+                    saved.append(read(path))
+                compare(f"{path.name} with other names", ours, saved[0], text, saved[1])
+        others = Counter(why for _, why in said["not"])
+        return f"{len(was)} nets are KiCad's, {len(said['names'])} got other names" + "".join(f"; {n} not: {why}" for why, n in others.most_common(3))
+
+
 # What is in title blocks and on papers, with what has to be written in a special way.
 PAGES = [
     ({"name": "A3"}, [["title", 'A "lamp" \\ (made up)'], ["date", "2026-02-03"], ["rev", "A"], ["company", "Lämp & Co"], ["1", "one"], ["4", "four"], ["9", "nine"]]),
@@ -1043,6 +1102,13 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
+    if folders[0] == "--nets":
+        try:
+            print(judge_nets(program, cli, Path(folders[1])))
+        except Fault as fault:
+            print(fault)
+            sys.exit(1)
+        return
     if folders[0] == "--wires":
         try:
             print("ok   ", judge_wires(cli, folders[1]))
@@ -1081,6 +1147,7 @@ def main(program, cli, *folders):
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         others = {"a new project": pool.submit(start, "--project")} | {f"{p.stem} with other sheets": pool.submit(start, "--project", p) for p in projects if p.with_suffix(".kicad_sch").exists()}
+        others |= {f"nets of {p.stem}": pool.submit(start, "--nets", p) for p in projects if p.with_suffix(".kicad_sch").exists()}
         others |= {f"{p.stem} from nothing": pool.submit(start, "--anew", p) for p in projects if p.with_suffix(".kicad_sch").exists() and is_small(p)}
         others |= {"turned.kicad_pcb": pool.submit(start, "--turned", Path(__file__).parents[1] / "src-tauri/kicad/tests/turned.kicad_pcb"), "placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
