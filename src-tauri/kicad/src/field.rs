@@ -15,7 +15,9 @@ fn field_of<'t, 'a>(list: &'t List<'a>) -> Option<(&'t crate::Atom<'a>, &'t crat
 
 /// In the order of the file.
 pub fn fields(piece: &str) -> Vec<(String, String)> {
-    let Ok(list) = parse(piece) else { return Vec::new() };
+    parse(piece).map(|list| fields_in(&list)).unwrap_or_default()
+}
+pub(crate) fn fields_in(list: &List) -> Vec<(String, String)> {
     list.all("property").filter_map(field_of).map(|(name, value)| (name.value().into(), value.value().into())).collect()
 }
 

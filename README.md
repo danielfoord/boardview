@@ -184,6 +184,19 @@ project, and the last five for longer. If you choose the other version, or save 
 | Windows | `%LOCALAPPDATA%\io.github.danielfoord.boardview\backups` |
 | Linux | `~/.local/share/io.github.danielfoord.boardview/backups` |
 
+### Libraries
+
+**File ▸ Libraries…** (also in Commands and Shortcuts) lists the libraries of symbols and footprints that a project can use, and how
+much is in each. They are found as KiCad finds them: in the project's own tables, `sym-lib-table` and `fp-lib-table`, and in those for
+all projects, also if they name others with variables such as `${KIPRJMOD}`. One that can't be read says why, and the rest still work.
+
+- **New Library…** makes one in the project's folder, and **Add…** takes one that is there already, for this project or for all.
+  **Remove** only takes it out of the list. Its files stay.
+- All of this can be undone, and is written when you save. A library for all projects goes into KiCad's own table, which KiCad reads
+  when it starts.
+- BoardView doesn't come with KiCad's libraries. It uses those of an installed KiCad 10.
+- KiCad's have more than 38,000 parts. They are read once, which takes a few seconds, and after that only what has changed.
+
 ### Parts and works orders
 
 If the board belongs to a [JobView](https://github.com/danielfoord/jobview) project, the details of a component say which part
@@ -229,6 +242,8 @@ devbox run changelog    # what the next release will say
 - `src-tauri/kicad/` is the library that edits KiCad's files, with undo, keeping every byte that wasn't edited. It knows no disk and no window.
 - `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes them.
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
+- `src-tauri/src/libraries.rs` lists the libraries of a project, `places.rs` knows where KiCad has them, and `index.rs` keeps what is in them
+  for the next start.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
   a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only
@@ -236,7 +251,7 @@ devbox run changelog    # what the next release will say
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,
   folders and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).
-- `examples/night-light` is a made-up board that the tests use. It has a sheet that is used twice, a part in three units, and pads that are custom, cut, slanted or beside their hole.
+- `examples/night-light` is a made-up board that the tests use, with its own libraries. It has a sheet that is used twice, a part in three units, and pads that are custom, cut, slanted or beside their hole.
 - `examples/test-card` is another, with every kind of dimension, tables, boxes with text, pictures, and pads and vias with their own copper on each layer.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has how to send a change, and how a release is made.

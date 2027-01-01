@@ -1,0 +1,308 @@
+(footprint "Header"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "Pin header")
+	(tags "connector header")
+	(property "Reference" "REF**"
+		(at 0 -3.4 0)
+		(layer "F.SilkS")
+		(uuid "bf92e727-b738-4ae8-88a9-1319c484020b")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Header"
+		(at 0 3.6 0)
+		(layer "F.Fab")
+		(uuid "65e6689f-391a-45e1-8e72-b9e2498954ff")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "6904d30f-82c9-49cd-8ac7-f038305f6777")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "9299ab82-4244-4f35-9186-ad1dfc1c61e6")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_rect
+		(start -6.6 -2.4)
+		(end 6.6 2.4)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "ce32beb9-a9b5-466f-be09-f0b10d2921ba")
+	)
+	(fp_text_box "${REFERENCE} is ${VALUE}"
+		(start -6.6 4.4)
+		(end -0.6 7.4)
+		(margins 0.4 0.4 0.4 0.4)
+		(angle 90)
+		(layer "F.Fab")
+		(uuid "3bf5c8e5-5fab-45d1-9ccd-8e396e39fb25")
+		(effects
+			(font
+				(size 0.7 0.7)
+				(thickness 0.1)
+			)
+		)
+		(border yes)
+		(stroke
+			(width 0.1)
+			(type dash)
+		)
+		(knockout no)
+	)
+	(pad "1" thru_hole rect
+		(at -4.5 0)
+		(size 2 4)
+		(drill 1)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "c33e6f6f-2ce5-44cf-87d4-6bd0e79ff3a0")
+		(padstack
+			(mode front_inner_back)
+			(layer "Inner"
+				(shape circle)
+				(size 1.8 1.8)
+			)
+			(layer "B.Cu"
+				(shape roundrect)
+				(size 3 3)
+				(roundrect_rratio 0.2)
+			)
+		)
+	)
+	(pad "2" thru_hole circle
+		(at 0 0)
+		(size 2.4 2.4)
+		(drill 1
+			(offset 0 0)
+		)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "ebcc6dfa-1516-46d0-8487-e267e1a2b113")
+		(padstack
+			(mode custom)
+			(layer "In1.Cu"
+				(shape oval)
+				(size 2.6 1.6)
+			)
+			(layer "In2.Cu"
+				(shape trapezoid)
+				(size 2.4 2)
+				(rect_delta 0 0.6)
+				(thermal_bridge_angle 45)
+			)
+			(layer "In3.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In4.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In5.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In6.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In7.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In8.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In9.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In10.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In11.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In12.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In13.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In14.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In15.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In16.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In17.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In18.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In19.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In20.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In21.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In22.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In23.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In24.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In25.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In26.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In27.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In28.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In29.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "In30.Cu"
+				(shape circle)
+				(size 2.4 2.4)
+				(zone_connect -1)
+			)
+			(layer "B.Cu"
+				(shape roundrect)
+				(size 3.6 2.2)
+				(offset 0.5 0)
+				(roundrect_rratio 0)
+				(chamfer_ratio 0.3)
+				(chamfer top_left bottom_right)
+			)
+		)
+	)
+	(pad "3" thru_hole oval
+		(at 4.5 0)
+		(size 3.4 1.8)
+		(drill oval 1.4 0.8)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "1a2f6c85-ec46-44c9-8698-7f026e2951c4")
+		(padstack
+			(mode front_inner_back)
+			(layer "Inner"
+				(shape circle)
+				(size 1.7 1.7)
+			)
+			(layer "B.Cu"
+				(shape custom)
+				(size 1.7 1.7)
+				(options
+					(anchor circle)
+				)
+				(primitives
+					(gr_poly
+						(pts
+							(xy 0 -2) (xy 1.6 1) (xy -1.6 1)
+						)
+						(width 0.1)
+						(fill yes)
+					)
+				)
+			)
+		)
+	)
+	(embedded_fonts no)
+)

@@ -26,6 +26,7 @@ export const COMMANDS: readonly Command[] = [
   file("open", "Open Folder…", ["Mod+O"]),
   file("reload", "Reload", ["Mod+R"], { kicad: ["F5", "Mod+R"], also: "refresh" }),
   file("save", "Save", ["Mod+S"]),
+  file("libraries", "Libraries…", [], { also: "manage symbol footprint library tables" }),
   file("close-tab", "Close Tab", ["Mod+W"]),
   file("next-tab", "Next Tab", ["Ctrl+Tab", "Shift+Mod+]"]),
   file("previous-tab", "Previous Tab", ["Ctrl+Shift+Tab", "Shift+Mod+["]),

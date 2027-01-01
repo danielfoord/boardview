@@ -16,7 +16,7 @@ const button = (text: string, set: Record<string, string>, then: () => void): HT
 /** `run` does what was clicked. */
 export function openShortcuts(run: (id: string) => void): void {
   if (dialogOpen()) return;
-  const box = el("dialog", { class: "dialog shortcuts", "aria-labelledby": "shortcuts-title" }) as HTMLDialogElement;
+  const box = el("dialog", { class: "dialog list-dialog shortcuts", "aria-labelledby": "shortcuts-title" }) as HTMLDialogElement;
   const search = el("input", { type: "search", placeholder: "Find a command or a shortcut", "aria-label": "Find a command or a shortcut", autocomplete: "off", spellcheck: "false", autofocus: "" }) as HTMLInputElement;
   const sets = el("div", { class: "group", role: "group", "aria-label": "Shortcuts like those of" }), list = el("div", { class: "list" }), all = el("span");
   /** The shortcut that is pressed next is for this command, in the place of `before` or as one more. */

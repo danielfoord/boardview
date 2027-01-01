@@ -33,11 +33,11 @@ pub struct Changed {
     pub expected: Digest,
 }
 
-/// A file that was written. `digest` is what is on the disk now.
+/// A file that was written, or removed. `digest` is what is on the disk now.
 #[derive(Debug, PartialEq)]
 pub struct Written {
     pub path: PathBuf,
-    pub digest: [u8; 32],
+    pub digest: Digest,
 }
 
 #[derive(Debug, PartialEq)]
@@ -69,6 +69,10 @@ impl Drop for New {
 impl New {
     fn write(changed: &Changed) -> io::Result<Self> {
         let there = changed.path.exists();
+        // The first file of a library can be in a folder of its own.
+        if let Some(folder) = changed.path.parent().filter(|_| !there) {
+            fs::create_dir_all(folder)?;
+        }
         let real = if there { fs::canonicalize(&changed.path)? } else { changed.path.clone() };
         let new = real.with_file_name(format!(".{}.boardview", real.file_name().unwrap_or_default().to_string_lossy()));
         // One is left behind if the app was ended while it wrote.
@@ -102,12 +106,22 @@ impl New {
     }
 }
 
+/// Whether the file is to go: one of a library that has nothing in it. Nothing else is ever removed.
+fn gone(f: &Changed) -> bool {
+    f.file.kind().is_library() && f.file.pieces().is_empty()
+}
+
+/// For new libraries of footprints, which are folders.
+pub fn make_folders(all: &[PathBuf]) -> Result<(), String> {
+    all.iter().try_for_each(|d| fs::create_dir_all(d).map_err(|e| format!("The folder {} can't be made: {e}. Nothing was saved.", d.display())))
+}
+
 /// Saves the files of `project`. The first value has those that were written, also if it stopped after some of them.
 /// `before` is called just before each takes its place, with the new file.
 pub fn save(project: &Path, files: &[Changed], backups: &Path, now: SystemTime, mut before: impl FnMut(&Path, &Path)) -> (Vec<Written>, Result<(), Stopped>) {
     let mut done = Vec::new();
     let result = (|| {
-        let news = files.iter().map(|f| New::write(f).map_err(|e| failed(&f.path, &e))).collect::<Result<Vec<_>, _>>()?;
+        let news = files.iter().map(|f| (!gone(f)).then(|| New::write(f)).transpose().map_err(|e| failed(&f.path, &e))).collect::<Result<Vec<_>, _>>()?;
         // As late as possible, for others can save too.
         let found = files.iter().map(|f| Ok((f, on_disk(&f.path).map_err(|e| failed(&f.path, &e))?))).collect::<Result<Vec<_>, Stopped>>()?;
         let other: Vec<_> = found.into_iter().filter(|(f, now)| f.expected != *now).map(|(f, now)| (f.path.clone(), now)).collect();
@@ -118,9 +132,15 @@ pub fn save(project: &Path, files: &[Changed], backups: &Path, now: SystemTime, 
         keep(project, old, backups, now)
             .map_err(|e| Stopped::Failed(format!("Nothing was saved, as the version before can't be kept in {}: {e}. Your changes are still here.", backups.display())))?;
         for (f, new) in files.iter().zip(news) {
-            before(&f.path, &new.new);
-            let digest = new.take_place().map_err(|e| failed(&f.path, &e))?;
-            done.push(Written { path: f.path.clone(), digest });
+            let digest = match new {
+                Some(new) => {
+                    before(&f.path, &new.new);
+                    Some(new.take_place())
+                }
+                // There is a copy of it by now.
+                None => f.expected.and_then(|_| fs::remove_file(&f.path).err()).map(Err),
+            };
+            done.push(Written { path: f.path.clone(), digest: digest.transpose().map_err(|e| failed(&f.path, &e))? });
         }
         Ok(())
     })();
@@ -250,7 +270,7 @@ mod tests {
         let files = [changed(&board, &text("one"), &text("two"))];
         let (written, result) = save(&project, &files, &backups, SystemTime::now(), |path, new| told.push((path.to_path_buf(), fs::read_to_string(new).unwrap())));
         assert_eq!(result, Ok(()));
-        assert_eq!(written, [Written { path: board.clone(), digest: digest(text("two").as_bytes()) }]);
+        assert_eq!(written, [Written { path: board.clone(), digest: Some(digest(text("two").as_bytes())) }]);
         assert_eq!(told, [(board.clone(), text("two"))]);
         assert_eq!(fs::read_to_string(&board).unwrap(), text("two"));
         assert_eq!(kept(&backups), [text("one")]);
@@ -468,7 +488,7 @@ mod tests {
     #[test]
     fn nothing_else_in_the_app_writes_files() {
         // The app's own settings, KiCad's locks, and what is kept in case of a crash or for the next start.
-        let may = ["save.rs", "settings.rs", "fills.rs", "lock.rs", "unsaved.rs", "theme.rs", "updates.rs"];
+        let may = ["save.rs", "settings.rs", "fills.rs", "lock.rs", "unsaved.rs", "theme.rs", "updates.rs", "index.rs"];
         let writes = ["fs::write", "fs::rename", "fs::copy", "fs::remove", "File::create", "OpenOptions"];
         let files: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap()).collect();
         assert!(files.len() > 10);

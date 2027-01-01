@@ -103,6 +103,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
                     &item("save", "Save", Some("CmdOrCtrl+S"))?,
                     &line()?,
+                    &item("libraries", "Libraries…", None)?,
+                    &line()?,
                     &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
                     &item("next-tab", "Next Tab", Some("Control+Tab"))?,
                     &item("previous-tab", "Previous Tab", Some("Control+Shift+Tab"))?,

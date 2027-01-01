@@ -100,7 +100,7 @@ impl Open {
     /// that aren't saved.
     fn read(&mut self, path: &Path, bytes: Option<&[u8]>, fills: &Fills) -> Option<String> {
         let now = bytes.map(save::digest);
-        let file = bytes.and_then(|b| Self::file(crate::folder::extension(path).and_then(Kind::of), b));
+        let file = bytes.and_then(|b| Self::file(Kind::at(path), b));
         if self.unsaved(path) {
             let mine = self.project.file(path)?;
             // Somebody else can have made the same change.
@@ -125,10 +125,41 @@ impl Open {
         None
     }
 
+    /// Has a library or a table ready to be changed, as it is on the disk now. One that isn't there yet has nothing in it.
+    fn open_library(&mut self, path: &Path, fills: &Fills) -> Result<(), String> {
+        let kind = Kind::at(path).filter(|k| k.is_library()).ok_or_else(|| format!("{} isn't a library", path.display()))?;
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("{} can't be read: {e}", path.display())),
+        };
+        if let Some(bytes) = &bytes {
+            let text = std::str::from_utf8(bytes).map_err(|_| format!("{} isn't text", path.display()))?;
+            File::read(kind, text.into()).map_err(|e| format!("{} can't be read: {e}", path.display()))?;
+        }
+        self.read(path, bytes.as_deref(), fills);
+        if bytes.is_none() && !self.unsaved(path) {
+            self.project.open(path, kicad::nothing(kind));
+        }
+        Ok(())
+    }
+
+    /// What was kept of libraries can only be compared with them once they are open.
+    fn open_recorded(&mut self, record: &Record, fills: &Fills) {
+        for f in &record.files {
+            if !Kind::at(&f.path).is_some_and(Kind::is_library) || self.project.file(&f.path).is_some() {
+                continue;
+            }
+            let _ = self.open_library(&f.path, fills);
+        }
+    }
+
     /// Call after anything has changed. Has a lock for what isn't saved, and for nothing else.
     fn settle(&mut self, project: &Path) {
         self.state += 1;
-        let wanted: BTreeSet<_> = self.project.unsaved().into_iter().map(|f| locked_by(project, f)).collect();
+        // KiCad has no locks for libraries.
+        let own = |f: &&Path| !Kind::at(f).is_some_and(Kind::is_library);
+        let wanted: BTreeSet<_> = self.project.unsaved().into_iter().filter(own).map(|f| locked_by(project, f)).collect();
         self.locks.iter().filter(|f| !wanted.contains(*f)).for_each(|f| lock::release(f));
         self.locks = wanted.into_iter().filter(|f| self.locks.contains(f) || lock::take(f)).collect();
     }
@@ -191,7 +222,7 @@ impl Open {
         let moved_on = self.moved_on(record);
         self.change(project, RESTORED, |work| {
             for f in &record.files {
-                let file = Self::file(crate::folder::extension(&f.path).and_then(Kind::of), f.text.as_bytes());
+                let file = Self::file(Kind::at(&f.path), f.text.as_bytes());
                 kicad::set_file(work, &f.path, &file.ok_or_else(|| Refused::NotOpen(f.path.clone()))?)?;
             }
             Ok(())
@@ -238,6 +269,44 @@ impl Projects {
             open.settle(project);
         }
         text
+    }
+
+    /// The tables and libraries that are open, with the changes that aren't saved.
+    pub fn libraries(&self, project: &Path) -> crate::libraries::OpenFiles {
+        let projects = self.open.lock().unwrap();
+        let files = projects.get(project).into_iter().flat_map(|p| p.project.files());
+        files.filter(|(_, f)| f.kind().is_library()).map(|(p, f)| (p.to_path_buf(), f.clone())).collect()
+    }
+
+    #[cfg(test)]
+    pub fn changed(&self, project: &Path) -> Vec<Changed> {
+        self.with(project, |p| Ok::<_, String>(p.changed())).unwrap()
+    }
+
+    /// Looks at the libraries again that are open. Call when the page reads a project's files again.
+    pub fn read_libraries(&self, project: &Path, watch: &Watch) {
+        for path in self.libraries(project).into_keys() {
+            watch.read(project, &path);
+            let read = self.with(project, |p| {
+                p.open_library(&path, &self.fills)?;
+                p.settle(project);
+                Ok::<_, String>(())
+            });
+            if let Err(why) = read {
+                eprintln!("[boardview] error: {why}");
+            }
+        }
+    }
+
+    /// Changes libraries or tables. They don't have to be open, or there.
+    pub fn change_libraries(&self, project: &Path, watch: &Watch, files: &[PathBuf], name: &str, work: impl FnOnce(&mut Work) -> Result<(), Refused>) -> Result<Done, Not> {
+        self.with(project, |p| {
+            for file in files {
+                watch.read(project, file);
+                p.open_library(file, &self.fills)?;
+            }
+            p.change(project, name, work)
+        })
     }
 
     fn with<T, E: From<String>>(&self, project: &Path, work: impl FnOnce(&mut Open) -> Result<T, E>) -> Result<T, E> {
@@ -451,9 +520,11 @@ pub struct Offer {
 #[tauri::command(async)]
 pub fn unsaved_before(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf) -> Option<Offer> {
     let left = unsaved.left(&unsaved_in(&app)?).into_iter().filter(|(_, r)| r.project == project);
+    let fills = &projects.fills;
     let mut projects = projects.open.lock().unwrap();
     let open = projects.get_mut(&project)?;
     for (path, r) in left {
+        open.open_recorded(&r, fills);
         // It crashed just after it was saved.
         if !open.has(&r) {
             return Some(Offer { changed: open.moved_on(&r), record: path, when: r.when, names: r.names });
@@ -475,7 +546,10 @@ pub fn unsaved_elsewhere(app: AppHandle, projects: State<Projects>, unsaved: Sta
 pub fn restore(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf, record: PathBuf) -> Result<Done, Not> {
     let left = unsaved_in(&app).map(|all| unsaved.left(&all)).unwrap_or_default();
     let (path, found) = left.into_iter().find(|(p, r)| *p == record && r.project == project).ok_or_else(|| "The changes are no longer there.".to_string())?;
-    let done = projects.with(&project, |p| p.restore(&project, &found))?;
+    let done = projects.with(&project, |p| {
+        p.open_recorded(&found, &projects.fills);
+        p.restore(&project, &found)
+    })?;
     // It goes only once it is among those of this BoardView.
     keep_unsaved(&app);
     if unsaved.has(&project) {
@@ -494,20 +568,22 @@ pub fn save_project(app: AppHandle, watch: State<Watch>, projects: State<Project
     let files = projects.with(&project, |p| Ok::<_, String>(p.changed()))?;
     // Not locked while it writes, which can take long. The page waits with other changes to this project.
     let backups = backups(&app)?;
+    let folders: Vec<PathBuf> = files.iter().flat_map(|f| crate::libraries::new_folders(&project, &f.path, &f.file)).collect();
+    save::make_folders(&folders)?;
     let (written, result) = save::save(&project, &files, &backups, SystemTime::now(), |path, new| watch.wrote(&project, path, new));
     projects
         .with(&project, |p| {
             let unfilled = p.unfilled();
             for w in written {
-                if unfilled.contains(&w.path)
-                    && let Err(e) = projects.fills.add(settings::store(&app).as_deref(), &w.digest)
+                if let Some(digest) = w.digest.filter(|_| unfilled.contains(&w.path))
+                    && let Err(e) = projects.fills.add(settings::store(&app).as_deref(), &digest)
                 {
                     eprintln!("[boardview] error: can't remember that the zones of {} have to be filled: {e}", w.path.display());
                 }
                 if let Some(f) = files.iter().find(|f| f.path == w.path) {
                     p.project.saved(&w.path, f.file.clone());
                 }
-                p.disk.insert(w.path, Some(w.digest));
+                p.disk.insert(w.path, w.digest);
             }
             let why = match result {
                 Ok(()) => None,

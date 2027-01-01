@@ -1,0 +1,172 @@
+(footprint "Plug_Offset"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "Plug for two wires, with holes off the middle of their pads")
+	(tags "connector plug")
+	(property "Reference" "REF**"
+		(at 0 -9.4 0)
+		(layer "F.SilkS")
+		(uuid "90dbeba8-6f43-4d09-b0b6-b270d93cbd3b")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Plug_Offset"
+		(at 0 9.4 0)
+		(layer "F.Fab")
+		(uuid "c6f29ddf-2e3d-46ed-bf35-586c21b8cb4b")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "3b2fc547-de01-42c2-a21b-939ee6cd4030")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "4b382a96-0e95-487d-a99b-245aa6984c44")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr smd)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -3.6 -8.2)
+		(end 3.6 -8.2)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "b78da82e-c029-4988-a3f4-a34941d4d845")
+	)
+	(fp_line
+		(start -3.6 8.2)
+		(end -3.6 -8.2)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "526576e9-13f9-41c9-8eff-3eb7bc51b95b")
+	)
+	(fp_line
+		(start 3.6 -8.2)
+		(end 3.6 8.2)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "f9a0b03e-6b42-4192-af03-e8af5a19f75a")
+	)
+	(fp_line
+		(start 3.6 8.2)
+		(end -3.6 8.2)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "ca0f8e86-d31d-457e-85c1-aa989d03a550")
+	)
+	(fp_line
+		(start -3.4 -8)
+		(end 3.4 -8)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "93c9a3ef-c16a-42f2-8512-f76e9d0ddc06")
+	)
+	(fp_line
+		(start -3.4 8)
+		(end -3.4 -8)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "77e757c6-58c3-4891-be33-dfed0fded837")
+	)
+	(fp_line
+		(start 3.4 -8)
+		(end 3.4 8)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "f0b29852-ad20-4c1c-b093-588dbd8bb62d")
+	)
+	(fp_line
+		(start 3.4 8)
+		(end -3.4 8)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "276af46c-d408-4ccf-9aaa-025e44567232")
+	)
+	(pad "" np_thru_hole circle
+		(at -2.4 8.2)
+		(size 1.2 1.2)
+		(drill 1.2)
+		(layers "*.Cu" "*.Mask")
+		(uuid "8baab59f-3218-42cd-9faa-7860fbc8ada9")
+	)
+	(pad "1" thru_hole rect
+		(at 0 -5)
+		(size 3.4 2)
+		(drill 1
+			(offset 0.7 0)
+		)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "f9559c80-c803-4fba-8b97-8dda2963b220")
+	)
+	(pad "2" thru_hole oval
+		(at 0 0)
+		(size 3.4 2)
+		(drill oval 1.6 0.9
+			(offset 0.7 0)
+		)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "4e884f25-43f0-433f-bb20-b2a3cfb8b0d2")
+	)
+	(pad "3" thru_hole oval
+		(at 0 5)
+		(size 3.4 2)
+		(drill 1
+			(offset 0.7 0)
+		)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "3069e582-6224-461b-a02d-de9d49f0ce5a")
+	)
+	(embedded_fonts no)
+)

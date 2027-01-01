@@ -19,6 +19,7 @@ import { look, showLayers } from "./layers.ts";
 import { choice, hint, loadKeys, onKeys } from "./keys.ts";
 import { showKinds } from "./kinds.ts";
 import { current, flip, showLayout } from "./layout.ts";
+import { openLibraries } from "./libraries.ts";
 import { load } from "./load.ts";
 import { flipOver, holds, letGo, mirror, nudge, putHere, remove, take, turn } from "./mover.ts";
 import { notice } from "./notice.ts";
@@ -100,6 +101,7 @@ const commands: Record<string, () => void> = {
   "next-tab": () => void (dialogOpen() || cycle(1)),
   "previous-tab": () => void (dialogOpen() || cycle(-1)),
   save: () => void (page.canEdit && !dialogOpen() && save()),
+  libraries: openLibraries,
   undo: inField("undo", () => void (letGo() || undo())),
   redo: inField("redo", redo),
   "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || (shown.layout === "parts" ? selectRows() : selectAll())),
