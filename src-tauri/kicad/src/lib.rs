@@ -9,6 +9,7 @@
 
 mod act;
 mod arrange;
+mod cells;
 mod check;
 mod clip;
 mod compare;
@@ -22,12 +23,14 @@ mod item;
 mod layout;
 mod package;
 mod part;
+mod picture;
 mod pins;
 mod place;
 mod place_sheet;
 mod project;
 mod sexpr;
 mod sheets;
+mod stack;
 mod stock;
 mod symbol;
 mod table;

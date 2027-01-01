@@ -1,6 +1,7 @@
 //! The same as `place.rs` for what is on a sheet of a schematic, where things are turned by 90° only.
 
 use crate::arrange::arrange;
+use crate::picture::{Look, seen};
 use crate::place::{Changes, Point, Step, atoms, millimetres, nanometres, point, value};
 use crate::sexpr::{List, parse};
 use crate::text::Text;
@@ -135,9 +136,8 @@ impl Sheet {
             "symbol" => self.symbol(list),
             "sheet" => self.sheet(list),
             "text_box" => self.text_box(list),
-            "image" | "table" if self.moves() => self.table(list),
-            "image" => return Err("A picture on a sheet can be moved, but BoardView can't turn it yet.".into()),
-            "table" => return Err("A table on a sheet can be moved, but BoardView can't turn it yet.".into()),
+            "image" => self.picture(list)?,
+            "table" => self.table(list),
             other => return Err(format!("BoardView can't move a {} yet.", other.replace('_', " "))),
         }
         Ok(())
@@ -150,9 +150,48 @@ impl Sheet {
         }
     }
 
-    fn table(&mut self, list: &List) {
+    fn picture(&mut self, list: &List) -> Result<(), String> {
         self.points(list);
-        list.get("cells").into_iter().flat_map(|c| c.lists()).for_each(|cell| self.points(cell));
+        let look = match self.way {
+            Way::Move => return Ok(()),
+            Way::Turn(n) => Look::Turn(n),
+            Way::Mirror { down: false } => Look::Mirror,
+            Way::Mirror { down: true } => Look::Over,
+        };
+        if let Some(data) = list.get("data")
+            && let Some(new) = seen(data, look)?
+        {
+            self.new.set(data.at.clone(), new);
+        }
+        Ok(())
+    }
+
+    /// It goes to where it is turned or mirrored to, and is read from the left or from below there. KiCad leaves one that is
+    /// mirrored where it is, whatever it is mirrored with.
+    fn table(&mut self, list: &List) {
+        let mut cells = vec![];
+        for cell in list.get("cells").into_iter().flat_map(|c| c.all("table_cell")) {
+            let Some((at, size)) = cell.get("at").zip(cell.get("size")) else { continue };
+            let (Some([x, y]), Some([w, h])) = (point(at), point(size)) else { continue };
+            // KiCad counts the height of one that is upright from below.
+            cells.push((at, size, [x.min(x + w), y.min(y + h)], [w.abs(), h.abs()]));
+        }
+        let Some(first) = cells.first() else { return };
+        let angle = value(first.0, 3).unwrap_or(0.0) as i64;
+        let ends = |i: usize| (cells.iter().map(|c| c.2[i]).min().unwrap_or(0), cells.iter().map(|c| c.2[i] + c.3[i]).max().unwrap_or(0));
+        let ((left, right), (top, bottom)) = (ends(0), ends(1));
+        let ([x, y], [_, below]) = self.corners([left, top], [right - left, bottom - top]);
+        let (was, is) = (angle.rem_euclid(180) == 90, matches!(self.way, Way::Turn(n) if n % 2 == 1) != (angle.rem_euclid(180) == 90));
+        for (at, size, [a, b], [w, h]) in cells {
+            // How far along its row and its column, and how large that way.
+            let (along, down, long, high) = if was { (bottom - b - h, a - left, h, w) } else { (a - left, b - top, w, h) };
+            let (place, room) = if is { ([x + down, below - along - long], [high, long]) } else { ([x + along, y + down], [long, high]) };
+            self.put(at, place);
+            self.put(size, room);
+            if !self.moves() {
+                self.angle(at, if is { 90 } else { 0 });
+            }
+        }
     }
 
     /// Has a text begin or end at its place, and have its top or bottom there.

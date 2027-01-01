@@ -2,6 +2,7 @@
 
 use crate::footprint::Mark;
 use crate::item::words;
+use crate::picture;
 use crate::pins::natural;
 use crate::sexpr::{List, Node};
 use crate::symbol::{Draft, Item, listed};
@@ -25,13 +26,19 @@ fn angles(a: f64, b: f64) -> bool {
 
 /// Lists without the order of what was drawn first, and without what doesn't count: an id, a net, and what is no more than usual.
 pub(crate) fn alike(a: &List, b: &List, without: &[&str]) -> bool {
+    // KiCad says that there is nothing to say of the zones on a layer once a pad was on the back.
+    let usual = |l: &List| l.items.len() == 2 && l.atom(1).is_some_and(|a| a.text == "no" || (a.text == "-1" && l.name() == "zone_connect"));
     let counts = |n: &&Node| match n {
-        Node::List(l) => !matches!(l.name(), "uuid" | "tstamp" | "locked") && !without.contains(&l.name()) && !(l.items.len() == 2 && l.atom(1).is_some_and(|a| a.text == "no")),
+        Node::List(l) => !matches!(l.name(), "uuid" | "tstamp" | "locked") && !without.contains(&l.name()) && !usual(l),
         _ => true,
     };
     // Those of a part that was flipped are in another order.
     if a.name() == "layers" {
         return sorted(words(a)) == sorted(words(b));
+    }
+    // A picture that was turned or flipped is packed anew.
+    if a.name() == "data" && b.name() == "data" {
+        return picture::same(a, b);
     }
     let (mut x, mut y) = (a.items.iter().filter(counts), b.items.iter().filter(counts));
     loop {

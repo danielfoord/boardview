@@ -226,16 +226,13 @@ fn before_all(path: &Path) -> String {
 }
 
 #[test]
-fn what_cant_be_done_yet_is_refused_and_nothing_changes() {
-    let (mut project, path) = read("test-card/test-card.kicad_pcb");
+fn what_cant_be_done_is_refused_and_nothing_changes() {
+    let (mut project, path) = read("night-light/channel.kicad_sch");
     let before = text(&project, &path);
-    let tables = ids(&project, &path, &["table"]);
-    let about = [100.0, 100.0];
-    let why = go(&mut project, &path, &place(&tables, &[Step::Mirror { about, down: false }])).unwrap_err().to_string();
-    assert_eq!(why, "BoardView can't flip a table yet.");
-    assert!(go(&mut project, &path, &place(&tables, &[Step::Turn { about, by: 45.0 }])).is_err());
+    let all = ids(&project, &path, &["wire", "symbol"]);
+    let why = go(&mut project, &path, &place(&all, &[Step::Move([2.54, 0.0]), Step::Turn { about: [0.0, 0.0], by: 45.0 }])).unwrap_err().to_string();
+    assert_eq!(why, "On a sheet things are turned by 90°.");
     assert_eq!(text(&project, &path), before);
-    go(&mut project, &path, &place(&tables, &[Step::Turn { about, by: 90.0 }])).unwrap();
 }
 
 #[test]

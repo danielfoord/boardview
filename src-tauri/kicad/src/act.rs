@@ -85,8 +85,9 @@ pub fn act(work: &mut Work, path: &Path, acts: &[Act]) -> Result<(), Refused> {
         let file = work.files().find(|(p, _)| *p == path).ok_or_else(|| Refused::NotOpen(path.into()))?.1.clone();
         match act {
             Act::Place { ids, steps } => {
-                let found = find(&file, ids)?;
+                let mut found = find(&file, ids)?;
                 free(&file, &found)?;
+                found.extend(tuned(&file, ids).filter(|at| !found.contains(at)).collect::<Vec<_>>());
                 let on = on(&file);
                 for at in found {
                     let new = place(&file.pieces()[at], &on, steps).map_err(Refused::Missing)?;
@@ -128,6 +129,12 @@ pub fn act(work: &mut Work, path: &Path, acts: &[Act]) -> Result<(), Refused> {
         }
     }
     Ok(())
+}
+
+/// Where the lists are that say how the length of these tracks is tuned. They go where the tracks go.
+fn tuned<'a>(file: &'a File, ids: &'a [String]) -> impl Iterator<Item = usize> + 'a {
+    let all = move |piece: &str| parse(piece).is_ok_and(|l| l.get("members").is_some_and(|m| atoms(m).all(|a| ids.iter().any(|id| *id == a.value()))));
+    file.pieces().iter().enumerate().filter(move |(_, p)| name(p) == "generated" && all(p)).map(|(at, _)| at)
 }
 
 /// What is in locked groups.

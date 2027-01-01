@@ -120,7 +120,8 @@ export function eachPiece(root, doc, read, made = new WeakMap()) {
     const own = value("uuid") || value("tstamp") || value("id");
     let id = own;
     if (!id || doc.pieces.has(id)) id = (id ?? "") + "#" + index;
-    if (n[0] === "group") {
+    // A track with its length tuned is one too.
+    if (n[0] === "group" || n[0] === "generated") {
       const members = n.find((e) => e[0] === "members") || [];
       const locked = value("locked") === "yes";
       groups.push({ id, members: members.slice(1), locked });

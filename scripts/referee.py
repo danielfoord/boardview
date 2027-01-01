@@ -21,14 +21,18 @@ With `--parts <number> <folder>...` instead of the projects, it places that many
 <program> is the example `referee` of src-tauri/kicad.
 """
 
+import base64
+import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as xml
+import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -46,7 +50,7 @@ TURNS = {
 }
 # BoardView turns what is on a sheet about a point of its grid.
 ON_SHEET = [{"turn": {"about": (101.6, 101.6), "by": 90}}, {"mirror": {"about": (101.6, 101.6), "down": False}}, {"move": (12.7, -25.4)}]
-NOT_ON_SHEET = ("lib_symbols", "sheet_instances", "symbol_instances", "group", "bus_alias", "image", "table")
+NOT_ON_SHEET = ("lib_symbols", "sheet_instances", "symbol_instances", "group", "bus_alias")
 
 
 class Fault(Exception):
@@ -167,6 +171,11 @@ def pairs(ours, kicads):
         yield from ((key[0], None, y) for y in b)
 
 
+def tuned_members(pieces):
+    """The ids of the tracks whose length is tuned."""
+    return {m for p in lists(pieces) if p[0] == "generated" for x in lists(p) if x[0] == "members" for m in x[1:]}
+
+
 def near(a, b, name="", place=0):
     """Whether they are the same but for the last digit of a number."""
     if isinstance(a, list) != isinstance(b, list):
@@ -192,31 +201,82 @@ def written(x):
     return repr(text(x)[:200]) if x else "nothing"
 
 
+def pixels(png):
+    """The size of a PNG, how many pixels it has for a metre, and each of them as red, green, blue and how much it covers. Nothing if
+    it is packed in a way that nobody here writes."""
+    at, fine, colours, clear, packed = 8, b"", b"", b"", b""
+    while at < len(png):
+        size, kind = struct.unpack(">I4s", png[at : at + 8])
+        part = png[at + 8 : at + 8 + size]
+        if kind == b"IHDR":
+            wide, high, bits, colour, _, _, laced = struct.unpack(">IIBBBBB", part)
+        fine, colours, clear = part[:4] if kind == b"pHYs" else fine, part if kind == b"PLTE" else colours, part if kind == b"tRNS" else clear
+        packed += part if kind == b"IDAT" else b""
+        at += size + 12
+    if bits != 8 or laced:
+        return None
+    each = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+    raw, row, above, rows = zlib.decompress(packed), wide * each, bytes(wide * each), []
+    for y in range(high):
+        how, line = raw[y * (row + 1)], bytearray(raw[y * (row + 1) + 1 : (y + 1) * (row + 1)])
+        for x in range(row) if how else ():
+            a, b, c = line[x - each] if x >= each else 0, above[x], above[x - each] if x >= each else 0
+            guess = a + b - c
+            paeth = min((abs(guess - a), 0, a), (abs(guess - b), 1, b), (abs(guess - c), 2, c))[2]
+            line[x] = (line[x] + (0, a, b, (a + b) // 2, paeth)[how]) & 255
+        above = bytes(line)
+        rows.append(above)
+    line = b"".join(rows)
+    if colour == 3:
+        line = b"".join(colours[3 * n : 3 * n + 3] + (clear[n : n + 1] or b"\xff") for n in line)
+    elif colour != 6:
+        line = b"".join((line[n : n + each - 1] * 3 + line[n + 1 : n + 2] if colour == 4 else line[n : n + each] * (3 // each) + b"\xff") for n in range(0, len(line), each))
+    return wide, high, int.from_bytes(fine, "big") // 100, line
+
+
+def pictures(text):
+    """A board or a sheet with what its pictures look like, as KiCad packs them in another way."""
+
+    def look(found):
+        packed = base64.b64decode("".join(re.findall(r'"([^"]*)"', found[1])))
+        seen = pixels(packed) if packed.startswith(b"\x89PNG") else None
+        wide, high, fine, line = seen or (0, 0, 0, packed)
+        return f'(data "{wide} x {high}, {fine}, {hashlib.md5(line).hexdigest()}")'
+
+    return re.sub(r'\(data((?:\s*"[A-Za-z0-9+/=]*")+)\s*\)', look, text)
+
+
+def without_side(tuned):
+    """A tuned track, or a piece of one, without its layer: KiCad mirrors it and has it stay on its side."""
+    return [x for x in tuned if x[0] != "layer"]
+
+
+def without_merged(table):
+    """A table without the cells that are merged. KiCad flips those so that one lies over the cell beside it, and BoardView doesn't."""
+    merged = lambda cell: cell[0] == "table_cell" and any(x[0] == "span" and x[1:] != ["1", "1"] for x in lists(cell))
+    return [x if not isinstance(x, list) or x[0] != "cells" else [c for c in x if not isinstance(c, list) or not merged(c)] for x in table]
+
+
 def compare_turned(name, ours, kicads):
     """Says what the first difference is in what was turned or flipped."""
+    along = tuned_members(tree(ours))
     for kind, a, b in pairs(tree(ours), tree(kicads)):
         # What has no id, such as the teardrop of a pad, wasn't turned.
         if not own_id(a or b) or kind in NOT_TURNED or (a and b and near(a, b)):
             continue
+        less = (without_merged if kind == "table" else without_side if kind == "generated" or own_id(a or b) in along else None) if "flipped" in name else None
+        if less and a and b and near(less(a), less(b)):
+            continue
         own = own_id(a or b)
         if a and b and kind in ("footprint", "zone", "dimension", "table"):
-            a, b = next(((x, y) for _, x, y in pairs(a, b) if not (x and y and near(x, y))), (None, None))
+            plain = lambda x: without_merged(x) if x and x[0] == "table" and "flipped" in name else x
+            a, b = next(((x, y) for x, y in ((plain(x), plain(y)) for _, x, y in pairs(a, b)) if not (x and y and near(x, y))), (None, None))
             if not a and not b:
                 continue
         if a and b:
             differ = next((n for n, (x, y) in enumerate(zip(a, b)) if not near(x, y, a[0], n)), 0)
             a, b = (x[:1] + x[differ:] for x in (a, b))
         raise Fault(f"{name}, in {kind} {own}\n    BoardView wrote  {written(a)}\n    KiCad writes     {written(b)}")
-
-
-def can_turn(piece, how):
-    """Whether BoardView does it. It says so if it doesn't."""
-    inside = {x[0] for x in lists(piece)}
-    if "image" in (piece[0], *inside) or (piece[0] == "footprint" and "table" in inside):
-        return False
-    if how == "flipped":
-        return piece[0] != "table" and not any(x[0] == "pad" and any(y[0] == "padstack" for y in lists(x)) for x in lists(piece))
-    return "90°" in how or (piece[0] != "table" and not any(["type", "orthogonal"] in x for x in (piece, *lists(piece))))
 
 
 def edit_in_kicad(path, edits):
@@ -226,13 +286,18 @@ def edit_in_kicad(path, edits):
     board = pcbnew.LoadBoard(str(path))
     footprints = {f.m_Uuid.AsString(): f for f in board.GetFootprints()}
     there = footprints | {i.m_Uuid.AsString(): i for all in (board.GetTracks(), board.Zones(), board.GetDrawings()) for i in all}
+    # Tracks with a tuned length have no list of their own in Python.
+    tuned = [p for p in lists(tree(read(path))) if p[0] == "generated"]
+    there |= {i: board.ResolveItem(pcbnew.KIID(i), True) for i in (own_id(p).strip('"') for p in tuned)}
+    # KiCad takes the track along itself.
+    along = {m.strip('"') for m in tuned_members(tuned)}
     for edit in edits:
         for footprint in (footprints[i] for i in edit.get("ids", []) if i in footprints):
             footprint.SetValue(edit["value"])
         for act in edit.get("acts", []) if edit.get("file") == path.name else []:
             for i in act.get("remove", {}).get("ids", []):
                 board.Delete(there[i])
-            for i, step in ((i, step) for i in act.get("place", {}).get("ids", []) for step in act["place"]["steps"]):
+            for i, step in ((i, step) for i in act.get("place", {}).get("ids", []) if i not in along for step in act["place"]["steps"]):
                 if "move" in step:
                     there[i].Move(place(step["move"]))
                 elif "turn" in step:
@@ -274,7 +339,7 @@ def choose(path, parts):
 
 
 # These stay, or are about everything.
-NOT_TURNED = ("general", "setup", "layers", "net", "group", "generated", "title_block", "embedded_files")
+NOT_TURNED = ("general", "setup", "layers", "net", "group", "title_block", "embedded_files")
 
 
 def judge_turned(program, board, work):
@@ -288,12 +353,12 @@ def judge_turned(program, board, work):
         for folder in (ours, kicads):
             folder.mkdir()
             shutil.copyfile(free, folder / board.name)
-        pieces = [p for p in lists(tree(read(free))) if p[0] not in NOT_TURNED and own_id(p) and can_turn(p, how)]
+        pieces = [p for p in lists(tree(read(free))) if p[0] not in NOT_TURNED and own_id(p)]
         edits = [{"file": board.name, "acts": [{"place": {"ids": [own_id(p).strip('"') for p in pieces], "steps": [step]}}]}]
         (work / "turn.json").write_text(json.dumps(edits), encoding="utf-8")
         run(program, ours, work / "turn.json")
         edit_in_kicad(kicads / board.name, edits)
-        compare_turned(f"{board.name} {how}", read(ours / board.name), read(kicads / board.name))
+        compare_turned(f"{board.name} {how}", *(pictures(read(who / board.name)) for who in (ours, kicads)))
 
 
 def judge_sheets(program, cli, base, sheet, nets, work):
@@ -669,8 +734,7 @@ def update_footprints(program, cli, all, most, work):
         place = pcbnew.VECTOR2I_MM(n % across * apart, n // across * apart)
         footprint.SetPosition(place)
         board.Add(footprint)
-        # BoardView can't flip a pad with other copper on each layer yet, and says so.
-        if n % 3 == 1 and "(padstack" not in read(work / "first" / f"{library}.pretty" / f"{name}.kicad_mod"):
+        if n % 3 == 1:
             footprint.Flip(place, pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
         footprint.SetOrientationDegrees((0, 90, 37, 180, 45, 270, 211.5)[n % 7])
         for number in sorted({p.GetNumber() for p in footprint.Pads() if p.GetNumber() and p.IsOnCopperLayer()}):
@@ -792,6 +856,15 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
+    if folders[0] == "--turned":
+        try:
+            with tempfile.TemporaryDirectory() as work:
+                judge_turned(program, Path(folders[1]), Path(work))
+            print("a board with pads that are others on each layer, pictures, tables, barcodes and a tuned track is the same, turned and flipped")
+        except Fault as fault:
+            print(fault)
+            sys.exit(1)
+        return
     if folders[0] in ("--symbols", "--footprints", "--updates"):
         try:
             print({"--symbols": judge_symbols, "--footprints": judge_footprints, "--updates": judge_updates}[folders[0]](program, cli, folders[2:], int(folders[1])))
@@ -813,7 +886,7 @@ def main(program, cli, *folders):
 
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        others = {"placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
+        others = {"turned.kicad_pcb": pool.submit(start, "--turned", Path(__file__).parents[1] / "src-tauri/kicad/tests/turned.kicad_pcb"), "placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0
             print(f"{'WRONG' if fault else 'ok   '} {project.stem}: {said}", flush=True)

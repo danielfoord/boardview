@@ -129,12 +129,31 @@ test("what isn't a picture, or is too large, isn't shown but named", async () =>
   assert.throws(() => readPicture([png(100_000, 100_000)]), /too large/);
   assert.throws(() => readPicture(["A".repeat(50_000_000)]), /too large/);
   assert.throws(() => readPicture(["%%%"]), /damaged/);
-  assert.throws(() => readPicture([btoa('<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>')]), /neither PNG nor JPEG/);
+  assert.throws(() => readPicture([btoa('<svg xmlns="http://www.w3.org/2000/svg"><image href="https://example.com/a.png"/></svg>')]), /not PNG, JPEG or GIF/);
+  const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.from([0x2c, 1, 2, 0]), Buffer.alloc(8)]);
+  const { type, width, height } = readPicture([gif.toString("base64")]);
+  assert.deepEqual([type, width, height], ["image/gif", 300, 2]);
   const changed: Read = async (path) => {
     const text = await readFile(path, "utf8");
-    return new TextEncoder().encode(path.endsWith("_sch") ? text.replace(/\(data\s+"[^"]*"/, '(data "R0lGODlh"') : text);
+    return new TextEncoder().encode(path.endsWith("_sch") ? text.replace(/\(data\s+"[^"]*"/, '(data "Qk1CTUJN"') : text);
   };
   const p = await openProject(file, changed);
-  assert.deepEqual(p.problems, ["test-card.kicad_sch: a picture is neither PNG nor JPEG, or damaged"]);
+  assert.deepEqual(p.problems, ["test-card.kicad_sch: a picture is not PNG, JPEG or GIF, or damaged"]);
   assert.equal(p.sheets[0]!.items.filter((i) => i.picture).length, 2);
+});
+
+test("a table that KiCad has turned is drawn where it is", async () => {
+  // KiCad counts the height of its cells from below then.
+  const cell = (str: string, place: string, size: string) => `(table_cell "${str}" (at ${place}) (size ${size}) (margins 1 1 1 1) (span 1 1) (effects (font (size 1 1)) (justify left top)))`;
+  const drawn = async (...cells: string[]) => {
+    const text = `(kicad_sch (version 20260306) (paper "A4") (table (column_count 2) (border (external yes) (header no)) (separators (rows no) (cols yes)) (column_widths 18 24) (row_heights 8) (uuid "t") (cells ${cells.join(" ")})))`;
+    const { sheets } = await openProject("/t/t.kicad_sch", async (path) => {
+      if (!path.endsWith("sch")) throw new Error("No such file");
+      return new TextEncoder().encode(text);
+    });
+    return sheets[0]!.items.map((i) => [i.str, i.x, i.y, i.angle, i.points]);
+  };
+  const turned = await drawn(cell("a", "82 58 90", "8 -18"), cell("b", "82 40 90", "8 -24"));
+  assert.ok(turned.length > 4);
+  assert.deepEqual(turned, await drawn(cell("a", "82 40 90", "8 18"), cell("b", "82 16 90", "8 24")));
 });

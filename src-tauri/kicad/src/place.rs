@@ -2,7 +2,9 @@
 //! do it, and `npm run referee` compares the two.
 
 use crate::file::Kind;
-use crate::layout::{number, tidy};
+use crate::layout::{number, quote, tidy};
+use crate::picture::Look;
+
 use crate::sexpr::{Atom, List, Node, parse};
 use crate::text::Text;
 use serde::Deserialize;
@@ -43,7 +45,7 @@ enum Motion {
 }
 
 /// A point turned about the origin.
-fn turned([x, y]: Point, by: f64) -> Point {
+pub(crate) fn turned([x, y]: Point, by: f64) -> Point {
     let quarters = by / 90.0;
     if quarters.fract() == 0.0 {
         return match (quarters as i64).rem_euclid(4) {
@@ -175,10 +177,14 @@ pub(crate) fn place(piece: &Text, on: &On, steps: &[Step]) -> Result<Text, Strin
             let mut to = Board { copper: on.copper, motion, new: Changes::default() };
             let list = parse(&piece).map_err(|e| e.to_string())?;
             to.piece(&list)?;
-            let zone = list.name() == "zone" && motion.flips();
+            let (flips, zone) = (motion.flips(), list.name() == "zone");
+            let sides = flips && matches!(list.name(), "footprint" | "table");
             piece = to.new.done(&piece);
-            if zone {
+            if flips && zone {
                 piece = sort_fills(piece);
+            }
+            if sides {
+                piece = other_sides(&piece, on.copper)?;
             }
         }
     }
@@ -208,6 +214,31 @@ fn sort_fills(piece: Text) -> Text {
     new.done(&piece)
 }
 
+/// What changes places in what was flipped: the copper on both sides of a pad, and the columns of a table.
+fn other_sides(piece: &Text, copper: usize) -> Result<Text, String> {
+    let list = parse(piece).map_err(|e| e.to_string())?;
+    let mut new = Changes::default();
+    for l in list.lists().chain([&list]) {
+        match l.name() {
+            "pad" => crate::stack::swap(&mut new, l, piece, |name| other_side(name, copper))?,
+            "table" => crate::cells::sort_columns(&mut new, l, piece).ok_or("A table can't be read, so it can't be flipped.")?,
+            _ => {}
+        }
+    }
+    Ok(new.done(piece))
+}
+
+/// The layer on the other side.
+fn other_side(name: &str, copper: usize) -> Option<String> {
+    let inner = |n: usize| (n + 1 < copper).then(|| copper - 1 - n);
+    Some(match name.split_once('.')? {
+        ("F", rest) => format!("B.{rest}"),
+        ("B", rest) => format!("F.{rest}"),
+        (inside, "Cu") => format!("In{}.Cu", inner(inside.strip_prefix("In")?.parse().ok()?)?),
+        _ => return None,
+    })
+}
+
 struct Board {
     /// How many layers of copper the board has.
     copper: usize,
@@ -226,11 +257,12 @@ impl Board {
             "footprint" => self.footprint(list)?,
             "zone" => self.zone(list)?,
             "dimension" => self.dimension(list, false)?,
-            "table" => self.table(list)?,
+            "table" => self.table(list, &to, None)?,
             // Its members are moved.
             "group" => {}
-            "image" if matches!(motion, Motion::Move(_)) => self.points(list, &to),
-            "image" => return Err("A picture on a board can be moved, but BoardView can't turn or flip it yet.".into()),
+            "image" => self.picture(list)?,
+            "barcode" => self.barcode(list),
+            "generated" => self.tuned(list),
             "gr_text_box" => self.text_box(list, &to, 0.0),
             "gr_text" => self.board_text(list, &to),
             "via" => {
@@ -240,7 +272,6 @@ impl Board {
             "segment" | "arc" | "target" | "point" | "gr_line" | "gr_arc" | "gr_circle" | "gr_rect" | "gr_poly" | "gr_curve" => {
                 self.shape(list, &to, 0.0);
             }
-            "generated" => return Err("BoardView can't move a track with its length tuned yet.".into()),
             other => return Err(format!("BoardView can't move a {} yet.", other.replace('_', " "))),
         }
         Ok(())
@@ -268,15 +299,51 @@ impl Board {
         }
     }
 
-    /// The layer on the other side.
     fn other_side(&self, name: &str) -> Option<String> {
-        let inner = |n: usize| (n + 1 < self.copper).then(|| self.copper - 1 - n);
-        Some(match name.split_once('.')? {
-            ("F", rest) => format!("B.{rest}"),
-            ("B", rest) => format!("F.{rest}"),
-            (inside, "Cu") => format!("In{}.Cu", inner(inside.strip_prefix("In")?.parse().ok()?)?),
-            _ => return None,
-        })
+        other_side(name, self.copper)
+    }
+
+    /// It is on the board, also in a footprint, and its pixels are as it is seen. It only turns by 90°.
+    fn picture(&mut self, list: &List) -> Result<(), String> {
+        let motion = self.motion;
+        self.layers(list);
+        self.points(list, &|p| motion.point(p));
+        let look = match motion {
+            Motion::Flip(_) => Look::Mirror,
+            Motion::Turn(_, by) if right_angle(by) => Look::Turn((by / 90.0) as i64),
+            _ => return Ok(()),
+        };
+        if let Some(data) = list.get("data")
+            && let Some(new) = crate::picture::seen(data, look)?
+        {
+            self.new.set(data.at.clone(), new);
+        }
+        Ok(())
+    }
+
+    /// That too is on the board in a footprint. From behind it is seen as from the front.
+    fn barcode(&mut self, list: &List) {
+        self.layers(list);
+        let Some(at) = list.get("at") else { return };
+        let (Some(p), was) = (point(at), value(at, 3).unwrap_or(0.0)) else { return };
+        let now = if let Motion::Turn(_, by) = self.motion { round(was + by) } else { was };
+        self.at(at, self.motion.point(p), now, at.atom(3).is_some());
+    }
+
+    /// A track with its length tuned: the line that it goes along. The track itself is beside it, as in a group.
+    fn tuned(&mut self, list: &List) {
+        let motion = self.motion;
+        self.layers(list);
+        for l in list.lists().filter(|l| matches!(l.name(), "origin" | "end" | "base_line" | "base_line_coupled")) {
+            self.points(l, &|p| motion.point(p));
+        }
+        if let Some(side) = list.get("initial_side").and_then(|s| s.atom(1)).filter(|_| motion.flips()) {
+            match &*side.value() {
+                "left" => self.new.atom(side, "\"right\""),
+                "right" => self.new.atom(side, "\"left\""),
+                _ => {}
+            }
+        }
     }
 
     /// Whether it has one on a side.
@@ -392,13 +459,15 @@ impl Board {
         self.justify(list, sided, false);
         let old = list.get("angle");
         let was = old.and_then(|a| value(a, 1)).unwrap_or(0.0);
+        // In a footprint it is that in the footprint.
+        let inside = list.name().starts_with("fp_");
         let now = match self.motion {
             Motion::Move(_) => was,
+            Motion::Turn(..) if inside => was,
             Motion::Turn(_, by) => round(was + by),
+            Motion::Flip(_) if inside => round(180.0 - was),
             Motion::Flip(_) => -was,
         };
-        // In a footprint it is that in the footprint.
-        let now = if list.name().starts_with("fp_") && !self.motion.flips() { was } else { now };
         let text = if now == 0.0 { String::new() } else { format!("(angle {})", degrees(now)) };
         let (start, end) = (list.get("start"), list.get("end"));
         match old {
@@ -442,28 +511,37 @@ impl Board {
         Ok(())
     }
 
-    fn table(&mut self, list: &List) -> Result<(), String> {
-        match self.motion {
-            Motion::Flip(_) => return Err("BoardView can't flip a table yet.".into()),
-            Motion::Turn(_, by) if !right_angle(by) => return Err("BoardView can turn a table by 90° only.".into()),
-            _ => {}
-        }
+    /// `inside` is how far the footprint was turned that it is in.
+    fn table(&mut self, list: &List, to: Map, inside: Option<f64>) -> Result<(), String> {
         let motion = self.motion;
+        self.layers(list);
         for cell in list.get("cells").into_iter().flat_map(|c| c.all("table_cell")) {
-            let old = cell.get("angle");
-            let was = old.and_then(|a| value(a, 1)).unwrap_or(0.0);
-            self.text_box(cell, &|p| motion.point(p), 0.0);
-            let Motion::Turn(_, by) = motion else { continue };
-            // KiCad has the first corner where the text begins.
-            if let Some((a, b)) = cell.get("start").zip(cell.get("end"))
-                && let Some((p, q)) = point(a).zip(point(b))
-            {
-                let back = |p| turned(motion.point(p), -round(was + by));
-                let ([x, y], [u, v]) = (back(p), back(q));
-                let forth = |p| turned(p, round(was + by));
-                self.put(a, forth([x.min(u), y.min(v)]));
-                self.put(b, forth([x.max(u), y.max(v)]));
+            let sided = self.layers(cell);
+            self.justify(cell, sided, false);
+            let was = cell.get("angle").and_then(|a| value(a, 1)).unwrap_or(0.0);
+            let now = match (motion, inside) {
+                (Motion::Move(_), _) | (Motion::Turn(..), Some(_)) => was,
+                (Motion::Turn(_, by), None) => round(was + by),
+                (Motion::Flip(_), None) => round(-was),
+                // From where its footprint is turned to then.
+                (Motion::Flip(_), Some(by)) => round(-was - by) - (180.0 - by.rem_euclid(360.0)),
+            };
+            if now != was {
+                crate::cells::angle(&mut self.new, cell, &if now == 0.0 { String::new() } else { format!("(angle {})", degrees(now)) });
             }
+            let ([a, b, c, d], points) = crate::cells::corners(cell, was).ok_or("A table can't be read.")?;
+            // The text begins at the other end.
+            let corners = if motion.flips() { [b, a, d, c] } else { [a, b, c, d] }.map(to);
+            crate::cells::place(&mut self.new, cell, corners, points || matches!(motion, Motion::Turn(_, by) if !right_angle(by)));
+            let on_board = was + inside.unwrap_or(0.0);
+            self.drawn(
+                cell,
+                match motion {
+                    Motion::Move(_) => on_board,
+                    Motion::Turn(_, by) => on_board + by,
+                    Motion::Flip(_) => -on_board,
+                },
+            );
         }
         Ok(())
     }
@@ -478,7 +556,7 @@ impl Board {
         let (height, orientation) = (list.get("height").and_then(|h| h.atom(1)), list.get("orientation").and_then(|o| o.atom(1)));
         let mut over = false;
         match (motion, kind) {
-            (Motion::Turn(_, by), "orthogonal") if !right_angle(by) => return Err("BoardView can turn a dimension that is level or upright by 90° only.".into()),
+            (Motion::Turn(_, by), "orthogonal") if !right_angle(by) => return self.level(list, by),
             (Motion::Turn(_, by), "orthogonal") => {
                 // How far its line is from the first point, to the right or down.
                 if let Some((h, o)) = height.zip(orientation)
@@ -527,9 +605,11 @@ impl Board {
         }
         let mut p = to(p);
         let by_hand = style.and_then(|s| s.get("text_position_mode")).and_then(|m| m.atom(1)).is_some_and(|a| a.text == "2");
-        if over
-            && !by_hand
+        if !by_hand
+            && matches!(kind, "aligned" | "orthogonal")
+            && !matches!(motion, Motion::Move(_))
             && let Some(line) = self.line(list, kind)
+            && if along { over } else { below(p, line) }
         {
             p = across(p, line);
         }
@@ -551,6 +631,37 @@ impl Board {
             .round();
         }
         self.at(at, p, now, true);
+        Ok(())
+    }
+
+    /// One that is level or upright stays so, however it is turned. So it measures something else then.
+    fn level(&mut self, list: &List, by: f64) -> Result<(), String> {
+        let motion = self.motion;
+        let Some(text) = list.get("gr_text") else { return Ok(()) };
+        let ends: Vec<Point> = list.get("pts").into_iter().flat_map(|p| p.all("xy")).filter_map(point).collect();
+        let (Ok([a, b]), Some(height)) = (<[Point; 2]>::try_from(ends), list.get("height").and_then(|h| value(h, 1))) else { return Err("A dimension can't be read.".into()) };
+        let i = usize::from(list.get("orientation").and_then(|o| o.atom(1)).is_some_and(|o| o.text == "1"));
+        let (now, far) = ([motion.point(a), motion.point(b)], |[a, b]: [Point; 2]| (b[i] - a[i]).abs());
+        // The middle of its line, which the text goes by.
+        let middle = |[a, b]: [Point; 2]| {
+            let mut p = [0; 2];
+            (p[i], p[1 - i]) = ((a[i] + b[i]).div_euclid(2), a[1 - i] + (height * 1e6).round() as i64);
+            p
+        };
+        if let Some(format) = list.get("format").filter(|f| f.get("override_value").is_none())
+            && let Some(said) = text.atom(1)
+        {
+            self.new.atom(said, quote(&length(format, &said.value(), far([a, b]), far(now))));
+        }
+        if let Some(at) = text.get("at")
+            && let Some(p) = point(at)
+        {
+            let style = |name: &str| list.get("style").and_then(|s| s.get(name)).and_then(|m| m.atom(1)).map_or("", |a| a.text);
+            let (from, to) = (middle([a, b]), middle(now));
+            let p = if style("text_position_mode") == "2" { motion.point(p) } else { [p[0] + to[0] - from[0], p[1] + to[1] - from[1]] };
+            let was = value(at, 3).unwrap_or(0.0);
+            self.at(at, p, if style("keep_text_aligned") == "yes" { was } else { round(was + by) }, true);
+        }
         Ok(())
     }
 
@@ -606,8 +717,9 @@ impl Board {
                 "point" => self.shape(l, &|p| motion.point(p), 0.0),
                 "zone" => self.zone(l)?,
                 "dimension" => self.dimension(l, true)?,
-                "image" if !matches!(motion, Motion::Move(_)) => return Err("This part has a picture in it, which BoardView can't turn or flip yet.".into()),
-                "table" if !matches!(motion, Motion::Move(_)) => return Err("This part has a table in it, which BoardView can't turn or flip yet.".into()),
+                "image" => self.picture(l)?,
+                "barcode" => self.barcode(l),
+                "table" => self.table(l, &inside, Some(was))?,
                 _ => {}
             }
         }
@@ -637,12 +749,23 @@ impl Board {
         if !self.motion.flips() {
             return Ok(());
         }
-        if list.get("padstack").is_some() {
-            return Err("This part has a pad with other copper on each layer, which BoardView can't flip yet.".into());
-        }
         self.layers(list);
+        self.copper_of_pad(list, to);
+        for l in list.get("padstack").into_iter().flat_map(|s| s.all("layer")) {
+            self.copper_of_pad(l, to);
+        }
+        Ok(())
+    }
+
+    /// What it looks like from behind. What is on which side comes after that.
+    fn copper_of_pad(&mut self, list: &List, to: Map) {
         for l in list.lists() {
             match l.name() {
+                "offset" => {
+                    if let Some(p) = point(l) {
+                        self.put(l, to(p));
+                    }
+                }
                 "drill" => {
                     if let Some((offset, p)) = l.get("offset").and_then(|o| Some((o, point(o)?))) {
                         self.put(offset, to(p));
@@ -662,8 +785,28 @@ impl Board {
                 _ => {}
             }
         }
-        Ok(())
     }
+}
+
+/// What a dimension says of a length, in nanometres. `said` is what it says of `was` now.
+fn length(format: &List, said: &str, was: i64, now: i64) -> String {
+    let number = |name: &str| format.get(name).and_then(|l| value(l, 1)).unwrap_or(0.0) as usize;
+    let words = |name: &str| format.get(name).and_then(|l| l.atom(1)).map(|a| a.value().into_owned()).unwrap_or_default();
+    let (units, digits) = (number("units"), number("precision"));
+    let text = |units: usize, far: i64| {
+        let (each, name, fewer) = [(25.4, "in", 4), (0.0254, "mils", 7), (1.0, "mm", 5)][units];
+        // From 6 on it depends on the unit how many there are.
+        let digits = if digits < 6 { digits } else { digits.saturating_sub(fewer) };
+        let mut text = format!("{:.digits$}", far as f64 / 1e6 / each);
+        if says(format, "suppress_zeroes") && text.contains('.') {
+            text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+        }
+        let unit = [String::new(), format!(" {name}"), format!(" ({name})")][number("units_format").min(2)].clone();
+        format!("{}{text}{unit}{}", words("prefix"), words("suffix"))
+    };
+    // One that is in the unit of the program can be told by what it says.
+    let units = if units < 3 { units } else { [2, 0, 1].into_iter().find(|u| text(*u, was) == said).unwrap_or(2) };
+    text(units, now)
 }
 
 /// The corners of a rectangle as a list of points, for one that no longer is level. `angle` is how far it was turned
@@ -672,7 +815,10 @@ fn corners(a: Point, b: Point, angle: f64, to: Map) -> String {
     let ([x, y], [u, v]) = (turned(a, angle), turned(b, angle));
     let (left, top, right, bottom) = (x.min(u), y.min(v), x.max(u), y.max(v));
     let all = [[left, top], [right, top], [right, bottom], [left, bottom]];
-    format!("(pts {})", all.map(|p| xy("xy", to(turned(p, -angle)))).join(" "))
+    corner_list(all.map(|p| to(turned(p, -angle))))
+}
+pub(crate) fn corner_list(all: [Point; 4]) -> String {
+    format!("(pts {})", all.map(|p| xy("xy", p)).join(" "))
 }
 
 /// The point of an arc that is as far from one end as from the other.
@@ -687,6 +833,15 @@ fn middle(a: Point, mid: Point, b: Point) -> Point {
     let (cx, cy) = ((v * p - y * q) / (2.0 * side), (x * q - u * p) / (2.0 * side));
     let out = cx.hypot(cy) / u.hypot(v) * side.signum();
     [a[0] + (cx + v * out).round() as i64, a[1] + (cy - u * out).round() as i64]
+}
+
+/// Whether a point is below a line, or to the right of one that is upright.
+fn below(p: Point, (a, b): (Point, Point)) -> bool {
+    let (mut x, mut y) = ((b[0] - a[0]) as f64, (b[1] - a[1]) as f64);
+    if x < 0.0 || (x == 0.0 && y > 0.0) {
+        (x, y) = (-x, -y);
+    }
+    ((p[1] - a[1]) as f64 * x - (p[0] - a[0]) as f64 * y) / x.hypot(y) > 1.0
 }
 
 /// The point on the other side of a line.
