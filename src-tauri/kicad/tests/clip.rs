@@ -145,6 +145,26 @@ fn the_units_of_a_part_stay_together() {
 }
 
 #[test]
+fn units_that_were_cut_go_back_to_the_others_of_their_part() {
+    let (mut project, _, top, _) = lamp();
+    let units: Vec<String> = pieces(&project, &top, "symbol").into_iter().filter(|p| field(p, "Reference") == "U1").map(id).collect();
+    let count = |project: &Project, r: &str| references(project, &top).iter().filter(|(_, own)| own == r).count();
+    let to = Target { file: &top, project: "night-light", sheets: &[ROOT.into()], keep: false };
+    let (one, two) = (copy(&project, &top, &units[..1], ROOT).unwrap(), copy(&project, &top, &units[..2], ROOT).unwrap());
+    project.change("Cut", |w| act(w, &top, &[Act::Remove { ids: units[..1].to_vec() }])).unwrap();
+    // The second of these two is still there, so both are of another part.
+    paste(&mut project, &to, &two, 1, &[]).unwrap();
+    assert_eq!([count(&project, "U1"), count(&project, "U2")], [2, 2]);
+    project.undo();
+    // One of another project is another part too, whatever it is called.
+    paste(&mut project, &to, &one.replace(ROOT, "/00000000-0000-4000-8000-00000000000a"), 1, &[]).unwrap();
+    assert_eq!([count(&project, "U1"), count(&project, "U2")], [2, 1]);
+    project.undo();
+    paste(&mut project, &to, &one, 2, &[]).unwrap();
+    assert_eq!([count(&project, "U1"), count(&project, "U2")], [3, 1]);
+}
+
+#[test]
 fn a_footprint_by_itself_is_one_and_only_the_first_is_for_the_symbol() {
     let (mut project, board, ..) = lamp();
     let r1 = pieces(&project, &board, "footprint").into_iter().find(|p| field(p, "Reference") == "R1").map(id).unwrap();

@@ -130,9 +130,31 @@ fn read(text: &str) -> Result<Clip, Refused> {
     if pieces.is_empty() { Err(wrong(NOTHING)) } else { Ok(Clip { kind, library, pieces }) }
 }
 
+/// Some or all units of a part, which have one reference.
+#[derive(Clone)]
+struct Units {
+    /// What it is. Units of something else can't belong to it.
+    part: String,
+    units: HashSet<String>,
+    /// It is from this project.
+    here: bool,
+}
+
+impl Units {
+    fn of(piece: &str, symbol: &List, here: bool) -> Self {
+        let value = fields(piece).into_iter().find(|(n, _)| n == "Value").map_or_else(String::new, |(_, v)| v);
+        Units { part: format!("{} {value}", text_of(symbol, "lib_id").unwrap_or_default()), units: HashSet::from([unit_of(symbol)]), here }
+    }
+}
+
+fn unit_of(symbol: &List) -> String {
+    text_of(symbol, "unit").unwrap_or_else(|| "1".into())
+}
+
 /// References, such as R1, and which of them are taken.
 struct Names {
-    taken: HashSet<String>,
+    /// By what. None for a footprint, and for what else can't get another unit.
+    taken: HashMap<String, Option<Units>>,
     /// The first that may be free, by what is before the number.
     next: HashMap<String, u32>,
 }
@@ -171,17 +193,24 @@ impl Names {
     /// too: it can have been renamed.
     fn of<'f>(files: impl Iterator<Item = (&'f Path, &'f File)>, kind: Kind, project: &str, sheet: &str) -> Self {
         let files: Vec<_> = files.filter(|(_, f)| f.kind() == kind).collect();
-        let (mut taken, places, first) = (HashSet::new(), places(files.iter().copied()), sheet.split('/').nth(1));
+        let (mut taken, places, first) = (HashMap::<String, Option<Units>>::new(), places(files.iter().copied()), sheet.split('/').nth(1));
         for (_, file) in files {
             for piece in file.pieces() {
                 match name(piece) {
-                    "footprint" => taken.extend(fields(piece).into_iter().filter(|(n, _)| n == "Reference").map(|(_, v)| v)),
+                    "footprint" => taken.extend(fields(piece).into_iter().filter(|(n, _)| n == "Reference").map(|(_, v)| (v, None))),
                     "symbol" => {
                         let Ok(list) = parse(piece) else { continue };
+                        let new = Units::of(piece, &list, true);
                         for of in list.get("instances").into_iter().flat_map(|i| i.all("project")) {
                             let own = of.atom(1).is_some_and(|a| a.value() == project);
                             let used = |path: &str| places.contains(path) && (own || path.split('/').nth(1) == first);
-                            taken.extend(of.all("path").filter(|p| p.atom(1).is_some_and(|a| used(&a.value()))).filter_map(|p| text_of(p, "reference")));
+                            for reference in of.all("path").filter(|p| p.atom(1).is_some_and(|a| used(&a.value()))).filter_map(|p| text_of(p, "reference")) {
+                                let there = taken.entry(reference).or_insert_with(|| Some(new.clone()));
+                                match there {
+                                    Some(t) if t.part == new.part => t.units.extend(new.units.iter().cloned()),
+                                    _ => *there = None,
+                                }
+                            }
                         }
                     }
                     _ => {}
@@ -191,21 +220,47 @@ impl Names {
         Names { taken, next: HashMap::new() }
     }
 
+    /// Takes it if it is free. The units of a part can be on several sheets, and some that were cut go back to the others.
+    fn take(&mut self, reference: &str, by: Option<&Units>) -> bool {
+        match (self.taken.get_mut(reference), by) {
+            (None, _) => {
+                self.taken.insert(reference.into(), by.cloned());
+                true
+            }
+            (Some(Some(there)), Some(new)) if new.here && there.part == new.part && there.units.is_disjoint(&new.units) => {
+                there.units.extend(new.units.iter().cloned());
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The same one if it is free, or else the first number that is.
-    fn free(&mut self, like: &str, same: bool) -> String {
+    fn free(&mut self, like: &str, same: bool, by: Option<&Units>) -> String {
         let Some(start) = before_number(like) else { return like.into() };
-        if same && self.taken.insert(like.into()) {
+        if same && self.take(like, by) {
             return like.into();
         }
         let next = self.next.entry(start.into()).or_insert(1);
         loop {
             let reference = format!("{start}{next}");
             *next += 1;
-            if self.taken.insert(reference.clone()) {
+            if !self.taken.contains_key(&reference) {
+                self.taken.insert(reference.clone(), by.cloned());
                 return reference;
             }
         }
     }
+}
+
+fn paths_of<'l, 't>(symbol: &'l List<'t>) -> Vec<&'l List<'t>> {
+    symbol.get("instances").into_iter().flat_map(|i| i.lists()).flat_map(|p| p.all("path")).collect()
+}
+
+/// What a symbol that was copied is called.
+fn reference_of(piece: &str, symbol: &List) -> Option<String> {
+    let said = fields(piece).into_iter().find(|(n, _)| n == "Reference").map(|(_, v)| v);
+    said.filter(|r| before_number(r).is_some()).or_else(|| text_of(paths_of(symbol).first()?, "reference"))
 }
 
 /// The units of a part have the same reference. Of two with the same unit, the second one is another part.
@@ -290,7 +345,17 @@ fn one(
             ids.entry(id).or_insert_with(&mut *new_id);
         }
     }
-    let (mut parts, mut given) = (Parts::default(), HashMap::<(String, usize), Vec<String>>::new());
+    // All units of a part that come along, since they get one reference together.
+    let (mut parts, mut units, mut given) = (Parts::default(), HashMap::<(String, usize), Units>::new(), HashMap::<(String, usize), Vec<String>>::new());
+    let first = to.sheets.first().and_then(|s| s.split('/').nth(1));
+    for piece in clip.pieces.iter().filter(|p| name(p) == "symbol") {
+        let list = parse(piece).map_err(broken)?;
+        let Some(like) = reference_of(piece, &list) else { continue };
+        let here = paths_of(&list).iter().any(|p| p.atom(1).is_some_and(|a| a.value().split('/').nth(1) == first));
+        let new = Units::of(piece, &list, here);
+        units.entry(parts.which(&like, &unit_of(&list))).and_modify(|u| u.units.extend(new.units.iter().cloned())).or_insert(new);
+    }
+    let mut parts = Parts::default();
     let mut lines = String::new();
     for piece in &clip.pieces {
         let list = parse(piece).map_err(broken)?;
@@ -300,14 +365,14 @@ fn one(
         members_in(&list, &ids, &mut new);
         match list.name() {
             "symbol" => {
-                let paths: Vec<&List> = list.get("instances").into_iter().flat_map(|i| i.lists()).flat_map(|p| p.all("path")).collect();
-                let said = fields(piece).into_iter().find(|(n, _)| n == "Reference").map(|(_, v)| v);
-                let like = said.filter(|r| before_number(r).is_some()).or_else(|| text_of(paths.first()?, "reference")).unwrap_or_else(|| "?".into());
-                let unit = text_of(&list, "unit").unwrap_or_else(|| "1".into());
-                let own = given.entry(parts.which(&like, &unit)).or_insert_with(|| {
+                let (paths, unit) = (paths_of(&list), unit_of(&list));
+                let like = reference_of(piece, &list).unwrap_or_else(|| "?".into());
+                let key = parts.which(&like, &unit);
+                let by = units.get(&key);
+                let own = given.entry(key).or_insert_with(|| {
                     // Where else the sheet is used it is another part, which can have been there before.
                     let before = |sheet: &String| text_of(paths.iter().find(|p| p.atom(1).is_some_and(|a| a.value() == *sheet))?, "reference");
-                    let other = |names: &mut Names, sheet| if let Some(r) = before(sheet) { names.free(&r, true) } else { names.free(&like, false) };
+                    let other = |names: &mut Names, sheet| if let Some(r) = before(sheet) { names.free(&r, true, by) } else { names.free(&like, false, by) };
                     to.sheets
                         .iter()
                         .enumerate()
@@ -317,7 +382,7 @@ fn one(
                             } else if to.keep {
                                 like.clone()
                             } else {
-                                names.free(&like, true)
+                                names.free(&like, true, by)
                             }
                         })
                         .collect()
@@ -341,7 +406,7 @@ fn one(
             }
             "footprint" => {
                 let like = fields(piece).into_iter().find(|(n, _)| n == "Reference").map_or_else(String::new, |(_, v)| v);
-                let own = if to.keep { like.clone() } else { names.free(&like, true) };
+                let own = if to.keep { like.clone() } else { names.free(&like, true, None) };
                 // The symbol that it is for can only have one. Another one is for none.
                 let path = text_of(&list, "path").filter(|p| own == like && symbols.contains(p.rsplit('/').next().unwrap_or(p)));
                 if !path.is_some_and(|p| linked.insert(p)) {
@@ -487,8 +552,8 @@ fn use_again(work: &mut Work, path: &Path, project: &str, sheet: &str) -> Result
         } else {
             let any = own.or_else(|| all?.lists().next()).and_then(|p| text_of(p.all("path").next()?, "reference"));
             let like = any.or_else(|| fields(piece).into_iter().find(|(n, _)| n == "Reference").map(|(_, v)| v)).unwrap_or_else(|| "?".into());
-            let unit = text_of(&list, "unit").unwrap_or_else(|| "1".into());
-            let reference = given.entry(parts.which(&like, &unit)).or_insert_with(|| names.free(&like, false));
+            let unit = unit_of(&list);
+            let reference = given.entry(parts.which(&like, &unit)).or_insert_with(|| names.free(&like, false, None));
             format!("(reference {}) (unit {unit})", quote(reference))
         };
         let path_text = format!("(path {} {says})", quote(sheet));
