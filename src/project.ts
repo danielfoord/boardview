@@ -51,7 +51,7 @@ export class Files {
 
   /**
    * Makes the edits here too. `pieces` says how many each file has then. One with another number is read again.
-   * Files are named as the system does, on Windows with backslashes.
+   * A file can also have the system's name for it, which has backslashes on Windows.
    */
   async patch(edits: Patch[], pieces: [file: string, count: number][]): Promise<void> {
     for (const { file, at, remove, insert } of edits) {

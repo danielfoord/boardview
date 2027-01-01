@@ -558,6 +558,22 @@ mod tests {
     }
 
     #[test]
+    fn a_file_keeps_the_name_that_the_page_gave_it() {
+        let (projects, project, board) = lamp("name");
+        projects.open.lock().unwrap().insert(project.clone(), Open::default());
+        // The page writes names with slashes, also on Windows. They are the same file to Rust, spelled in another way.
+        let named = format!("{}/./lamp.kicad_pcb", board.parent().unwrap().display()).replace('\\', "/");
+        assert!(Path::new(&named) == board && named != board.to_string_lossy());
+        for path in [Path::new(&named), &board] {
+            projects.read(&project, path, Some(BOARD.as_bytes()));
+        }
+        let done = serde_json::to_value(set(&projects, &project, "22k").unwrap()).unwrap();
+        assert_eq!([&done["edits"][0]["file"], &done["pieces"][0][0], &done["status"]["unsaved"][0]], [&named; 3]);
+        projects.close_all();
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn there_is_a_lock_as_long_as_something_isnt_saved() {
         let (projects, project, board) = lamp("lock");
         let lock = board.with_file_name("~lamp.kicad_pcb.lck");

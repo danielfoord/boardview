@@ -22,7 +22,7 @@ test("the units, the footprint and the other use of a sheet belong together", as
 const pieces = (text: string) => text.slice(0, text.lastIndexOf(")")).split(/\n(?=\t\()/).slice(1);
 
 test("an edit gives the same drawing as reading the changed file", async () => {
-  // Rust names files as the system does, and the page always with slashes.
+  // Files are known here by names with slashes. An edit can also have the system's, which has backslashes on Windows.
   const path = `${folder}channel.kicad_sch`.replaceAll("\\", "/"), named = path.replaceAll("/", "\\"), text = await readFile(path, "utf8"), was = pieces(text);
   const reads: string[] = [];
   const read = async (p: string) => (reads.push(p), readFile(p));
