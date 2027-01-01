@@ -10,6 +10,9 @@
 //! `referee --footprints <from.pretty> <to.pretty> <every>` does the same with footprints, and `referee --packages <to.pretty>` makes
 //! some from measurements.
 //!
+//! `referee --project <a.kicad_pro> <steps.json>` makes that project if it isn't there, and changes its sheets and their pages. It says
+//! which sheets there are then.
+//!
 //! `referee --update <job.json>` compares the parts in files with libraries, and brings them up to date with others.
 
 use kicad::{
@@ -446,12 +449,61 @@ fn update(job: &Value) {
     }
 }
 
+/// Each step has sheets by their number in the list, from 0.
+fn project(settings: &Path, steps: &[Value]) {
+    let home = settings.parent().unwrap();
+    if !settings.exists() {
+        let name = settings.file_stem().unwrap().to_str().unwrap();
+        for (ending, text) in kicad::new_project(name, "b0a2d71e-0000-4000-8000-00000000abcd") {
+            std::fs::write(settings.with_extension(ending), text).unwrap();
+        }
+    }
+    let mut project = Project::default();
+    walk(home, &mut project);
+    project.open(settings, File::read(Kind::Project, std::fs::read_to_string(settings).unwrap()).unwrap());
+    let mut count = 0u64;
+    let mut new_id = || {
+        count += 1;
+        format!("b0a2d71e-0000-4000-8001-{count:012x}")
+    };
+    let text = |v: &Value| v.as_str().unwrap().to_string();
+    for step in steps {
+        let sheets = kicad::tree(settings, project.files());
+        let path = |v: &Value| sheets[v.as_u64().unwrap() as usize].path.clone();
+        if let Some([title, file]) = step["add"].as_array().map(|a| [&a[0], &a[1]]) {
+            let file = home.join(text(file));
+            if project.file(&file).is_none() {
+                project.open(&file, kicad::nothing(Kind::Sheet));
+            }
+            project.change("add", |w| kicad::add_sheet(w, settings, &text(title), &file, &mut new_id))
+        } else if let Some([at, title]) = step["rename"].as_array().map(|a| [&a[0], &a[1]]) {
+            project.change("rename", |w| kicad::rename_sheet(w, settings, &path(at), &text(title)))
+        } else if let Some([at, to]) = step["move"].as_array().map(|a| [&a[0], &a[1]]) {
+            project.change("move", |w| kicad::move_sheet(w, settings, &path(at), to.as_u64().unwrap() as usize))
+        } else if let Some(at) = step.get("remove") {
+            project.change("remove", |w| kicad::remove_sheet(w, settings, &path(at), false))
+        } else {
+            let mut pages: Vec<kicad::Page> = serde_json::from_value(step["pages"].clone()).unwrap();
+            pages.iter_mut().for_each(|p| p.file = home.join(&p.file));
+            project.change("pages", |w| kicad::set_pages(w, &pages))
+        }
+        .unwrap_or_else(|e| panic!("{step}: {e}"));
+    }
+    let sheets: Vec<_> =
+        kicad::tree(settings, project.files()).into_iter().map(|s| serde_json::json!({"name": s.name, "page": s.page, "file": s.file.file_name().unwrap().to_str()})).collect();
+    println!("{}", Value::from(sheets));
+    for path in project.unsaved() {
+        std::fs::write(path, project.file(path).unwrap().to_string()).unwrap();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match &*args[1] {
         "--symbols" => return symbols(&args[2], &args[3], args[4].parse().unwrap()),
         "--footprints" => return footprints(&args[2], &args[3], args[4].parse().unwrap()),
         "--packages" => return packages(&args[2]),
+        "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),
         _ => {}
     }

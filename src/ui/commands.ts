@@ -24,9 +24,12 @@ import { current, flip, showLayout } from "./layout.ts";
 import { openLibraries } from "./libraries.ts";
 import { load } from "./load.ts";
 import { flipOver, holds, letGo, mirror, nudge, putHere, remove, take, turn } from "./mover.ts";
+import { openNewProject } from "./new-project.ts";
 import { notice } from "./notice.ts";
+import { openPage } from "./page-settings.ts";
 import { selectAll, selectJoined, startBox } from "./pointer.ts";
 import { drawDetail, select } from "./selection.ts";
+import { addSheet, newSheet, removeSheet, renameSheet, shiftSheet } from "./sheet-list.ts";
 import { askForSet, openShortcuts } from "./shortcuts.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { duplicate, duplicateAsArray } from "./clipboard.ts";
@@ -103,12 +106,14 @@ const change = (name: string) => () => void (page.canEdit && !typing() && !dialo
 const commands: Record<string, () => void> = {
   updates: () => void checkForUpdates(),
   shortcuts: () => openShortcuts((id) => commands[id]!()),
+  "new-project": () => void openNewProject(),
   open: () => void choose(),
   reload: () => shown.folder && void openFolder(shown.folder.path),
   "close-tab": () => void (dialogOpen() || closeTab(shown)),
   "next-tab": () => void (dialogOpen() || cycle(1)),
   "previous-tab": () => void (dialogOpen() || cycle(-1)),
   save: () => void (page.canEdit && !dialogOpen() && save()),
+  page: () => void openPage(),
   libraries: openLibraries,
   undo: inField("undo", () => void (letGo() || undo())),
   redo: inField("redo", redo),
@@ -137,6 +142,12 @@ const commands: Record<string, () => void> = {
   place: edits(openChooser),
   duplicate: edits(() => void duplicate()),
   array: edits(() => void duplicateAsArray()),
+  "sheet-new": newSheet,
+  "sheet-add": () => void addSheet(),
+  "sheet-rename": () => renameSheet(),
+  "sheet-up": () => shiftSheet(-1),
+  "sheet-down": () => shiftSheet(1),
+  "sheet-remove": () => void removeSheet(),
   find: () => field.focus(),
   "show-board": () => showLayout("board"),
   "show-schematic": () => showLayout("schematic"),
@@ -160,6 +171,7 @@ const does = (id: string): void => void ((/^(undo|redo|select-all)$/.test(id) &&
 void listen<string>("menu", ({ payload }) => does(payload));
 $("#open").addEventListener("click", () => commands.open!());
 $("#empty .primary").addEventListener("click", () => commands.open!());
+$("#new-project").addEventListener("click", () => commands["new-project"]!());
 $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
 $("#save").addEventListener("click", () => commands.save!());

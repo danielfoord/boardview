@@ -136,6 +136,7 @@ export interface Doc {
   /** Of a board its file, and of a sheet the ids of the sheets down to it. */
   path: string;
   title: string;
+  /** Of a board only as long as there is nothing on it. */
   page: { w: number; h: number } | null;
   pageNumber: string;
   depth: number;

@@ -344,7 +344,8 @@ const sameGrid = (a: Grid | null, b: Grid | null) => a === b || (a !== null && b
 /** Further than anybody looks, in millimetres. */
 const FAR = 1e4;
 function boardOf(doc: Doc): Path2D | null {
-  if (doc.schematic) return null;
+  // With nothing on it yet there is no board, only the page.
+  if (doc.schematic || doc.page) return null;
   const board = new Path2D();
   if (doc.alone) return board.rect(-FAR, -FAR, 2 * FAR, 2 * FAR), board;
   const edges = contours(doc.items), b = doc.box;

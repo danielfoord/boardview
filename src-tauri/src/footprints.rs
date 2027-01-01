@@ -74,7 +74,7 @@ fn save(places: &Places, watch: &Watch, projects: &Projects, project: &Path, dra
     let folder = folder(places, project, &projects.libraries(project), &goal.library)?;
     let names = [Some(&draft.name), goal.was.as_ref().filter(|w| **w != draft.name)];
     let files: Vec<_> = names.into_iter().flatten().filter(|n| !n.contains(['/', '\\'])).map(|n| kicad::footprint_file(&folder, n)).collect();
-    projects.change_libraries(project, watch, &files, &format!("Footprint {}", draft.name), |work| {
+    projects.change_files(project, watch, &files, &format!("Footprint {}", draft.name), |work| {
         kicad::put_footprint(work, &folder, goal.was.as_deref(), draft, &mut new_id)?;
         let Some(was) = &goal.board else { return Ok(()) };
         let ids = kicad::those_called(work.files(), Kind::Board, was);
@@ -90,7 +90,7 @@ fn save(places: &Places, watch: &Watch, projects: &Projects, project: &Path, dra
 
 fn delete(places: &Places, watch: &Watch, projects: &Projects, project: &Path, library: &str, name: &str) -> Result<Done, Not> {
     let folder = folder(places, project, &projects.libraries(project), library)?;
-    projects.change_libraries(project, watch, &[kicad::footprint_file(&folder, name)], &format!("Delete {name}"), |work| kicad::remove_footprint(work, &folder, name))
+    projects.change_files(project, watch, &[kicad::footprint_file(&folder, name)], &format!("Delete {name}"), |work| kicad::remove_footprint(work, &folder, name))
 }
 
 #[tauri::command(async)]

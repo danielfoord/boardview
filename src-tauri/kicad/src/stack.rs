@@ -65,7 +65,7 @@ pub(crate) fn swap(new: &mut Changes, pad: &List, piece: &Text, other: impl Fn(&
     }
     // KiCad says that it is in the middle if it isn't on another layer.
     let elsewhere = of_pad("offset").filter(set).is_some() || layers.iter().any(|l| l.get("offset").filter(set).is_some());
-    let offset = back.get("offset").filter(set).map(&text).unwrap_or(if elsewhere { "(offset 0 0)".into() } else { String::new() });
+    let offset = back.get("offset").filter(set).map(text).unwrap_or(if elsewhere { "(offset 0 0)".into() } else { String::new() });
     match (drill, of_pad("offset")) {
         (_, Some(old)) => new.set(old.at.clone(), offset),
         (Some(drill), None) if !offset.is_empty() => new.set(drill.at.end - 1..drill.at.end - 1, format!(" {offset}")),

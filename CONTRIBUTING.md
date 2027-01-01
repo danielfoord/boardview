@@ -34,8 +34,9 @@ The [README](README.md#work-on-it) has a map of the source.
   `src/example.test.ts` reads the made-up board in `examples/night-light`.
 - For changes to the interface, add screenshots in the light and the dark theme.
 - Colours are variables at the top of `src/styles.css`, the same as StepView's.
-- A KiCad file is only written when the user saves, and only by `src-tauri/src/save.rs`. Nothing sends one anywhere, and
-  nothing writes to a JobView project.
+- A KiCad file is only written when the user saves, and only by `src-tauri/src/save.rs`. A new project is the one exception:
+  `src-tauri/src/create.rs` makes it at once, and never writes over a file. Nothing sends one anywhere, and nothing writes
+  to a JobView project.
 - Every edit is made by the library in `src-tauri/kicad`, inside `Project::change`. That gives it undo, saving and
   recovery. The page only asks for edits and follows what comes back.
 - What that library writes has to be what KiCad would write. `npm run referee` has KiCad judge it, if

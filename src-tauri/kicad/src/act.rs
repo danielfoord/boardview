@@ -160,7 +160,7 @@ pub(crate) fn on(file: &File) -> On<'_> {
     On { kind: file.kind(), copper, library: list("lib_symbols") }
 }
 
-fn remove(work: &mut Work, path: &Path, file: &File, ids: &[String]) -> Result<(), Refused> {
+pub(crate) fn remove(work: &mut Work, path: &Path, file: &File, ids: &[String]) -> Result<(), Refused> {
     let found = find(file, ids)?;
     free(file, &found)?;
     let mut gone: HashSet<String> = ids.iter().cloned().collect();

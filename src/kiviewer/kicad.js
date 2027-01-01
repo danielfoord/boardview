@@ -32,7 +32,7 @@ import {
   val,
   xy,
 } from "./sexpr.js";
-import { titleFields } from "./worksheet.js";
+import { pageOf, titleFields } from "./worksheet.js";
 
 // Board text: the angle is already absolute, and KiCad keeps it readable.
 function label(n, move, str, attrs) {
@@ -330,7 +330,8 @@ function pcb(root, name, made) {
       if (picture) items.push(picture);
     }
   };
-  doc.fields = { ...titleFields(root, {}), FILENAME: name };
+  doc.paper = pageOf(root);
+  doc.fields = { ...titleFields(root, doc.paper), FILENAME: name };
   // Layers can have a name of the user's.
   doc.names = Object.fromEntries(
     (get(root, "layers") || [])
@@ -529,6 +530,8 @@ function pcb(root, name, made) {
       side: l,
     });
   }, made);
+  // A board with nothing on it yet is as large as its page.
+  if (!doc.items.length) doc.page = doc.paper;
   return finish(doc);
 }
 // `root` is a parsed file. `made` is what came of the lists of a board before.

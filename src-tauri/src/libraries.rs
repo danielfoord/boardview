@@ -356,7 +356,7 @@ pub fn add_library(app: AppHandle, watch: State<Watch>, projects: State<Projects
     let (places, table) = table_for(&app, &project, what, for_all)?;
     // What is inside one project is found from there, also on another computer.
     let uri = places.uri(&path, (!for_all).then(|| folder_of(&project)));
-    projects.change_libraries(&project, &watch, std::slice::from_ref(&table), &format!("Library {name}"), |work| {
+    projects.change_files(&project, &watch, std::slice::from_ref(&table), &format!("Library {name}"), |work| {
         // KiCad starts with its own libraries there.
         if for_all
             && work.files().any(|(p, f)| p == table && f.pieces().is_empty())
@@ -381,7 +381,7 @@ pub fn new_library(app: AppHandle, watch: State<Watch>, projects: State<Projects
     }
     let uri = places.uri(&path, Some(folder_of(&project)));
     let files: Vec<PathBuf> = std::iter::once(table.clone()).chain((what == What::Symbols).then(|| path.clone())).collect();
-    projects.change_libraries(&project, &watch, &files, &format!("New Library {name}"), |work| {
+    projects.change_files(&project, &watch, &files, &format!("New Library {name}"), |work| {
         if what == What::Symbols {
             work.replace(&path, 0..0, kicad::beginning(Kind::Symbols, ""))?;
         }
@@ -395,7 +395,7 @@ pub fn remove_library(watch: State<Watch>, projects: State<Projects>, project: P
     if Kind::at(&table).is_none_or(|k| !matches!(k, Kind::SymbolTable | Kind::FootprintTable)) {
         return Err(Refused::NotOpen(table).into());
     }
-    projects.change_libraries(&project, &watch, std::slice::from_ref(&table), &format!("Remove Library {name}"), |work| kicad::remove_row(work, &table, &name))
+    projects.change_files(&project, &watch, std::slice::from_ref(&table), &format!("Remove Library {name}"), |work| kicad::remove_row(work, &table, &name))
 }
 
 /// Searches all symbols or footprints. `wanted` leaves only those that fit a symbol. Without words the ones that were used last are first.
@@ -601,7 +601,7 @@ mod tests {
 
         fn add(&self, table: &str, row: Row) -> Result<Done, Not> {
             let table = self.dir.join(table);
-            self.projects.change_libraries(&self.project, &self.watch, std::slice::from_ref(&table), "add", |w| kicad::add_row(w, &table, &row))
+            self.projects.change_files(&self.project, &self.watch, std::slice::from_ref(&table), "add", |w| kicad::add_row(w, &table, &row))
         }
 
         fn count(&self, what: What, name: &str) -> Option<usize> {
@@ -691,7 +691,7 @@ mod tests {
         desk.add("lamp/sym-lib-table", row("new", "${KIPRJMOD}/new.kicad_sym")).unwrap();
         desk.add("lamp/fp-lib-table", row("prints", "${KIPRJMOD}/prints.pretty")).unwrap();
         desk.projects
-            .change_libraries(&desk.project, &desk.watch, &[new.clone(), print.clone()], "make", |w| {
+            .change_files(&desk.project, &desk.watch, &[new.clone(), print.clone()], "make", |w| {
                 w.replace(&new, 0..0, kicad::beginning(Kind::Symbols, ""))?;
                 w.replace(&new, 3..3, vec![kicad::Text::from("\n\t(symbol \"LED\")".to_string())])?;
                 w.replace(&print, 0..0, kicad::beginning(Kind::Footprint, "LED"))
@@ -704,7 +704,7 @@ mod tests {
         assert!(new.exists() && print.exists());
         desk.projects.read_libraries(&desk.project, &desk.watch);
         assert!(!desk.projects.any_unsaved());
-        desk.projects.change_libraries(&desk.project, &desk.watch, std::slice::from_ref(&print), "take away", |w| w.replace(&print, 0..4, vec![])).unwrap();
+        desk.projects.change_files(&desk.project, &desk.watch, std::slice::from_ref(&print), "take away", |w| w.replace(&print, 0..4, vec![])).unwrap();
         assert_eq!((desk.count(What::Footprints, "prints"), save()), (Some(0), Ok(())));
         assert!(!print.exists() && new.exists());
         std::fs::remove_dir_all(&desk.dir).unwrap();

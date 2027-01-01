@@ -5,7 +5,7 @@ import type { Kind } from "./grid.ts";
 export interface Command {
   id: string;
   name: string;
-  menu: "BoardView" | "File" | "Edit" | "View";
+  menu: "BoardView" | "File" | "Edit" | "Sheet" | "View";
   /** The drawings that it is for, if not for both. */
   on?: Kind;
   /** BoardView's own shortcuts. */
@@ -17,15 +17,17 @@ export interface Command {
 }
 
 const command = (menu: Command["menu"]) => (id: string, name: string, own: string[] = [], more: Partial<Command> = {}): Command => ({ id, name, menu, own, ...more });
-const [app, file, edit, view] = [command("BoardView"), command("File"), command("Edit"), command("View")];
+const [app, file, edit, sheet, view] = [command("BoardView"), command("File"), command("Edit"), command("Sheet"), command("View")];
 
 /** In the order of the menu. */
 export const COMMANDS: readonly Command[] = [
   app("updates", "Check for Updates…"),
   app("shortcuts", "Commands and Shortcuts…", ["Shift+Mod+P"], { kicad: ["Mod+F1", "Shift+Mod+P"], also: "list hotkeys keyboard preferences settings" }),
+  file("new-project", "New Project…", ["Mod+N"]),
   file("open", "Open Folder…", ["Mod+O"]),
   file("reload", "Reload", ["Mod+R"], { kicad: ["F5", "Mod+R"], also: "refresh" }),
   file("save", "Save", ["Mod+S"]),
+  file("page", "Page and Title…", [], { also: "page settings paper size title block drawing sheet border" }),
   file("libraries", "Libraries…", [], { also: "manage symbol footprint library tables" }),
   file("close-tab", "Close Tab", ["Mod+W"]),
   file("next-tab", "Next Tab", ["Ctrl+Tab", "Shift+Mod+]"]),
@@ -54,6 +56,12 @@ export const COMMANDS: readonly Command[] = [
   edit("renew", "Update from Libraries…", [], { also: "update symbols footprints from library" }),
   edit("delete", "Delete", ["Delete", "Backspace"], { also: "remove" }),
   edit("find", "Find…", ["Mod+F"], { also: "search" }),
+  sheet("sheet-new", "New Sheet", [], { also: "add top-level hierarchical page" }),
+  sheet("sheet-add", "Add a Sheet from a File…", [], { also: "import existing" }),
+  sheet("sheet-rename", "Rename the Sheet"),
+  sheet("sheet-up", "Move the Sheet Up", [], { also: "order page number" }),
+  sheet("sheet-down", "Move the Sheet Down", [], { also: "order page number" }),
+  sheet("sheet-remove", "Remove the Sheet…", [], { also: "delete" }),
   view("show-board", "Board", ["Mod+1"], { also: "pcb" }),
   view("show-schematic", "Schematic", ["Mod+2"]),
   view("show-both", "Board and Schematic", ["Mod+3"]),

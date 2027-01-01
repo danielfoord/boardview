@@ -12,6 +12,8 @@ For each project, KiCad saves its files. Then BoardView's library and KiCad each
   them and their library, and nothing may change when it saves them.
 - Parts are brought up to date with libraries that were changed. KiCad may find no difference after that, and BoardView has to find
   each that KiCad found before.
+- A new project is made, and gets sheets and pages. KiCad saves all of it again without a change, and lists the same sheets with the
+  same titles. The sheets of the projects are put in another order, and that changes none of their connections.
 - KiCad has no such module for schematics. It opens BoardView's sheets and saves them again, and nothing may change by
   that. Its netlist has to have the new values, and nothing else new, also when everything on them is turned, mirrored and
   moved.
@@ -117,6 +119,16 @@ def netlist(cli, sheet, to):
     nets = {n.get("name"): sorted((x.get("ref"), x.get("pin")) for x in n.iter("node")) for n in root.iter("net")}
     parts = {c.get("ref"): (c.findtext("value"), c.findtext("tstamps").split(), len(c.findall("units/unit"))) for c in root.iter("comp")}
     return parts, nets
+
+
+def listed(cli, sheet, to):
+    """The sheets in KiCad's order, each with what is in its title block."""
+    run(cli, "sch", "export", "netlist", "--format", "kicadxml", "-o", to, sheet)
+    said = []
+    for s in xml.parse(to).getroot().iter("sheet"):
+        block = s.find("title_block")
+        said.append((s.get("name"), {e.tag: e.text for e in block if e.text and e.tag != "source" and e.tag != "comment"} | {e.get("number"): e.get("value") for e in block.iter("comment") if e.get("value")}))
+    return said
 
 
 TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()]+', re.S)
@@ -377,6 +389,102 @@ def judge_sheets(program, cli, base, sheet, nets, work):
     save_sheets(cli, ours)
     for path, text in before.items():
         compare(f"{path.relative_to(ours)} turned", text, read(path))
+
+
+# What is in title blocks and on papers, with what has to be written in a special way.
+PAGES = [
+    ({"name": "A3"}, [["title", 'A "lamp" \\ (made up)'], ["date", "2026-02-03"], ["rev", "A"], ["company", "Lämp & Co"], ["1", "one"], ["4", "four"], ["9", "nine"]]),
+    ({"name": "A5", "portrait": True}, [["rev", "B"], ["2", "two"]]),
+    ({"name": "User", "size": [300.5, 200.25]}, [["title", "x" * 120]]),
+    ({"name": "USLetter"}, []),
+]
+
+
+def judge_project(program, cli, project=None):
+    """A new project, or one that is there, with more sheets and other pages."""
+    import pcbnew
+
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
+        work = Path(work)
+        home = work / "it"
+        home.mkdir()
+        settings, steps = home / (project.name if project else "new lamp.kicad_pro"), work / "steps.json"
+
+        def does(*all):
+            steps.write_text(json.dumps(all), encoding="utf-8")
+            done = subprocess.run([program, "--project", settings, steps], capture_output=True, text=True)
+            if done.returncode:
+                raise Fault(f"{all} failed: {done.stderr.strip()[-600:]}")
+            return json.loads(done.stdout)
+
+        def same(what):
+            """KiCad saves all of it again, and nothing changes."""
+            before = {p: read(p) for p in sorted(home.iterdir()) if p.suffix in (".kicad_pro", ".kicad_sch", ".kicad_pcb")}
+            save_sheets(cli, home)
+            if board.exists():
+                edit_in_kicad(board, [])
+            for path, text in before.items():
+                if path.suffix == ".kicad_pro" and json.loads(text) != json.loads(read(path)):
+                    raise Fault(f"KiCad changed the settings of {what}")
+                # KiCad puts its own name there. Its schematic editor says this about fonts in the first sheet, and kicad-cli never does.
+                fonts = "" if path == board else "\t(embedded_fonts no)\n"
+                ours, kicads = text.replace('(generator "boardview")', f'(generator "{"pcbnew" if path == board else "eeschema"}")', 1), read(path)
+                compare(f"{path.name} of {what}", *(t.replace(fonts, "") if fonts else t for t in (ours, kicads)))
+
+        # kicad-cli finds the settings by the name of the sheet that it is given.
+        board, sheet = (settings.with_suffix(e) for e in (".kicad_pcb", ".kicad_sch"))
+        nets = []
+        if project:
+            for path in project.parent.rglob("*"):
+                if path.is_file() and path.suffix in FILES:
+                    to = home / path.relative_to(project.parent)
+                    to.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, to)
+            save_sheets(cli, home)
+            save_sheets(cli, home)
+            if board.exists():
+                edit_in_kicad(board, [])
+            nets = sorted(netlist(cli, sheet, work / "was.xml")[1].values())
+        else:
+            does()
+            same("a new project")
+        now = does({"add": ["Power (5 V)", "power.kicad_sch"]}, {"add": ["Logic", "logic.kicad_sch"]})
+        now = does({"move": [len(now) - 1, 0]}, {"rename": [0, "First"]})
+        files = list(dict.fromkeys(s["file"] for s in now))
+        pages = [{"file": f, "paper": p, "title": t} for f, (p, t) in zip(files, PAGES)]
+        now = does({"pages": pages})
+        said = listed(cli, sheet, work / "now.xml")
+        if [n.rstrip("/").split("/")[-1] for n, _ in said] != [s["name"] for s in now]:
+            raise Fault(f"KiCad lists the sheets {[n for n, _ in said]}, and BoardView {[s['name'] for s in now]}")
+        titles = {p["file"]: dict(p["title"]) for p in pages}
+        for shown, (name, title) in zip(now, said):
+            if shown["file"] in titles and not titles[shown["file"]].items() <= title.items():
+                raise Fault(f"KiCad says that the title of {name} is {title}, not {titles[shown['file']]}")
+        if project and sorted(netlist(cli, sheet, work / "nets.xml")[1].values()) != nets:
+            raise Fault("KiCad's netlist has other connections once there are more sheets")
+        same("a project with more sheets")
+        if board.exists():
+            for paper, title in PAGES:
+                ours, kicads = work / "ours.kicad_pcb", read(board)
+                does({"pages": [{"file": board.name, "paper": paper, "title": title}]})
+                shutil.copyfile(board, ours)
+                # Python has no way to KiCad's papers: it reads this, and would write a name that it doesn't know as another.
+                said = f'(paper "{paper["name"]}"' + "".join(f" {v:g}" for v in paper.get("size", [])) + " portrait" * paper.get("portrait", False) + ")"
+                board.write_bytes(re.sub(r"\(paper [^)]*\)", said, kicads, count=1).encode("utf-8"))
+                theirs = pcbnew.LoadBoard(str(board))
+                block = theirs.GetTitleBlock()
+                for field, text in title:
+                    block.SetComment(int(field) - 1, text) if field.isdigit() else getattr(block, {"title": "SetTitle", "date": "SetDate", "rev": "SetRevision", "company": "SetCompany"}[field])(text)
+                theirs.SetTitleBlock(block)
+                pcbnew.SaveBoard(str(board), theirs, True)
+                compare(f"{board.name} on {paper['name']}", read(ours), read(board))
+        now = does({"remove": 0})
+        said = [n.rstrip("/").split("/")[-1] for n, _ in listed(cli, sheet, work / "left.xml")]
+        # With only one that is on no other, KiCad's netlist calls that "/".
+        if (said[1:] if said[0] == "" else said) != [s["name"] for s in now][said[0] == "":]:
+            raise Fault(f"KiCad lists the sheets {said}, and BoardView {[s['name'] for s in now]}")
+        same("a project with one sheet less")
+        return f"{len(now)} sheets with their pages, as KiCad has them"
 
 
 def judge_fields(program, cli, base, board, sheet, parts, nets, work):
@@ -856,6 +964,13 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
+    if folders[0] == "--project":
+        try:
+            print(judge_project(program, cli, *map(Path, folders[1:])))
+        except Fault as fault:
+            print(fault)
+            sys.exit(1)
+        return
     if folders[0] == "--turned":
         try:
             with tempfile.TemporaryDirectory() as work:
@@ -886,7 +1001,8 @@ def main(program, cli, *folders):
 
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        others = {"turned.kicad_pcb": pool.submit(start, "--turned", Path(__file__).parents[1] / "src-tauri/kicad/tests/turned.kicad_pcb"), "placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
+        others = {"a new project": pool.submit(start, "--project")} | {f"{p.stem} with other sheets": pool.submit(start, "--project", p) for p in projects if p.with_suffix(".kicad_sch").exists()}
+        others |= {"turned.kicad_pcb": pool.submit(start, "--turned", Path(__file__).parents[1] / "src-tauri/kicad/tests/turned.kicad_pcb"), "placed from libraries": pool.submit(start, "--parts", 400, *folders, *installed), "symbols that were changed": pool.submit(start, "--symbols", 2000, *folders, *installed), "footprints that were changed": pool.submit(start, "--footprints", 1000, *folders, *installed), "brought up to date": pool.submit(start, "--updates", 200, *folders, *installed)}
         for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0
             print(f"{'WRONG' if fault else 'ok   '} {project.stem}: {said}", flush=True)

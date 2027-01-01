@@ -18,6 +18,8 @@ pub enum Kind {
     /// Where the libraries are.
     SymbolTable,
     FootprintTable,
+    /// The border and the title block, as they are drawn around a page. It is only copied.
+    DrawingSheet,
 }
 
 impl Kind {
@@ -35,6 +37,11 @@ impl Kind {
         matches!(self, Kind::Symbols | Kind::Footprint | Kind::SymbolTable | Kind::FootprintTable)
     }
 
+    /// Whether a project can get another one, and lose it again. The others it has from its beginning.
+    pub fn can_begin(self) -> bool {
+        self.is_library() || matches!(self, Kind::Sheet | Kind::DrawingSheet)
+    }
+
     /// By the ending of a file's name.
     pub fn of(extension: &str) -> Option<Self> {
         Some(match extension {
@@ -43,6 +50,7 @@ impl Kind {
             "kicad_sym" => Kind::Symbols,
             "kicad_mod" => Kind::Footprint,
             "kicad_pro" => Kind::Project,
+            "kicad_wks" => Kind::DrawingSheet,
             _ => return None,
         })
     }
@@ -56,6 +64,7 @@ impl Kind {
             Kind::Project => &[],
             Kind::SymbolTable => &["sym_lib_table"],
             Kind::FootprintTable => &["fp_lib_table"],
+            Kind::DrawingSheet => &["kicad_wks", "page_layout", "drawing_sheet"],
         }
     }
 
@@ -67,6 +76,7 @@ impl Kind {
             Kind::Symbols => 20251024,
             Kind::Project => 3,
             Kind::SymbolTable | Kind::FootprintTable => 7,
+            Kind::DrawingSheet => 20231118,
         }
     }
 }
@@ -136,14 +146,20 @@ impl File {
     }
 
     pub fn look_only(&self) -> Option<LookOnly> {
-        // A table has looked the same since KiCad 5.
-        let table = matches!(self.kind, Kind::SymbolTable | Kind::FootprintTable);
+        // A table has looked the same since KiCad 5, and a drawing sheet is only copied.
+        let table = matches!(self.kind, Kind::SymbolTable | Kind::FootprintTable | Kind::DrawingSheet);
         match self.version.cmp(&self.kind.version()) {
             std::cmp::Ordering::Less if table => None,
             std::cmp::Ordering::Less => Some(LookOnly::Older),
             std::cmp::Ordering::Equal => None,
             std::cmp::Ordering::Greater => Some(LookOnly::Newer),
         }
+    }
+
+    /// With these in it.
+    pub(crate) fn with(mut self, pieces: Vec<Text>) -> Self {
+        self.pieces = pieces;
+        self
     }
 
     /// In the order of the file: what is directly inside the outermost brackets.
