@@ -8,11 +8,14 @@ For each project, KiCad saves its files. Then BoardView's library and KiCad each
 - Then everything on the board is turned, and flipped. KiCad has the last digit by turns here too, and it sorts what is in a
   part by its place, so those don't count.
 - Parts get a new field and another reference. KiCad saves the board again, and nothing may change by that.
+- Parts of libraries are placed: those of the projects, and some from each of KiCad's own. KiCad may find no difference between
+  them and their library, and nothing may change when it saves them.
 - KiCad has no such module for schematics. It opens BoardView's sheets and saves them again, and nothing may change by
   that. Its netlist has to have the new values, and nothing else new, also when everything on them is turned, mirrored and
   moved.
 
 It needs KiCad's own Python: referee.py <program> <kicad-cli> <folder with projects>...
+With `--parts <number> <folder>...` instead of the projects, it places that many symbols and footprints of the libraries in the folders.
 <program> is the example `referee` of src-tauri/kicad.
 """
 
@@ -455,6 +458,72 @@ def judge(program, cli, project, mistake=False):
         return said
 
 
+# Where KiCad has its libraries, on each system.
+INSTALLED = ("/usr/share/kicad", "/Applications/KiCad/KiCad.app/Contents/SharedSupport", "C:/Program Files/KiCad/10.0/share/kicad")
+
+
+def compare_part(ours, kicads):
+    """A footprint with what KiCad makes of it, in any order. Which layers there are is up to the board."""
+    for kind, a, b in pairs(ours, kicads):
+        a, b = ([["members", *sorted(x[1:])] if x[0] == "members" else x for x in l or [] if not isinstance(x, list) or x[0] not in ("layer", "layers", "padstack")] for l in (a, b))
+        if not near(a, b):
+            raise Fault(f"{ours[1]}, in {kind} {own_id(a or b)}\n    BoardView wrote  {written(a)}\n    KiCad writes     {written(b)}")
+
+
+def libraries(folders):
+    """The libraries in the folders, with the names of what is in each. BoardView places nothing from one of an older KiCad."""
+    def now(path, version):
+        with open(path, encoding="utf-8") as file:
+            return f"(version {version})" in file.read(300)
+
+    symbols = [(p, re.findall(r'^\t\(symbol "((?:[^"\\]|\\.)*)"', read(p), re.M)) for folder in folders for p in kinds(Path(folder), ".kicad_sym") if now(p, 20251024)]
+    return symbols, [(p, sorted(f.stem for f in p.glob("*.kicad_mod") if now(f, 20260206))) for folder in folders for p in kinds(Path(folder), ".pretty")]
+
+
+def judge_parts(program, cli, folders, most):
+    """Parts of each library, next to each other. KiCad compares them with the library, and saves them."""
+    import pcbnew
+
+    said = []
+    with tempfile.TemporaryDirectory(prefix="boardview-referee-") as work:
+        work = Path(work)
+        (work / "parts.kicad_pro").write_text("{}")
+        (work / "parts.kicad_sch").write_text('(kicad_sch\n\t(version 20260306)\n\t(generator "eeschema")\n\t(uuid "b0a2d71e-0000-4000-9000-000000000001")\n\t(paper "A0")\n\t(lib_symbols)\n)\n')
+        pcbnew.SaveBoard(str(work / "parts.kicad_pcb"), pcbnew.BOARD(), True)
+        save_sheets(cli, work)
+        edits = []
+        for kind, file, all in zip(("sym", "fp"), ("parts.kicad_sch", "parts.kicad_pcb"), libraries(folders)):
+            every = max(1, sum(len(names) for _, names in all) // most)
+            picked = [(path, names[:: min(every, max(1, len(names)))]) for path, names in all]
+            across = int(sum(len(names) for _, names in picked) ** 0.5) + 1
+            # KiCad can't count further than two metres on a board.
+            apart = 127 if kind == "sym" else min(100, 2000 // across)
+            chosen = [(str(path), name) for path, names in picked for name in names]
+            if chosen:
+                edits.append({"file": file, "project": "parts", "place": [(*part, n % across * apart, n // across * apart) for n, part in enumerate(chosen)]})
+            rows = "".join(f'\t(lib (name "{p.stem}") (type "KiCad") (uri "{p.resolve().as_posix()}") (options "") (descr ""))\n' for p, _ in all)
+            (work / f"{kind}-lib-table").write_text(f"({kind}_lib_table\n\t(version 7)\n{rows})\n", encoding="utf-8")
+            said.append(f"{len(chosen)} {'symbols' if kind == 'sym' else 'footprints'}")
+        (work / "parts.json").write_text(json.dumps(edits), encoding="utf-8")
+        run(program, work, work / "parts.json")
+        for what, file in (("erc", "sch"), ("drc", "pcb")):
+            to = work / f"{what}.json"
+            run(cli, file, what, "--severity-all", "--format", "json", "-o", to, work / f"parts.kicad_{file}")
+            found = json.loads(read(to))
+            all = found.get("violations", []) + [v for s in found.get("sheets", []) for v in s["violations"]]
+            wrong = [v for v in all if v["type"].startswith(("lib_symbol", "lib_footprint"))]
+            if wrong:
+                raise Fault(f"KiCad finds {len(wrong)} parts that differ from their library: " + "; ".join(v["description"] for v in wrong[:8]))
+        before = {end: read(work / f"parts.{end}") for end in ("kicad_sch", "kicad_pcb")}
+        save_sheets(cli, work)
+        edit_in_kicad(work / "parts.kicad_pcb", [])
+        compare("parts.kicad_sch", before["kicad_sch"], read(work / "parts.kicad_sch"))
+        for kind, a, b in pairs(*(tree(t) for t in (before["kicad_pcb"], read(work / "parts.kicad_pcb")))):
+            if kind == "footprint":
+                compare_part(a, b)
+    return " and ".join(said) + " are those of their libraries"
+
+
 def main(program, cli, *folders):
     if folders[0] in ("--one", "--mistake"):
         try:
@@ -463,28 +532,41 @@ def main(program, cli, *folders):
             print(fault)
             sys.exit(1)
         return
+    if folders[0] == "--parts":
+        try:
+            print(judge_parts(program, cli, folders[2:], int(folders[1])))
+        except Fault as fault:
+            print(fault)
+            sys.exit(1)
+        return
+    # Some of KiCad's own parts too, if they are there.
+    installed = [f"{place}/{what}" for place in INSTALLED for what in ("symbols", "footprints") if Path(place, what).is_dir()]
     projects = [p for folder in folders for p in kinds(Path(folder), ".kicad_pro") if any(p.with_suffix(e).exists() for e in (".kicad_pcb", ".kicad_sch"))]
     if not projects:
         sys.exit("There are no projects in " + " and ".join(folders))
 
     # Each in a process of its own: KiCad's module can end the whole one.
-    def start(project, how="--one"):
-        done = subprocess.run([sys.executable, "-I", __file__, program, cli, how, str(project)], capture_output=True, text=True)
+    def start(*what):
+        done = subprocess.run([sys.executable, "-I", __file__, program, cli, *map(str, what)], capture_output=True, text=True)
         # KiCad complains about fonts and about having no window. That matters only if nothing else was said.
         return done.returncode, (done.stdout or done.stderr).strip()[-1500:]
 
     wrong = 0
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        for project, (fault, said) in zip(projects, pool.map(start, projects)):
+        parts = pool.submit(start, "--parts", 400, *folders, *installed)
+        for project, (fault, said) in zip(projects, pool.map(lambda p: start("--one", p), projects)):
             wrong += fault != 0
             print(f"{'WRONG' if fault else 'ok   '} {project.stem}: {said}", flush=True)
+        fault, said = parts.result()
+        wrong += fault != 0
+        print(f"{'WRONG' if fault else 'ok   '} placed from libraries: {said}", flush=True)
     # A referee that sees nothing is no use.
     if any(p.with_suffix(".kicad_pcb").exists() for p in projects):
-        fault, said = start(next(p for p in projects if p.with_suffix(".kicad_pcb").exists()), "--mistake")
+        fault, said = start("--mistake", next(p for p in projects if p.with_suffix(".kicad_pcb").exists()))
         if not fault or "BoardView wrote  '(at" not in said:
             sys.exit(f"A number with a decimal too few wasn't noticed: {said}")
         print(f"A number with a decimal too few, made on purpose, was noticed: {said}")
-    sys.exit(f"KiCad disagrees about {wrong} of {len(projects)} projects." if wrong else 0)
+    sys.exit(f"KiCad disagrees about {wrong} of {len(projects)} projects and the parts from libraries." if wrong else 0)
 
 
 main(*sys.argv[1:])

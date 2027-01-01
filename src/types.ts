@@ -152,6 +152,8 @@ export interface Doc {
   names?: Record<string, string>;
   /** Where the grid of a board begins. */
   grid?: Point;
+  /** A part of a library by itself. A footprint has board all around it. */
+  alone?: boolean;
   /** What could not be shown. */
   problems: string[];
   /** A board has the same one after an edit. Pieces that the edit didn't touch are the same objects then. */

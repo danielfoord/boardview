@@ -39,9 +39,10 @@ The [README](README.md#work-on-it) has a map of the source.
 - Every edit is made by the library in `src-tauri/kicad`, inside `Project::change`. That gives it undo, saving and
   recovery. The page only asks for edits and follows what comes back.
 - What that library writes has to be what KiCad would write. `npm run referee` has KiCad judge it, if
-  KiCad 10 is installed. GitHub does the same for pull requests that touch the library, and with all of KiCad's demos
-  every Monday. A new kind of edit goes into `scripts/referee.py` and `src-tauri/kicad/examples/referee.rs`, so that
-  KiCad makes it too.
+  KiCad 10 is installed. It also places some parts of each of KiCad's own libraries. GitHub does the
+  same for pull requests that touch the library, and with all of KiCad's demos every Monday. A new kind
+  of edit goes into `scripts/referee.py` and `src-tauri/kicad/examples/referee.rs`, so that KiCad makes
+  it too.
 - What is drawn has to match KiCad: compare with `kicad-cli pcb export svg` and `kicad-cli sch export svg`.
 - Titles follow [Conventional Commits](https://www.conventionalcommits.org), such as
   `feat: export the parts list` or `fix: keep the zoom when a file reloads`. Pull requests are

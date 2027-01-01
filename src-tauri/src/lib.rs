@@ -1,5 +1,6 @@
 mod edit;
 mod fills;
+mod find;
 mod folder;
 mod index;
 mod jobview;
@@ -185,6 +186,10 @@ pub fn run() {
             libraries::add_library,
             libraries::new_library,
             libraries::remove_library,
+            libraries::find_parts,
+            libraries::part,
+            libraries::part_used,
+            libraries::open_link,
             edit::undo,
             edit::redo,
             edit::edit_anyway,

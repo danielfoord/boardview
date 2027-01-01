@@ -337,6 +337,28 @@ button.update { color: var(--accent); }
 .list-dialog .row .why { flex: 1 0 100%; min-height: 0; margin-bottom: 3px; font-size: 12px; }
 .shortcuts .row .why { text-align: right; }
 .list-dialog .actions { margin-top: 14px; }
+.chooser { width: min(1080px, calc(100vw - 40px)); }
+.chooser .halves { flex: 1; min-height: 0; display: flex; margin: 12px -20px 0; border-block: 1px solid var(--line); }
+.chooser .list { flex: 1 1 52%; min-width: 0; margin: 0; padding: 0 12px 8px 20px; border: 0; }
+.chooser .row { flex-wrap: nowrap; white-space: nowrap; }
+.chooser .row > * { overflow: hidden; text-overflow: ellipsis; }
+.chooser .row .name { flex: 0 1 auto; min-width: 60px; }
+.chooser .row .lib { flex: 0 1 auto; font-size: 12px; }
+.chooser .row .about { flex: 1 1 0; min-width: 40px; text-align: right; }
+.chooser .row[aria-selected="true"] { color: var(--on-text); background: var(--on); }
+.chooser .row[aria-selected="true"] .muted { color: inherit; opacity: .75; }
+.chooser .preview { flex: 1 1 48%; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.chooser .views { flex: 1 1 260px; min-height: 120px; display: flex; gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); }
+.chooser .picture { position: relative; flex: 1; min-width: 0; background: var(--bg); }
+.chooser .picture canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.chooser .picture.none-yet canvas { visibility: hidden; }
+.chooser .facts-of { flex: 0 1 auto; max-height: 45%; padding: 0 20px 12px; overflow: auto; overscroll-behavior: contain; user-select: text; -webkit-user-select: text; }
+.chooser .facts-of .facts { padding: 0; }
+.chooser .facts-of h3 { margin-top: 12px; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text); }
+.chooser .facts-of p { margin: 2px 0 8px; }
+.chooser .facts-of .link { color: var(--accent); overflow-wrap: anywhere; }
+.chooser .fitting { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chooser > .why:empty { display: none; }
 .libraries .row { white-space: nowrap; }
 .libraries .name { flex: 0 0 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .libraries .about { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
