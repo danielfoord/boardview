@@ -7,7 +7,7 @@ import { placing } from "./acts.ts";
 import { dotsFor, follow, spare, wiringOf } from "./follow.ts";
 import { called } from "./kinds.ts";
 import { openProject } from "./project.ts";
-import { type Step, through } from "./steps.ts";
+import { elsewhere, type Step, through } from "./steps.ts";
 import type { Piece, Point } from "./types.ts";
 
 const { sheets, board } = await openProject(fileURLToPath(new URL("../examples/night-light/night-light.kicad_pro", import.meta.url)), (path) => readFile(path));
@@ -71,4 +71,9 @@ test("a change is called after what it is about", () => {
   const of = (kind: string) => [...board!.pieces.values()].filter((p) => p.kind === kind), parts = (...refs: string[]) => of("footprint").filter((p) => refs.includes(p.ref!));
   const names: [Piece[], string][] = [[parts("R1"), "R1"], [parts("R1", "R2"), "R1 and R2"], [of("footprint"), "9 Parts"], [of("segment").slice(0, 1), "Track"], [of("via"), "6 Vias"], [[...parts("R1"), ...of("via")], "7 Things"]];
   for (const [pieces, name] of names) assert.equal(called(pieces), name);
+});
+
+test("the same turns and mirrors somewhere else do the same to what is there", () => {
+  const steps: Step[] = [{ turn: { about: [10, 20], by: 90 } }, { mirror: { about: [10, 20], down: false } }, { move: [1, 2] }], by: Point = [5.08, -2.54];
+  for (const [x, y] of [[10, 20], [12.7, 21], [0, 0]] as Point[]) assert.deepEqual(through(elsewhere(steps, by))([x + by[0], y + by[1]]), through([...steps, { move: by }])([x, y]));
 });

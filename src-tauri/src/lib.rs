@@ -189,6 +189,7 @@ pub fn run() {
             edit::copy,
             edit::set_clipboard,
             edit::prepare_paste,
+            edit::unit_to_place,
             libraries::libraries,
             libraries::add_library,
             libraries::new_library,

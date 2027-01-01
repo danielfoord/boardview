@@ -16,6 +16,8 @@ pub struct Words {
     rest: String,
     /// Or pads.
     pins: usize,
+    /// It is for a net.
+    power: bool,
 }
 
 impl Words {
@@ -24,12 +26,19 @@ impl Words {
             Contents::Symbols(all) => {
                 let rest = |s: &kicad::Symbol| [s.fields.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>().join(" "), s.footprint.clone(), s.filters.join(" ")].join(" ");
                 all.iter()
-                    .map(|s| Words { name: s.name.to_lowercase(), keywords: s.keywords.to_lowercase(), about: s.about.to_lowercase(), rest: rest(s).to_lowercase(), pins: s.pins })
+                    .map(|s| Words {
+                        name: s.name.to_lowercase(),
+                        keywords: s.keywords.to_lowercase(),
+                        about: s.about.to_lowercase(),
+                        rest: rest(s).to_lowercase(),
+                        pins: s.pins,
+                        power: s.power,
+                    })
                     .collect()
             }
             Contents::Footprints(all) => all
                 .iter()
-                .map(|f| Words { name: f.name.to_lowercase(), keywords: f.tags.to_lowercase(), about: f.about.to_lowercase(), rest: f.kind.clone(), pins: f.pads })
+                .map(|f| Words { name: f.name.to_lowercase(), keywords: f.tags.to_lowercase(), about: f.about.to_lowercase(), rest: f.kind.clone(), pins: f.pads, power: false })
                 .collect(),
         }
     }
@@ -112,11 +121,13 @@ fn score(it: &Words, library: &str, all: &Query) -> Option<i32> {
     Some(sum)
 }
 
-/// What fits a symbol.
+/// What fits a symbol, or only the symbols that are for a net.
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct Wanted {
     pub filters: Vec<String>,
     pub pins: usize,
+    pub power: bool,
 }
 
 /// A part in the list.
@@ -127,7 +138,7 @@ pub struct Found {
     pub about: String,
     /// Or pads.
     pub pins: usize,
-    /// "smd" or "through_hole" for a footprint.
+    /// "smd" or "through_hole" for a footprint. "global" or "local" for a symbol that is for a net.
     pub kind: String,
 }
 
@@ -140,7 +151,16 @@ pub struct Result {
 
 pub fn found(library: &str, contents: &Contents, n: usize) -> Found {
     let (name, about, pins, kind) = match contents {
-        Contents::Symbols(all) => (&all[n].name, &all[n].about, all[n].pins, String::new()),
+        Contents::Symbols(all) => {
+            let kind = if all[n].local {
+                "local"
+            } else if all[n].power {
+                "global"
+            } else {
+                ""
+            };
+            (&all[n].name, &all[n].about, all[n].pins, kind.into())
+        }
         Contents::Footprints(all) => (&all[n].name, &all[n].about, all[n].pads, all[n].kind.clone()),
     };
     Found { library: library.into(), name: name.clone(), about: about.clone(), pins, kind }
@@ -162,7 +182,7 @@ pub fn find(libraries: &[(Listed, Arc<Library>)], typed: &str, wanted: Option<&W
         for (n, it) in library.words().iter().enumerate() {
             if let Some(w) = wanted {
                 let name = || found(&listed.name, &library.contents, n).name;
-                if (w.pins > 0 && it.pins != w.pins) || (!w.filters.is_empty() && !fits(&w.filters, &listed.name, &name())) {
+                if (w.power && !it.power) || (w.pins > 0 && it.pins != w.pins) || (!w.filters.is_empty() && !fits(&w.filters, &listed.name, &name())) {
                     continue;
                 }
             }
@@ -257,11 +277,30 @@ mod tests {
     }
 
     #[test]
+    fn only_symbols_for_a_net_are_found_when_those_are_wanted() {
+        let net = |name: &str, local| Symbol { power: true, local, ..symbol(name, "Power symbol", "", 1) };
+        let mut all = all();
+        all.push(library("power", "KiCad", Contents::Symbols(vec![net("GND", false), net("GND_Sheet", true), net("+3V3", false)])));
+        let wanted = Wanted { power: true, ..Wanted::default() };
+        let found = |typed: &str| {
+            let found = find(&all, typed, Some(&wanted), 9);
+            (found.total, found.parts.into_iter().map(|p| (p.name, p.kind)).collect::<Vec<_>>())
+        };
+        let (global, local) = (|n: &str| (n.to_string(), "global".to_string()), |n: &str| (n.to_string(), "local".to_string()));
+        assert_eq!(found(""), (3, vec![global("+3V3"), global("GND"), local("GND_Sheet")]));
+        assert_eq!(found("gnd"), (2, vec![global("GND"), local("GND_Sheet")]));
+        assert_eq!(found("resistor"), (0, vec![]));
+        // All are found without it, and an ordinary one isn't for a net.
+        assert_eq!(find(&all, "gnd", None, 9).total, 2);
+        assert_eq!(find(&all, "device:r", None, 1).parts[0].kind, "");
+    }
+
+    #[test]
     fn footprints_are_those_that_a_symbol_asks_for() {
         let print = |name: &str, pads| Footprint { name: name.into(), pads, ..Footprint::default() };
         let all = [library("Resistor_SMD", "KiCad", Contents::Footprints(vec![print("R_0805", 2), print("R_Array", 8), print("C_0805", 2)]))];
         let names = |filters: &[&str], pins| {
-            let wanted = Wanted { filters: filters.iter().map(|f| f.to_string()).collect(), pins };
+            let wanted = Wanted { filters: filters.iter().map(|f| f.to_string()).collect(), pins, power: false };
             find(&all, "", Some(&wanted), 9).parts.into_iter().map(|p| p.name).collect::<Vec<_>>()
         };
         assert_eq!(names(&["R_*"], 2), ["R_0805"]);

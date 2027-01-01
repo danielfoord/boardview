@@ -163,35 +163,43 @@ fn before_number(reference: &str) -> Option<&str> {
     (reference.len() > start.len()).then(|| &reference[..reference.len() - number.len()])
 }
 
-impl Names {
-    /// Those on the board, or on the sheets under the first one of `sheet`. Under another name of the project they count
-    /// too: it can have been renamed.
-    fn of<'f>(files: impl Iterator<Item = (&'f Path, &'f File)>, kind: Kind, project: &str, sheet: &str) -> Self {
-        // The settings say which sheets count.
-        let files: Vec<_> = files.collect();
-        let (mut taken, places, first) = (HashMap::<String, Option<Units>>::new(), places(files.iter().copied()), sheet.split('/').nth(1));
-        for (_, file) in files.into_iter().filter(|(_, f)| f.kind() == kind) {
-            for piece in file.pieces() {
-                match name(piece) {
-                    "footprint" => taken.extend(fields(piece).into_iter().filter(|(n, _)| n == "Reference").map(|(_, v)| (v, None))),
-                    "symbol" => {
-                        let Ok(list) = parse(piece) else { continue };
-                        let new = Units::of(piece, &list, true);
-                        for of in list.get("instances").into_iter().flat_map(|i| i.all("project")) {
-                            let own = of.atom(1).is_some_and(|a| a.value() == project);
-                            let used = |path: &str| places.contains(path) && (own || path.split('/').nth(1) == first);
-                            for reference in of.all("path").filter(|p| p.atom(1).is_some_and(|a| used(&a.value()))).filter_map(|p| text_of(p, "reference")) {
-                                let there = taken.entry(reference).or_insert_with(|| Some(new.clone()));
-                                match there {
-                                    Some(t) if t.part == new.part => t.units.extend(new.units.iter().cloned()),
-                                    _ => *there = None,
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
+/// Calls `each` for every symbol on the sheets of a project, with its file, and with each reference that it has there. The
+/// sheets are those under the first one of `sheet`. Under another name of the project they count too: it can have been
+/// renamed.
+pub(crate) fn each_placed<'f>(files: &[(&'f Path, &'f File)], project: &str, sheet: &str, mut each: impl FnMut(&'f Path, &'f Text, &List, &str)) {
+    // The settings say which sheets count.
+    let (places, first) = (places(files.iter().copied()), sheet.split('/').nth(1));
+    for (path, file) in files.iter().filter(|(_, f)| f.kind() == Kind::Sheet) {
+        for piece in file.pieces().iter().filter(|p| name(p) == "symbol") {
+            let Ok(list) = parse(piece) else { continue };
+            for of in list.get("instances").into_iter().flat_map(|i| i.all("project")) {
+                let own = of.atom(1).is_some_and(|a| a.value() == project);
+                let used = |path: &str| places.contains(path) && (own || path.split('/').nth(1) == first);
+                for reference in of.all("path").filter(|p| p.atom(1).is_some_and(|a| used(&a.value()))).filter_map(|p| text_of(p, "reference")) {
+                    each(path, piece, &list, &reference);
                 }
             }
+        }
+    }
+}
+
+impl Names {
+    /// Those on the board, or on the sheets.
+    fn of<'f>(files: impl Iterator<Item = (&'f Path, &'f File)>, kind: Kind, project: &str, sheet: &str) -> Self {
+        let files: Vec<_> = files.collect();
+        let mut taken = HashMap::<String, Option<Units>>::new();
+        if kind == Kind::Sheet {
+            each_placed(&files, project, sheet, |_, piece, list, reference| {
+                let new = Units::of(piece, list, true);
+                let there = taken.entry(reference.into()).or_insert_with(|| Some(new.clone()));
+                match there {
+                    Some(t) if t.part == new.part => t.units.extend(new.units),
+                    _ => *there = None,
+                }
+            });
+        }
+        for piece in files.iter().filter(|(_, f)| f.kind() == kind).flat_map(|(_, f)| f.pieces()).filter(|p| name(p) == "footprint") {
+            taken.extend(fields(piece).into_iter().filter(|(n, _)| n == "Reference").map(|(_, v)| (v, None)));
         }
         Names { taken, next: HashMap::new() }
     }

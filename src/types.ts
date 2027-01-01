@@ -109,6 +109,10 @@ export interface Part extends Box {
   symbolId?: string;
   /** Its own id in its file. A sheet that is used twice has two parts with the same one. */
   uuid?: string;
+  /** Of one on a sheet: its symbol with the library, which unit it is, and all that the symbol has with what it calls them. */
+  symbol?: string;
+  unit?: number;
+  units?: [unit: number, name: string][];
   pads: Item[];
   properties: [name: string, value: string][];
   side: string;

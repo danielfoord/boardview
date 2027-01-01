@@ -1,6 +1,7 @@
 // Where things are, how wide they are and the side of the board, in the details, to type others.
 
 import { groupOf } from "../kinds.ts";
+import type { Place } from "../mover.ts";
 import type { Pane } from "../pane.ts";
 import { common } from "../table.ts";
 import type { Piece } from "../types.ts";
@@ -9,13 +10,6 @@ import { el } from "./dom.ts";
 import { canChange, typed } from "./fields.ts";
 import { measure } from "./grid.ts";
 
-export interface Place {
-  x?: number;
-  y?: number;
-  angle?: number;
-  back?: boolean;
-  width?: number;
-}
 let put: (pane: Pane, pieces: Piece[], to: Place) => void = () => {};
 /** Who moves them there. */
 export const onPlaceChange = (then: typeof put): void => void (put = then);

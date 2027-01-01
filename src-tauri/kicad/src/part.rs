@@ -147,10 +147,15 @@ pub(crate) fn in_middle(copy: &Text, unit: usize, style: usize, set: Option<&Has
         text += &format!(" ({flag} {})", list.get(flag).and_then(|l| l.atom(1)).map_or(usual, |a| a.text));
     }
     // New ones are given when it is pasted.
-    // In older ones that is a field.
-    let sim = |p: &&(&List, _)| matches!(field(p.0), Some((n, v)) if n.value() == "Sim.Enable" && v.value() == "0");
+    // In older ones that is a field, which KiCad takes out.
+    let sim = |p: &&(&List, _)| match field(p.0) {
+        Some((n, v)) if n.value() == "Sim.Enable" => v.value() == "0",
+        Some((n, _)) => n.value() == "Spice_Netlist_Enabled",
+        None => false,
+    };
+    let left_out = |p: &&(&List, _)| sim(p) && field(p.0).is_some_and(|(_, v)| v.value().starts_with(['0', 'N', 'n', 'F', 'f']));
     let all: Vec<_> = list.all("property").filter_map(|p| Some((p, field(p)?))).filter(|(_, (name, _))| !name.value().starts_with("ki_")).collect();
-    if all.iter().any(|p| sim(&p)) {
+    if all.iter().any(|p| left_out(&p)) {
         text = text.replace("(exclude_from_sim no)", "(exclude_from_sim yes)");
     }
     text += if set.is_some() { " (dnp no) (fields_autoplaced yes) (uuid \"symbol\")" } else { " (dnp no) (uuid \"symbol\")" };

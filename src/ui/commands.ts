@@ -23,7 +23,7 @@ import { showKinds } from "./kinds.ts";
 import { current, flip, showLayout } from "./layout.ts";
 import { openLibraries } from "./libraries.ts";
 import { load } from "./load.ts";
-import { flipOver, holds, letGo, mirror, nudge, putHere, remove, take, turn } from "./mover.ts";
+import { mover } from "./mover.ts";
 import { openNewProject } from "./new-project.ts";
 import { notice } from "./notice.ts";
 import { openPage } from "./page-settings.ts";
@@ -95,9 +95,9 @@ $("#editing").addEventListener("click", async () => {
 const edits = (what: () => void) => () => void (page.canEdit && shown.layout !== "parts" && !typing() && !dialogOpen() && what());
 const pickUp = (wires: boolean) =>
   edits(() => {
-    if (holds()) return;
+    if (mover.holds()) return;
     use("select");
-    take(wires, (pane) => pointerThere(pane) ?? pane.over);
+    mover.take(wires, (pane) => pointerThere(pane) ?? pane.over);
   });
 
 /** Opens a field of what is selected, to type another value. */
@@ -115,7 +115,7 @@ const commands: Record<string, () => void> = {
   save: () => void (page.canEdit && !dialogOpen() && save()),
   page: () => void openPage(),
   libraries: openLibraries,
-  undo: inField("undo", () => void (letGo() || undo())),
+  undo: inField("undo", () => void (mover.letGo() || undo())),
   redo: inField("redo", redo),
   "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || (shown.layout === "parts" ? selectRows() : selectAll())),
   "select-none": () => void (typing() || dialogOpen() || select([])),
@@ -127,19 +127,20 @@ const commands: Record<string, () => void> = {
   "select-joined": () => dialogOpen() || shown.layout === "parts" || selectJoined(),
   move: pickUp(false),
   drag: pickUp(true),
-  turn: edits(() => turn(90)),
-  "turn-back": edits(() => turn(-90)),
-  "flip-over": edits(flipOver),
-  "mirror-across": edits(() => mirror(false)),
-  "mirror-down": edits(() => mirror(true)),
+  turn: edits(() => void mover.turn(90)),
+  "turn-back": edits(() => void mover.turn(-90)),
+  "flip-over": edits(() => void mover.flipOver()),
+  "mirror-across": edits(() => void mover.mirror(false)),
+  "mirror-down": edits(() => void mover.mirror(true)),
   "edit-value": change("Value"),
   "edit-reference": change("Reference"),
   "edit-footprint": change("Footprint"),
   "edit-part": edits(() => (current() === panes.schematic ? editSelected() : editSelectedFootprint())),
   swap: edits(swapSelected),
   renew: () => void (page.canEdit && openRenew()),
-  delete: edits(() => void remove()),
-  place: edits(openChooser),
+  delete: edits(() => void mover.remove()),
+  place: edits(() => openChooser()),
+  "place-power": edits(() => openChooser(true)),
   duplicate: edits(() => void duplicate()),
   array: edits(() => void duplicateAsArray()),
   "sheet-new": newSheet,
@@ -203,8 +204,8 @@ function steer(e: KeyboardEvent): boolean {
   const arrow = ARROWS[e.key], by = e.shiftKey ? 10 : 1;
   if (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input")) return false;
   // They move what is selected, or else the crosshair, and what that holds.
-  if (arrow) (!there() && nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);
-  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : putHere();
+  if (arrow) (!there() && mover.nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);
+  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : mover.putHere();
   else if (e.key === " ") hand(true);
   else return false;
   return true;

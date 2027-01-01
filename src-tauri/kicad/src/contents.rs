@@ -27,6 +27,8 @@ pub struct Symbol {
     pub units: usize,
     /// It is for a net, such as GND.
     pub power: bool,
+    /// And that is the net of its sheet alone.
+    pub local: bool,
     /// The symbol in the same library that it is drawn as.
     pub like: Option<String>,
 }
@@ -61,7 +63,13 @@ pub(crate) fn numbers(said: &str) -> Vec<String> {
 }
 
 fn symbol(list: &List) -> Option<Symbol> {
-    let mut it = Symbol { name: list.atom(1)?.value().into(), like: text_of(list, "extends"), power: list.get("power").is_some(), ..Symbol::default() };
+    let mut it = Symbol {
+        name: list.atom(1)?.value().into(),
+        like: text_of(list, "extends"),
+        power: list.get("power").is_some(),
+        local: text_of(list, "power").as_deref() == Some("local"),
+        ..Symbol::default()
+    };
     for (name, value) in fields_in(list) {
         match &*name {
             "Reference" => it.reference = value,
@@ -107,7 +115,7 @@ pub fn inherit(all: &mut [Symbol]) {
         if of != n {
             let from = all[of].clone();
             let it = &mut all[n];
-            (it.pins, it.units, it.power) = (from.pins, from.units, from.power);
+            (it.pins, it.units, it.power, it.local) = (from.pins, from.units, from.power, from.local);
             if it.filters.is_empty() {
                 it.filters = from.filters;
             }
@@ -150,6 +158,7 @@ mod tests {
 		(symbol "TL072_3_1" (pin power_in line (number "[4,8-10]"))))
 	(symbol "NE5532" (extends "TL072") (property "Reference" "U") (property "Value" "NE5532") (property "Description" "Two quiet op amps") (property "Datasheet" "http://x"))
 	(symbol "GND" (power) (property "Reference" "\#PWR") (symbol "GND_1_1" (pin power_in line (number "1"))))
+	(symbol "HERE" (power local) (property "Reference" "\#PWR") (symbol "HERE_1_1" (pin power_in line (number "1"))))
 )"#;
 
     #[test]
@@ -159,12 +168,18 @@ mod tests {
         let about = |s: &Symbol| (s.name.clone(), s.pins, s.units, s.about.clone());
         assert_eq!(
             all.iter().map(about).collect::<Vec<_>>(),
-            [("TL072".into(), 8, 3, "Two op amps".into()), ("NE5532".into(), 8, 3, "Two quiet op amps".into()), ("GND".into(), 1, 1, String::new())]
+            [
+                ("TL072".into(), 8, 3, "Two op amps".into()),
+                ("NE5532".into(), 8, 3, "Two quiet op amps".into()),
+                ("GND".into(), 1, 1, String::new()),
+                ("HERE".into(), 1, 1, String::new())
+            ]
         );
         assert_eq!(all[0].fields, [("MPN".to_string(), "TL072CDR".to_string())]);
         // It is drawn as the other, and says the rest itself as far as it does.
         assert_eq!((all[1].filters.as_slice(), &*all[1].keywords, &*all[1].datasheet, all[1].fields.len()), (all[0].filters.as_slice(), "dual opamp", "http://x", 0));
-        assert_eq!((all[0].datasheet.as_str(), all[2].power), ("", true));
+        assert_eq!(all[0].datasheet, "");
+        assert_eq!(all.iter().map(|s| (s.power, s.local)).collect::<Vec<_>>(), [(false, false), (false, false), (true, false), (true, true)]);
     }
 
     #[test]

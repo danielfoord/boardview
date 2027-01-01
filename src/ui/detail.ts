@@ -9,10 +9,25 @@ import { $, el } from "./dom.ts";
 import { fieldsOf } from "./fields.ts";
 import { placeOf, sideOf } from "./place.ts";
 import { jobviewFacts } from "./jobview.ts";
-import { panes, shown } from "./shown.ts";
+import { page, panes, shown } from "./shown.ts";
+import { nameOf as unitName, type Unit, unplaced } from "../unplaced.ts";
 
 /** More parts than anybody reads through. */
 const MOST = 200;
+
+/** Called with a unit of a part that is to be placed. */
+let place = (_unit: Unit): void => {};
+export const onUnit = (then: typeof place): void => void (place = then);
+/** Those of a part that aren't on a sheet yet, to place them from here. */
+function missing(ref: string): HTMLElement | undefined {
+  const all = unplaced(shown.project!.sheets).filter((u) => u.ref === ref);
+  if (!all.length) return undefined;
+  return el("span", {}, ...all.flatMap((u, n) => {
+    const b = el("button", { class: "link", title: u.name || "Place it" }, unitName(u));
+    b.addEventListener("click", () => place(u));
+    return [...(n ? [", "] : []), page.canEdit && !shown.mine && panes.schematic.doc ? b : unitName(u)];
+  }));
+}
 
 interface Ways {
   select: (next: Selection, from?: Pane) => void;
@@ -105,6 +120,7 @@ export function showDetail(to: Ways): void {
     ["Board", !placed.length && project.board ? "Not on the board" : undefined],
     placed.length === 1 ? sideFact((p) => p.ref === key) : sideFact((p) => p.uuid === first.id),
     ["Sheet", drawn.length ? on : project.sheets.length ? "Not in the schematic" : undefined],
+    ["Not placed", missing(key)],
     ...placeOf(mainly, own),
   ], first.id);
   side.replaceChildren(

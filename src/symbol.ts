@@ -114,6 +114,12 @@ export function toSide(pin: Thing, side: Side, others: readonly Thing[]): Thing 
 export const unitsOf = ({ units, items }: Draft): number => Math.max(1, ...units.map((u) => u.unit), ...items.map((i) => i.unit));
 /** 1 is A, and 27 is AA. */
 export const letterOf = (unit: number): string => (unit > 26 ? letterOf(Math.floor((unit - 1) / 26)) : "") + String.fromCharCode(65 + ((unit - 1) % 26));
+/** The same symbol for a net that only its sheet has. */
+export const forOneSheet = (d: Draft): Draft => ({
+  ...d, name: `${d.name}_Sheet`, power: "local",
+  // KiCad says in all of them what they do.
+  fields: d.fields.map((f) => (f.name === "Description" ? { ...f, said: f.said.replace(/\bglobal label\b/, "local label") } : f)),
+});
 /** Its ways to be drawn. */
 export const stylesOf = ({ demorgan, styles, units, items }: Draft): string[] => {
   const most = Math.max(1, demorgan ? 2 : 1, styles.length, ...units.map((u) => u.style), ...items.map((i) => i.style));

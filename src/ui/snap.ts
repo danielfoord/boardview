@@ -1,26 +1,14 @@
 // Draws the pointer to pads, pins, ends, middles and centres, and else to the grid.
 
 import { INK } from "../colours.ts";
-import { type Anchor, anchorAt, onGrid } from "../grid.ts";
 import type { Pane, Pointer } from "../pane.ts";
-import { shown as seen } from "../pick.ts";
-import type { Piece, Point } from "../types.ts";
+import { type Snapped, snapped as snap } from "../snap.ts";
+import type { Point } from "../types.ts";
 import { gridOf } from "./grid.ts";
 import { hiddenOf } from "./layers.ts";
 import { page } from "./shown.ts";
 
-export interface Snapped {
-  at: Point;
-  /** What it is on. Null for the grid, and with ⌘ or Ctrl held for nothing. */
-  on: Anchor | null;
-}
-
-export function snapped(pane: Pane, { at, reach, free }: Pointer, can: (p: Piece) => boolean = () => true): Snapped {
-  if (free) return { at, on: null };
-  const doc = pane.doc!, hidden = hiddenOf(doc);
-  const on = anchorAt(doc, at, reach, (i, from) => (!i || seen(i, hidden)) && can(from));
-  return { at: on?.at ?? onGrid(at, gridOf(doc)), on };
-}
+export const snapped = (pane: Pane, p: Pointer): Snapped => snap(pane.doc!, p, gridOf(pane.doc!), hiddenOf(pane.doc));
 
 /** A ring where there is a thing, and a small cross on the grid. */
 export function mark(ctx: CanvasRenderingContext2D, pixel: number, { at: [x, y], on }: Snapped): void {

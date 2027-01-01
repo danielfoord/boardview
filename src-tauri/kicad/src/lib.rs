@@ -39,6 +39,7 @@ mod symbol;
 mod table;
 mod text;
 mod tree;
+mod units;
 mod update;
 
 pub use act::{Act, act};
@@ -64,4 +65,5 @@ pub use symbol::{Complaint, DOES, Draft, Item, Other, SHAPES, Unit, complaints, 
 pub use table::{Row, add_row, beginning, nothing, remove_row, rows, wrong_name};
 pub use text::Text;
 pub use tree::{Sheet, add_sheet, drawing_sheet, file_for, move_sheet, remove_sheet, rename_sheet, set_drawing_sheet, tree};
+pub use units::unit_to_place;
 pub use update::{Compared, Differs, New, Overlay, Take, compare, loses, names_used, overlay, those_called, update};

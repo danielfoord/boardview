@@ -3,16 +3,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { steps } from "../array.ts";
 import { called } from "../kinds.ts";
+import type { Copy } from "../mover.ts";
 import type { Pane } from "../pane.ts";
+import type { Some } from "../placing.ts";
 import { readPasted } from "../project.ts";
 import type { Step } from "../steps.ts";
 import type { Doc, Piece } from "../types.ts";
+import { partName } from "../unplaced.ts";
 import { askArrangement } from "./arrange.ts";
 import { dialogOpen } from "./ask.ts";
-import { $, log } from "./dom.ts";
+import { $, el, log } from "./dom.ts";
 import { finished } from "./edit.ts";
 import { current } from "./layout.ts";
-import { chosen, type Copy, free, gripOf, held, hold, holdOthers, holds, onPastingChange, putAtOnce, remove, roomOf } from "./mover.ts";
+import { mover, onPastingChange } from "./mover.ts";
 import { notice } from "./notice.ts";
 import { page, panes, shown, type Tab } from "./shown.ts";
 
@@ -26,34 +29,38 @@ async function textOf(pane: Pane, pieces: readonly Piece[]): Promise<string> {
 async function copy(cut: boolean): Promise<void> {
   const tab = shown;
   await finished();
-  const { pane, pieces } = chosen(), all = cut ? free(pieces) : pieces;
+  const { pane, pieces } = mover.chosen(), all = cut ? mover.free(pieces) : pieces;
   if (tab !== shown || !all.length) return;
   try {
     await invoke("set_clipboard", { text: await textOf(pane, all) });
     log(`copied: ${all.length}`);
-    if (cut && tab === shown) await remove();
+    if (cut && tab === shown) await mover.remove();
   } catch (e) {
     notice(String(e), tab);
   }
 }
 
 /** What is being pasted, to make it again in another way. */
-interface Pasting {
+interface Pasting extends Some {
   tab: Tab;
   pane: Pane;
   doc: Doc;
-  text: string;
   keep: boolean;
   /** What each copy is away from the first one. */
   steps: Step[][];
 }
 let now: Pasting | null = null;
 
+/** Where the sheet of a drawing is used, this one first. */
+export const usesOf = (tab: Tab, doc: Doc): string[] => (doc.schematic ? [doc, ...tab.project!.sheets.filter((s) => s.file === doc.file && s !== doc)].map((s) => s.path) : []);
+
 /** Has the app give it new ids and references, each of several copies its own. */
-async function ready({ tab, doc, text, keep, steps }: Omit<Pasting, "pane">): Promise<Copy[]> {
-  const sheets = doc.schematic ? [doc, ...tab.project!.sheets.filter((s) => s.file === doc.file && s !== doc)].map((s) => s.path) : [];
-  const all = await invoke<string[]>("prepare_paste", { project: tab.path, file: doc.file, text, sheets, keep, times: steps.length });
-  return all.map((text, n) => ({ text, doc: readPasted(text, doc, tab.project!), steps: steps[n]! }));
+async function ready({ tab, doc, text, name, keep, steps }: Omit<Pasting, "pane">): Promise<Copy[]> {
+  const all = await invoke<string[]>("prepare_paste", { project: tab.path, file: doc.file, text, sheets: usesOf(tab, doc), keep, times: steps.length });
+  return all.map((text, n) => {
+    const own = readPasted(text, doc, tab.project!), [part, ...more] = own.parts;
+    return { text, doc: own, steps: steps[n]!, name: name ?? (part && !more.length && own.pieces.size === 1 ? partName(part) : undefined) };
+  });
 }
 
 /** Where it can go: on the board that shows, or on the sheet. */
@@ -62,27 +69,40 @@ function fitting(text: string): Pane {
   return shown.layout === "both" && pane.doc ? pane : current();
 }
 
-/** Has it hang on the pointer. `verb` is what is done with it. */
-export async function paste(text: string, on?: Pane, verb?: "Place"): Promise<void> {
+/** Has it hang on the pointer. With `next` it is placed, and then the next one. */
+export async function paste(what: string | Some, on?: Pane, next?: (placed: Piece[]) => Promise<Some | null>): Promise<void> {
   if (!page.canEdit) return;
   if (shown.mine) return notice("This is the version on the disk. Go back to yours to change something.");
-  const tab = shown, pane = on ?? fitting(text), { doc } = pane;
+  const some = typeof what === "string" ? { text: what } : what, tab = shown, pane = on ?? fitting(some.text), { doc } = pane;
   if (!doc) return;
   await finished();
   try {
-    const mine: Pasting = { tab, pane, doc: pane.doc ?? doc, text, keep: false, steps: [[]] }, copies = await ready(mine);
+    const mine: Pasting = { ...some, tab, pane, doc: pane.doc ?? doc, keep: false, steps: [[]] }, copies = await ready(mine);
     if (tab !== shown || pane.doc !== mine.doc) return;
-    await hold(pane, copies, pane.over, verb);
     now = mine;
+    await mover.hold(pane, copies, pane.over, next ? "Place" : "Paste", next && (async (placed) => {
+      const other = await next(placed);
+      if (!other || tab !== shown || !pane.doc) return null;
+      const then: Pasting = { ...mine, name: undefined, choices: null, ...other, doc: pane.doc }, copies = await ready(then);
+      now = then;
+      return copies;
+    }));
   } catch (e) {
     notice(String(e), tab);
   }
 }
 
+/** Has something else hang there, as the other one does. */
+export async function placeOther(some: Some): Promise<void> {
+  if (!now) return;
+  now = { ...now, name: undefined, choices: null, ...some };
+  await again(now);
+}
+
 /** The same again, next to what is selected. The clipboard stays as it is. */
 export async function duplicate(): Promise<void> {
   await finished();
-  const { pane, pieces } = chosen();
+  const { pane, pieces } = mover.chosen();
   if (!pieces.length || !pane.doc) return;
   try {
     await paste(await textOf(pane, pieces), pane);
@@ -93,21 +113,21 @@ export async function duplicate(): Promise<void> {
 
 /** Asks how they are to be, with more room than one needs as a suggestion. */
 function arrangement(doc: Doc, pieces: readonly Piece[]) {
-  const { size, grid } = roomOf(doc, pieces), [right, down] = size.map((v) => (Math.floor(v / grid) + 1) * grid) as [number, number];
+  const { size, grid } = mover.room(doc, pieces), [right, down] = size.map((v) => (Math.floor(v / grid) + 1) * grid) as [number, number];
   return askArrangement(right, down, doc.schematic);
 }
 
 /** What is selected is the first one, and the others are put beside it. */
 export async function duplicateAsArray(): Promise<void> {
-  if (holds()) return now ? arrangePasted() : undefined;
+  if (mover.holds()) return now ? arrangePasted() : undefined;
   await finished();
-  const tab = shown, { pane, pieces } = chosen(), { doc } = pane;
+  const tab = shown, { pane, pieces } = mover.chosen(), { doc } = pane;
   if (!pieces.length || !doc) return;
   const how = await arrangement(doc, pieces);
   if (!how || tab !== shown || pane.doc !== doc) return;
   try {
-    const text = await textOf(pane, pieces), [, ...rest] = steps(how, roomOf(doc, pieces).first);
-    await putAtOnce(pane, await ready({ tab, doc, text, keep: false, steps: rest }));
+    const text = await textOf(pane, pieces), [, ...rest] = steps(how, mover.room(doc, pieces).first);
+    await mover.putAtOnce(pane, await ready({ tab, doc, text, keep: false, steps: rest }));
   } catch (e) {
     notice(String(e), tab);
   }
@@ -116,9 +136,9 @@ export async function duplicateAsArray(): Promise<void> {
 async function arrangePasted(): Promise<void> {
   const mine = now;
   if (!mine) return;
-  const how = await arrangement(mine.doc, held());
+  const how = await arrangement(mine.doc, mover.held());
   if (!how || mine !== now) return;
-  mine.steps = steps(how, gripOf());
+  mine.steps = steps(how, mover.grip());
   await again(mine);
 }
 
@@ -127,22 +147,36 @@ async function again(mine: Pasting): Promise<void> {
   try {
     const copies = await ready(mine);
     if (mine !== now) return;
-    holdOthers(copies);
-    sayWhat(held(), copies.length);
+    mover.holdOthers(copies);
+    sayWhat(mover.held(), copies);
   } catch (e) {
     notice(String(e), mine.tab);
   }
 }
 
-const sayWhat = (pieces: readonly Piece[], times: number) => void ($("#pasting-what").textContent = `${times > 1 ? `${times} × ` : ""}${called(pieces)}`);
+const which = $<HTMLSelectElement>("#pasting-which");
+function sayWhat(pieces: readonly Piece[], copies: readonly Copy[]): void {
+  const choices = now?.choices;
+  $("#pasting-what").textContent = `${copies.length > 1 ? `${copies.length} × ` : ""}${copies[0]?.name ?? called(pieces)}`;
+  which.hidden = !choices;
+  // One of these is enough, and a unit that belongs to a part is there only once.
+  $("#pasting-what").hidden = $("#pasting-array").hidden = !!choices;
+  if (!choices) return;
+  which.replaceChildren(...choices.all.map(([value, name]) => el("option", { value }, name)));
+  which.value = choices.chosen;
+}
+which.addEventListener("change", () => {
+  now?.choices?.choose(which.value);
+  which.blur();
+});
 const keep = $<HTMLInputElement>("#pasting-keep");
-onPastingChange((pieces, verb) => {
+onPastingChange((pieces, verb, copies) => {
   $("#pasting").hidden = !pieces;
   if (!pieces) return void (now = null);
   keep.checked = false;
   // Only parts have them.
   keep.closest("label")!.hidden = verb === "Place" || ![...pieces].some((p) => p.ref);
-  sayWhat([...pieces], 1);
+  sayWhat([...pieces], copies ?? []);
 });
 keep.addEventListener("change", () => {
   if (!now) return;
@@ -155,10 +189,10 @@ $("#pasting-array").addEventListener("click", () => void arrangePasted());
 /** In a text field, and with text selected on the page, they are about that. The table of parts has nothing to copy yet. */
 const elsewhere = () => shown.layout === "parts" || (document.activeElement?.matches("input:not([type=checkbox]), select") ?? false) || dialogOpen() || !!getSelection()?.toString();
 // The menu has them on only if the page says so beforehand.
-for (const name of ["beforecopy", "beforecut", "beforepaste"]) addEventListener(name, (e) => elsewhere() || (name !== "beforepaste" && !chosen().pieces.length) || e.preventDefault());
+for (const name of ["beforecopy", "beforecut", "beforepaste"]) addEventListener(name, (e) => elsewhere() || (name !== "beforepaste" && !mover.chosen().pieces.length) || e.preventDefault());
 for (const name of ["copy", "cut"] as const)
   addEventListener(name, (e) => {
-    if (elsewhere() || !chosen().pieces.length) return;
+    if (elsewhere() || !mover.chosen().pieces.length) return;
     e.preventDefault();
     if (name === "copy" || page.canEdit) void copy(name === "cut");
   });

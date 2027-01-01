@@ -476,6 +476,14 @@ pub fn prepare_paste(projects: State<Projects>, project: PathBuf, file: PathBuf,
     projects.with(&project, |p| kicad::prepare(&p.project, &text, &to, times.min(MOST_COPIES), &mut new_id).map_err(|e| e.to_string()))
 }
 
+/// Another unit of a part that is on a sheet already, as text to paste.
+#[tauri::command(async)]
+pub fn unit_to_place(projects: State<Projects>, project: PathBuf, file: PathBuf, sheets: Vec<String>, reference: String, unit: usize) -> Result<String, String> {
+    let name = project.file_stem().unwrap_or_default().to_string_lossy();
+    let to = Target { file: &file, project: &name, sheets: &sheets, keep: false };
+    projects.with(&project, |p| kicad::unit_to_place(&p.project, &to, &reference, unit).map_err(|e| e.to_string()))
+}
+
 #[tauri::command(async)]
 pub fn undo(projects: State<Projects>, project: PathBuf) -> Result<Done, Not> {
     projects.step(&project, false)

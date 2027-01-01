@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { at, bulge, centreOf, handles, inBox, lines, mirrored, moved, pulled, turned } from "./shapes.ts";
-import { copied, type Draft, filled, letterOf, made, nextNumber, nextPin, renamed, rowsOf, sideOf, toSide, unitsOf, withField, withoutUnit, withUnit } from "./symbol.ts";
+import { copied, type Draft, filled, forOneSheet, letterOf, made, nextNumber, nextPin, renamed, rowsOf, sideOf, toSide, unitsOf, withField, withoutUnit, withUnit } from "./symbol.ts";
 
 const body = made("rectangle", [[-5.08, -5.08], [5.08, 5.08]], { fill: "background" });
 const pin = (number: string, x: number, y: number, angle = 0, more = {}) => made("pin", [[x, y]], { number, angle, name: `N${number}`, does: "input", ...more });
@@ -77,4 +77,11 @@ test("a table gives the pins that are there their names and types", () => {
   assert.deepEqual([done, left, now.items.map((i) => i.name)], [1, ["9"], ["", "VDD", "N2"]]);
   assert.deepEqual(rowsOf(now).map((r) => [r.number, r.side]), [["1", "left"], ["2", "left"]]);
   assert.deepEqual(moved(body, [0.1, 0.2]).points[0], [-4.98, -4.88]);
+});
+
+test("a supply for one sheet has the net of the other, and a name and a description of its own", () => {
+  const gnd: Draft = { ...draft(pin("1", 0, 0)), name: "GND", power: "global", fields: [made("property", [[0, 0]], { name: "Value", said: "GND" }), made("property", [[0, 0]], { name: "Description", said: 'Power symbol creates a global label with name "GND" , ground' })] };
+  const local = forOneSheet(gnd);
+  assert.deepEqual([local.name, local.power, ...local.fields.map((f) => f.said)], ["GND_Sheet", "local", "GND", 'Power symbol creates a local label with name "GND" , ground']);
+  assert.deepEqual([local.items, gnd.name, gnd.power], [gnd.items, "GND", "global"], "it is drawn the same, and the other one stays as it was");
 });

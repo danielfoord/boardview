@@ -386,6 +386,24 @@ export function dotsFor(before: Wiring, others: { pieces: Iterable<Piece>; to: (
   return [...found.values()];
 }
 
+/**
+ * The places where things connect to what is there, once `to` has put them somewhere. `gone` is what isn't there then, as
+ * it moves along.
+ */
+export function contacts(there: Wiring, { pieces, to }: { pieces: Iterable<Piece>; to: (p: Point) => Point }, gone: ReadonlySet<Piece>): Point[] {
+  const place = (p: Point): Point => to(p).map(tidy) as Point, found = new Map<string, Point>();
+  for (const p of pieces)
+    for (const was of thingsOf(p)) {
+      if (!isLine(was) && !/pin|label/.test(was.kind)) continue;
+      const t: Thing = isLine(was) ? { ...was, ends: [place(was.ends[0]), place(was.ends[1])] as [Point, Point] } : { ...was, at: place(was.at) }, mine = isLine(t) ? t.ends : [t.at];
+      for (const other of there.touching(t)) {
+        if (gone.has(other.from!) || (!isLine(other) && !/pin|label/.test(other.kind))) continue;
+        for (const q of [...mine, ...(isLine(other) ? other.ends : [other.at])]) if (on(q, t) && on(q, other)) found.set(key(q), q);
+      }
+    }
+  return [...found.values()];
+}
+
 /** The dots that there is no use for once some things are gone. */
 export function spare(before: Wiring, gone: ReadonlySet<Piece>): Piece[] {
   const after = new Wiring(), found = new Set<Piece>();

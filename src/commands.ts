@@ -35,6 +35,7 @@ export const COMMANDS: readonly Command[] = [
   edit("undo", "Undo", ["Mod+Z"]),
   edit("redo", "Redo", ["Shift+Mod+Z", "Mod+Y"]),
   edit("place", "Place a Part…", ["A"], { also: "add symbol footprint library" }),
+  edit("place-power", "Place a Power Symbol…", ["P"], { on: "schematic", also: "add power port supply net ground gnd vcc" }),
   edit("duplicate", "Duplicate", ["Mod+D"]),
   edit("array", "Duplicate as Array…", [], { kicad: ["Mod+T"], also: "create array" }),
   edit("select-all", "Select All", ["Mod+A"]),

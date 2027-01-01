@@ -126,6 +126,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &P::copy(app, None)?,
                     &P::paste(app, None)?,
                     &item("place", "Place a Part…", None)?,
+                    &item("place-power", "Place a Power Symbol…", None)?,
                     &item("duplicate", "Duplicate", Some("CmdOrCtrl+D"))?,
                     &item("array", "Duplicate as Array…", None)?,
                     &item("select-all", "Select All", Some("CmdOrCtrl+A"))?,

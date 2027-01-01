@@ -31,6 +31,8 @@ The [README](README.md#work-on-it) has a map of the source.
 - Run `devbox run test` before you push. GitHub only runs the tests, on Linux: macOS and Windows have their turn
   every Monday and at a release. After a change to how releases are made, start the Release workflow by hand on your branch.
 - Add tests for logic. Tests sit next to the code: `*.test.ts` for the page, `mod tests` in Rust.
+  What a click, a key or the pointer does is logic too: it belongs in a file outside `src/ui`, such as
+  `src/mover.ts`, which gets what it needs of the window. `src/ui` draws, and passes events on.
   `src/example.test.ts` reads the made-up board in `examples/night-light`.
 - For changes to the interface, add screenshots in the light and the dark theme.
 - Colours are variables at the top of `src/styles.css`, the same as StepView's.

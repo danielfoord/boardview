@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { INK } from "../colours.ts";
 import { readPart } from "../project.ts";
 import { bulge, pinEnd } from "../shapes.ts";
-import { copied, DOES, type Draft, field, letterOf, made, nextPin, renamed, SHAPES, sideOf, SIDES, stylesOf, type Thing, unitsOf, withField, withoutUnit, withUnit } from "../symbol.ts";
+import { copied, DOES, type Draft, field, forOneSheet, letterOf, made, nextPin, renamed, SHAPES, sideOf, SIDES, stylesOf, type Thing, unitsOf, withField, withoutUnit, withUnit } from "../symbol.ts";
 import type { Point } from "../types.ts";
 import { ask } from "./ask.ts";
 import { change } from "./edit.ts";
@@ -53,6 +53,17 @@ export function editSelected(): void {
 /** Begins one with nothing in it. */
 export async function newSymbol(tab: Tab, then: (name: string | null, library: string | null) => void = () => {}): Promise<void> {
   edit(tab, { draft: await invoke<Draft>("new_symbol", { name: "" }), library: "", name: "", copy: null, used: 0 }, then);
+}
+/** Begins one for a net on a single sheet, which looks as another one that is for all sheets. */
+export async function newLike(tab: Tab, library: string, name: string, then: (name: string | null, library: string | null) => void): Promise<void> {
+  try {
+    const { draft } = await invoke<Opened>("open_symbol", { project: tab.path, source: { from: "library", library, name } satisfies Source });
+    const own = draft.like === null ? draft : await invoke<Draft>("own_symbol", { project: tab.path, library, draft });
+    edit(tab, { draft: forOneSheet(own), library: "", name: "", copy: null, used: 0 }, then);
+  } catch (e) {
+    notice(String(e), tab);
+    then(null, null);
+  }
 }
 
 function edit(tab: Tab, opened: Opened, then: (name: string | null, library: string | null) => void): void {

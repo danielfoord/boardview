@@ -172,8 +172,9 @@ files it takes. Nothing that is there is ever written over.
 ### Place parts
 
 `A` (or the chip with a plus in the toolbar) finds a symbol in all libraries, or a footprint if the board is in front. Type a few
-letters, go through what is found with `↓` and `↑`, and press `Enter`: it hangs on the pointer, and a click puts it down. For a
-resistor that is `A`, `r`, `Enter` and a click. With nothing typed, the ones that you placed last come first.
+letters, go through what is found with `↓` and `↑`, and press `Enter`: it hangs on the pointer. A click places it, and the next click
+another one, until `Escape`. For three resistors that is `A`, `r`, `Enter` and three clicks. With nothing typed, the ones that you
+placed last come first.
 
 - It looks in the name, the description, the keywords and the fields, and the best match comes first. `8 pins`, or `8 pads`, leaves
   those with as many.
@@ -181,6 +182,12 @@ resistor that is `A`, `r`, `Enter` and a click. With nothing typed, the ones tha
 - `⌘Enter`, or a click on the footprint, chooses another one. Only those that fit are listed: as the symbol asks for, and with as
   many pads as it has pins. Untick **Only those that fit** to see all. BoardView remembers it for the next time.
 - A symbol gets the next free reference.
+- Turn and mirror it while it hangs on the pointer. The next one is turned the same way.
+- Where a pin touches another pin, a wire or a label, a ring shows before you click that they will be connected.
+- **Parts with several units**: the next unit that is free is offered, and the list in the bar below has the others and a new part.
+  What isn't placed yet comes first in the dialog, and the details of the part have it under **Not placed**. Click it to place it.
+- **Power symbols** (`P`): only the symbols for a net, such as GND. Type another name under **Net** if there is none for yours. They
+  join everything with that net on every sheet. **Make One for a Single Sheet…** makes one that only joins its own sheet.
 
 ### Make and change symbols
 
