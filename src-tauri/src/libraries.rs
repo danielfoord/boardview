@@ -288,6 +288,7 @@ pub fn run(app: AppHandle) {
     std::thread::spawn(move || {
         if let Some(data) = settings::store(&app) {
             app.state::<Libraries>().index.load(&data);
+            crate::fetch::clean(&data);
         }
     });
 }

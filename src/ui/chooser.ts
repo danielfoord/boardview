@@ -11,6 +11,7 @@ import { dialogOpen } from "./ask.ts";
 import { paste } from "./clipboard.ts";
 import { shown as written } from "../commands.ts";
 import { $, el, log, mac } from "./dom.ts";
+import { offerOfKicads } from "./fetch.ts";
 import { current } from "./layout.ts";
 import { notice } from "./notice.ts";
 import { page, panes, shown, type Tab } from "./shown.ts";
@@ -92,7 +93,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   const ok = button("Place", { class: "primary" }, () => void take());
   /** Which ones are listed, and for which symbol a footprint is looked for. */
   let what = first, symbol: { found: Found; part: Part } | null = null;
-  let known = false, typed = "";
+  let known = false, typed = "", offer: HTMLElement[] = [];
   let all: Found[] = [], at = 0, chosen: { found: Found; part: Part } | null = null, turn = 0, shows = 0;
   /** Those that were chosen here, by symbol. */
   const prints = new Map<string, string>();
@@ -120,12 +121,13 @@ function choose(tab: Tab, pane: Pane, first: What): void {
       ...group(words.trim() || wanted ? found : `All ${found}`, answer.parts, answer.recent.length),
       ...(reading ? [el("p", { class: "muted reading" }, "Reading the libraries. That takes a few seconds, and only the first time…")] : []),
       ...(all.length || reading ? [] : [nothing(!!words.trim(), !!wanted)]),
+      ...offer,
     );
     list.scrollTop = 0;
     mark();
   };
   const nothing = (words: boolean, wanted: boolean) =>
-    el("p", { class: "muted" }, wanted ? "No footprint like that fits. Untick “Only those that fit” to see all." : words ? "There is nothing like that." : "There are no libraries. BoardView uses those of KiCad 10 if that is installed, and the project can have its own: see File ▸ Libraries.");
+    el("p", { class: "muted" }, wanted ? "No footprint like that fits. Untick “Only those that fit” to see all." : words ? "There is nothing like that." : "There are no libraries. The project can have its own: see File ▸ Libraries.");
   const row = (p: Found, n: number) => {
     const r = el("div", { class: "row", role: "option", id: `chooser-${n}`, "aria-selected": "false" }, el("span", { class: "name" }, p.name), el("span", { class: "muted lib" }, p.library), el("span", { class: "muted about" }, p.about));
     r.addEventListener("click", () => {
@@ -248,8 +250,11 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   box.showModal();
   turnTo(first, null);
   // What has changed since is read, and then listed again.
-  void invoke("libraries", { project: tab.path }).catch((e) => (why.textContent = String(e))).then(() => {
+  const read = async () => {
+    await invoke("libraries", { project: tab.path }).catch((e) => (why.textContent = String(e)));
+    offer = await offerOfKicads(() => (search.focus(), void read()));
     known = true;
-    if (box.open && list.querySelector(".reading")) void find(all[at]);
-  });
+    if (box.open && (offer.length || list.querySelector(".reading, .offer"))) void find(all[at]);
+  };
+  void read();
 }

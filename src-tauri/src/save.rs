@@ -487,8 +487,9 @@ mod tests {
 
     #[test]
     fn nothing_else_in_the_app_writes_files() {
-        // The app's own settings, KiCad's locks, and what is kept in case of a crash or for the next start.
-        let may = ["save.rs", "settings.rs", "fills.rs", "lock.rs", "unsaved.rs", "theme.rs", "updates.rs", "index.rs"];
+        // The app's own settings, KiCad's locks, what is kept in case of a crash or for the next start, and KiCad's libraries
+        // in BoardView's folder.
+        let may = ["save.rs", "settings.rs", "fills.rs", "lock.rs", "unsaved.rs", "theme.rs", "updates.rs", "index.rs", "fetch.rs"];
         let writes = ["fs::write", "fs::rename", "fs::copy", "fs::remove", "File::create", "OpenOptions"];
         let files: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap()).collect();
         assert!(files.len() > 10);
