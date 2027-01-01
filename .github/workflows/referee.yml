@@ -1,0 +1,52 @@
+name: Referee
+
+# KiCad judges what BoardView's library writes (scripts/referee.py). It takes a large download, so it only runs for
+# changes to what writes, with a few of KiCad's demos, and with all of them every Monday, or when it is started by hand.
+on:
+  pull_request:
+    paths:
+      - src-tauri/kicad/**
+      - scripts/referee.*
+      - .github/workflows/referee.yml
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: referee-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Both are of the same version.
+  KICAD: kicad/kicad:10.0.9@sha256:a76312572fee46b01e877c387935de542c5715d5c538ae7a6b3557663e92cc10
+  DEMOS: 10.0.9
+
+jobs:
+  referee:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml -p kicad --example referee
+      # Only the demos of KiCad's repository. They aren't part of BoardView, so they aren't in ours.
+      - name: Get KiCad's demos
+        run: |
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$DEMOS" --filter=blob:none --sparse https://gitlab.com/kicad/code/kicad.git "$RUNNER_TEMP/kicad"
+          cd "$RUNNER_TEMP/kicad"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git sparse-checkout set --no-cone /demos/complex_hierarchy/ /demos/multichannel/ /demos/pic_programmer/
+          else
+            git sparse-checkout set --no-cone /demos/
+          fi
+      - name: Ask KiCad
+        run: |
+          docker run --rm --user root --network none -v "$PWD:/boardview:ro" -v "$RUNNER_TEMP/kicad/demos:/demos:ro" -w /boardview "$KICAD" \
+            python3 -I scripts/referee.py src-tauri/target/release/examples/referee kicad-cli examples /demos

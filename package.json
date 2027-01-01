@@ -12,6 +12,7 @@
     "test:unit": "node --test \"src/**/*.test.ts\" \"scripts/*.test.mjs\"",
     "test": "npm run test:unit && cargo test --workspace --manifest-path src-tauri/Cargo.toml",
     "ci": "npm run build && npm test && cargo fmt --all --check --manifest-path src-tauri/Cargo.toml && cargo clippy --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings",
+    "referee": "node scripts/referee.mjs",
     "tauri": "tauri",
     "smoke": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol && node scripts/smoke.mjs src-tauri/target/debug/boardview"
   },
