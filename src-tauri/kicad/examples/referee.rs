@@ -684,6 +684,49 @@ fn rename(settings: &Path, most: usize) {
     println!("{}", serde_json::json!({"names": names, "not": not}));
 }
 
+/// Puts labels of every kind, shape and direction on the first sheet, and as many that were of another kind before. All
+/// labels that were there get another kind too.
+fn labels(settings: &Path) {
+    use kicad::{Label, Reach};
+    const KINDS: [(Reach, &[&str]); 4] = [
+        (Reach::Sheet, &[""]),
+        (Reach::All, &["input", "output", "bidirectional", "tri_state", "passive"]),
+        (Reach::Above, &["input", "output", "bidirectional", "tri_state", "passive"]),
+        (Reach::Class, &["round", "dot", "diamond", "rectangle"]),
+    ];
+    let path = settings.with_extension("kicad_sch");
+    let mut project = Project::default();
+    project.open(&path, File::read(Kind::Sheet, std::fs::read_to_string(&path).unwrap()).unwrap());
+    let is_label = |p: &str| ["label", "global_label", "hierarchical_label", "netclass_flag"].iter().any(|k| p.trim_start()[1..].starts_with(&format!("{k} ")));
+    let id_of = |p: &str| parse(p).unwrap().get("uuid").unwrap().atom(1).unwrap().value().into_owned();
+    let old: Vec<String> = project.file(&path).unwrap().pieces().iter().filter(|p| is_label(p)).map(|p| id_of(p)).collect();
+    let mut count = 0;
+    project
+        .change::<Refused>("Labels", |work| {
+            for (n, id) in old.iter().enumerate() {
+                let was = kicad::label_of(work.files().next().unwrap().1, id)?;
+                let to = KINDS.iter().map(|k| k.0).cycle().skip_while(|k| *k != was.reach).nth(1 + n % 3).unwrap();
+                kicad::set_label(work, &path, id, &Label { reach: to, text: format!("{} a/b", was.text), shape: String::new() })?;
+            }
+            for (from, _) in KINDS {
+                for (to, shapes) in KINDS {
+                    for (n, angle) in shapes.iter().flat_map(|s| [0.0, 90.0, 180.0, 270.0].map(|a| (s, a))) {
+                        count += 1;
+                        let id = format!("{count:08x}-0000-4000-8000-00000000abcd");
+                        let text = kicad::new_label(&Label { reach: from, text: "~{A}/B C".into(), shape: String::new() }, 1.27, &id)?;
+                        let steps = [Step::Turn { about: [0.0, 0.0], by: angle }, Step::Move([25.4 + 12.7 * (count % 30) as f64, 254.0 + 12.7 * (count / 30) as f64])];
+                        act(work, &path, &[Act::Add { pieces: vec![text] }, Act::Place { ids: vec![id.clone()], steps: steps.into() }])?;
+                        kicad::set_label(work, &path, &id, &Label { reach: to, text: format!("N{count}"), shape: n.to_string() })?;
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    std::fs::write(&path, project.file(&path).unwrap().to_string()).unwrap();
+    println!("{}", serde_json::json!([old.len(), count]));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match &*args[1] {
@@ -693,6 +736,7 @@ fn main() {
         "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
         "--anew" => return anew(Path::new(&args[2]), Path::new(&args[3])),
         "--rename" => return rename(Path::new(&args[2]), args[3].parse().unwrap()),
+        "--labels" => return labels(Path::new(&args[2])),
         "--nets" => return say_nets(Path::new(&args[2])),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),
         _ => {}

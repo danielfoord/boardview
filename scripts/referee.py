@@ -515,7 +515,13 @@ def judge_nets(program, cli, project):
                     saved.append(read(path))
                 compare(f"{path.name} with other names", ours, saved[0], text, saved[1])
         others = Counter(why for _, why in said["not"])
-        return f"{len(was)} nets are KiCad's, {len(said['names'])} got other names" + "".join(f"; {n} not: {why}" for why, n in others.most_common(3))
+        # Labels of every kind in the place of every other one.
+        changed, new = does("--labels", settings)
+        ours = read(sheet)
+        run(cli, "sch", "upgrade", "--force", sheet)
+        compare(f"{sheet.name} with other labels", ours, read(sheet))
+        same("with other labels", does("--nets", settings), kicads())
+        return f"{len(was)} nets are KiCad's, {len(said['names'])} got other names, {changed} labels are of another kind and {new} new" + "".join(f"; {n} not: {why}" for why, n in others.most_common(3))
 
 
 # What is in title blocks and on papers, with what has to be written in a special way.
