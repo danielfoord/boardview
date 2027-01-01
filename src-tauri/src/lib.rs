@@ -1,11 +1,14 @@
 mod edit;
 mod fills;
 mod folder;
+mod index;
 mod jobview;
+mod libraries;
 mod link;
 mod lock;
 #[cfg(target_os = "macos")]
 mod menu;
+mod places;
 mod save;
 mod settings;
 mod theme;
@@ -65,6 +68,7 @@ fn remember_project(app: AppHandle, folder: PathBuf, project: PathBuf) {
 fn open_project(watch: State<watch::Watch>, edits: State<edit::Projects>, path: PathBuf) {
     watch.open(&path);
     edits.open(&path);
+    edits.read_libraries(&path, &watch);
 }
 
 #[tauri::command]
@@ -139,6 +143,7 @@ pub fn run() {
         .manage(edit::Projects::default())
         .manage(unsaved::Unsaved::default())
         .manage(jobview::Projects::default())
+        .manage(libraries::Libraries::default())
         .manage(updates::Offer::default())
         .setup(|app| {
             theme::init(app.handle());
@@ -146,6 +151,7 @@ pub fn run() {
             watch::run(app.handle().clone());
             edit::run(app.handle().clone());
             jobview::run(app.handle().clone());
+            libraries::run(app.handle().clone());
             link::run(app.handle());
             Ok(())
         })
@@ -175,6 +181,10 @@ pub fn run() {
             edit::copy,
             edit::set_clipboard,
             edit::prepare_paste,
+            libraries::libraries,
+            libraries::add_library,
+            libraries::new_library,
+            libraries::remove_library,
             edit::undo,
             edit::redo,
             edit::edit_anyway,

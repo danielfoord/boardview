@@ -313,14 +313,14 @@ button.update { color: var(--accent); }
 .floating[hidden] { display: none; }
 .floating label { display: flex; align-items: center; gap: 6px; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.shortcuts { width: min(660px, calc(100vw - 40px)); }
-.shortcuts[open] { display: flex; flex-direction: column; height: min(720px, calc(100vh - 60px)); }
-.shortcuts .bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-.shortcuts .bar input { flex: 1; min-width: 0; }
-.shortcuts .list { flex: 1; min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); }
-.shortcuts h3 { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.shortcuts .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-height: 30px; margin: 0 -8px; padding: 2px 8px; border-radius: 6px; }
-.shortcuts .row:hover { background: var(--hover-soft); }
+.list-dialog { width: min(660px, calc(100vw - 40px)); }
+.list-dialog[open] { display: flex; flex-direction: column; height: min(720px, calc(100vh - 60px)); }
+.list-dialog .bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.list-dialog .bar input { flex: 1; min-width: 0; }
+.list-dialog .list { flex: 1; min-height: 0; margin: 12px -20px 0; padding: 0 20px; overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--line); }
+.list-dialog h3 { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.list-dialog .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-height: 30px; margin: 0 -8px; padding: 2px 8px; border-radius: 6px; }
+.list-dialog .row:hover { background: var(--hover-soft); }
 .shortcuts .row.first { background: var(--on); }
 .shortcuts .name { flex: 1; min-width: 180px; }
 .shortcuts .name.link:hover { color: var(--accent); }
@@ -334,5 +334,15 @@ button.update { color: var(--accent); }
 .shortcuts .add { padding: 0; color: var(--muted); border-radius: 5px; }
 .shortcuts .keys .link { color: var(--accent); }
 .shortcuts .press { color: var(--accent); }
-.shortcuts .why { flex: 1 0 100%; min-height: 0; margin-bottom: 3px; font-size: 12px; text-align: right; }
-.shortcuts .actions { margin-top: 14px; }
+.list-dialog .row .why { flex: 1 0 100%; min-height: 0; margin-bottom: 3px; font-size: 12px; }
+.shortcuts .row .why { text-align: right; }
+.list-dialog .actions { margin-top: 14px; }
+.libraries .row { white-space: nowrap; }
+.libraries .name { flex: 0 0 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.libraries .about { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.libraries .row .why { white-space: pre-line; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.libraries .more form { display: flex; align-items: center; gap: 10px; margin-top: 14px; white-space: nowrap; }
+.libraries .more input:not([type]) { flex: 0 1 180px; min-width: 80px; }
+.libraries .more label:has(input) { display: flex; align-items: center; gap: 5px; }
+.libraries .more input[type="radio"] { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.libraries > .why:empty { display: none; }

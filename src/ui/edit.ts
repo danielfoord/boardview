@@ -41,10 +41,17 @@ let finish = async (): Promise<void> => {};
 export const onOtherEdit = (then: typeof finish): void => void (finish = then);
 export const finished = (): Promise<void> => finish();
 
-async function run(tab: Tab, command: string, args: Record<string, unknown> = {}): Promise<void> {
+const run = async (tab: Tab, command: string, args: Record<string, unknown> = {}): Promise<void> => {
+  const why = await change(tab, command, args);
+  if (why) notice(why, tab);
+};
+
+/** Gives back why it can't be done, or nothing. */
+export async function change(tab: Tab, command: string, args: Record<string, unknown> = {}): Promise<string> {
   if (command !== "act") await finish();
-  return inTurn(tab, async () => {
-    if (!tab.files) return notice("Nothing can be edited until every file of the project can be read.", tab);
+  let why = "";
+  await inTurn(tab, async () => {
+    if (!tab.files) return void (why = "Nothing can be edited until every file of the project can be read.");
     // The changes are to the user's version.
     if (tab.mine) [tab.project, tab.mine] = [tab.mine, null];
     try {
@@ -61,11 +68,12 @@ async function run(tab: Tab, command: string, args: Record<string, unknown> = {}
         log(`${command}: ${done.edits.length} ${done.edits.length === 1 ? "edit" : "edits"}, ${done.status.unsaved.length} unsaved`);
       }
     } catch (e) {
-      notice(String(e), tab);
+      why = String(e);
     }
     showStatus(tab);
     if (tab === shown) showProject();
   });
+  return why;
 }
 
 /** `name` is what it is called, to undo it. */

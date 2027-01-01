@@ -4,6 +4,7 @@ use crate::sexpr::{Fault, Scan, Token, parse};
 use crate::text::Text;
 use std::fmt;
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -14,9 +15,26 @@ pub enum Kind {
     Footprint,
     /// The settings of a project. They are JSON, and one piece.
     Project,
+    /// Where the libraries are.
+    SymbolTable,
+    FootprintTable,
 }
 
 impl Kind {
+    /// By the name of a file. The tables have no ending.
+    pub fn at(path: &Path) -> Option<Self> {
+        match path.file_name()?.to_str()? {
+            "sym-lib-table" => Some(Kind::SymbolTable),
+            "fp-lib-table" => Some(Kind::FootprintTable),
+            _ => Self::of(path.extension()?.to_str()?),
+        }
+    }
+
+    /// A library, or a table of them. None of these belongs to one project alone.
+    pub fn is_library(self) -> bool {
+        matches!(self, Kind::Symbols | Kind::Footprint | Kind::SymbolTable | Kind::FootprintTable)
+    }
+
     /// By the ending of a file's name.
     pub fn of(extension: &str) -> Option<Self> {
         Some(match extension {
@@ -29,13 +47,15 @@ impl Kind {
         })
     }
 
-    fn names(self) -> &'static [&'static str] {
+    pub(crate) fn names(self) -> &'static [&'static str] {
         match self {
             Kind::Board => &["kicad_pcb"],
             Kind::Sheet => &["kicad_sch"],
             Kind::Symbols => &["kicad_symbol_lib"],
             Kind::Footprint => &["footprint", "module"],
             Kind::Project => &[],
+            Kind::SymbolTable => &["sym_lib_table"],
+            Kind::FootprintTable => &["fp_lib_table"],
         }
     }
 
@@ -46,6 +66,7 @@ impl Kind {
             Kind::Sheet => 20260306,
             Kind::Symbols => 20251024,
             Kind::Project => 3,
+            Kind::SymbolTable | Kind::FootprintTable => 7,
         }
     }
 }
@@ -108,8 +129,17 @@ impl File {
         self.kind
     }
 
+    /// For one that is made here: it is in the newest format before it says so.
+    pub(crate) fn made(mut self) -> Self {
+        self.version = self.kind.version();
+        self
+    }
+
     pub fn look_only(&self) -> Option<LookOnly> {
+        // A table has looked the same since KiCad 5.
+        let table = matches!(self.kind, Kind::SymbolTable | Kind::FootprintTable);
         match self.version.cmp(&self.kind.version()) {
+            std::cmp::Ordering::Less if table => None,
             std::cmp::Ordering::Less => Some(LookOnly::Older),
             std::cmp::Ordering::Equal => None,
             std::cmp::Ordering::Greater => Some(LookOnly::Newer),
