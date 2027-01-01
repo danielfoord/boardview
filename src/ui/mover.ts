@@ -13,7 +13,8 @@ import { notice } from "./notice.ts";
 import { onPlaceChange } from "./place.ts";
 import { select } from "./selection.ts";
 import { page, shown, type Tab } from "./shown.ts";
-import { mark } from "./snap.ts";
+import { caption, mark } from "./snap.ts";
+import { warn } from "./wiring.ts";
 
 let onPasting: Desk<Tab, Pane>["pasting"] = () => {};
 /** Called when something is taken up or let go that is to be pasted. */
@@ -40,11 +41,11 @@ onPlaceChange((...all) => void mover.putAt(...all));
 export function paint(pane: Pane, ctx: CanvasRenderingContext2D, pixel: number): void {
   const m = mover.picture(pane);
   if (!m) return;
-  const ink = INK[page.theme], scale = Math.hypot(ctx.getTransform().a, ctx.getTransform().b), way = { scale, pixel: pixel * scale, hidden: hiddenOf(m.doc), theme: page.theme };
+  const ink = INK[page.theme], colour = m.clash.length ? ink.onlyHere : ink.found, scale = Math.hypot(ctx.getTransform().a, ctx.getTransform().b), way = { scale, pixel: pixel * scale, hidden: hiddenOf(m.doc), theme: page.theme };
   for (const l of m.loose) l.paint(ctx, m.by, way);
   if (m.followed) {
     const { lines, added, junctions, shifted } = m.followed;
-    ctx.strokeStyle = ctx.fillStyle = ink.found;
+    ctx.strokeStyle = ctx.fillStyle = colour;
     ctx.lineCap = "round";
     for (const [bus, all] of [[false, [...lines.filter((l) => l.from.kind !== "bus"), ...added.filter((l) => !l.bus)]], [true, [...lines.filter((l) => l.from.kind === "bus"), ...added.filter((l) => l.bus)]]] as const) {
       ctx.lineWidth = Math.max(bus ? 0.3 : 0.15, 2 * pixel);
@@ -57,8 +58,9 @@ export function paint(pane: Pane, ctx: CanvasRenderingContext2D, pixel: number):
   }
   // The pins that are connected where it is now.
   const r = Math.max(0.55, 4 * pixel);
-  ctx.strokeStyle = ink.found;
+  ctx.strokeStyle = colour;
   ctx.lineWidth = Math.max(0.2, 2 * pixel);
   for (const [x, y] of m.touching) ctx.beginPath(), ctx.arc(x, y, r, 0, 2 * Math.PI), ctx.stroke();
   if (m.to) mark(ctx, pixel, m.to);
+  if (m.clash.length) caption(ctx, pixel, m.to?.at ?? [m.grip[0] + m.by[0], m.grip[1] + m.by[1]], warn(m.clash), pane.view.flipped, colour);
 }

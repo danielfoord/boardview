@@ -39,8 +39,9 @@ import { editSelected } from "./symbol-editor.ts";
 import { colourDifference, openRenew } from "./renew.ts";
 import { selectRows } from "./table.ts";
 import { closeTab, cycle } from "./tabs.ts";
-import { back, resize, switchGrid, switchUnit, toggle, use } from "./tools.ts";
+import { back, resize, stopEditing, switchBend, switchGrid, switchUnit, toggle, use } from "./tools.ts";
 import "./versions.ts";
+import { drawer } from "./wiring.ts";
 
 const setTheme = themeButton($("#theme"), () => {
   page.theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -60,6 +61,7 @@ const inField = (command: "undo" | "redo", other: () => void) => () => {
 };
 function setEditing(can: boolean): void {
   page.canEdit = can;
+  stopEditing();
   showStatus();
   showKinds();
   look();
@@ -100,6 +102,9 @@ const pickUp = (wires: boolean) =>
     mover.take(wires, (pane) => pointerThere(pane) ?? pane.over);
   });
 
+/** Whether a sheet shows, to draw on. */
+const onSheet = (): boolean => shown.layout !== "board" && panes.schematic.doc !== null;
+
 /** Opens a field of what is selected, to type another value. */
 const change = (name: string) => () => void (page.canEdit && !typing() && !dialogOpen() && openField(name));
 
@@ -115,7 +120,7 @@ const commands: Record<string, () => void> = {
   save: () => void (page.canEdit && !dialogOpen() && save()),
   page: () => void openPage(),
   libraries: openLibraries,
-  undo: inField("undo", () => void (mover.letGo() || undo())),
+  undo: inField("undo", () => void (mover.letGo() || drawer.back() || undo())),
   redo: inField("redo", redo),
   "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || (shown.layout === "parts" ? selectRows() : selectAll())),
   "select-none": () => void (typing() || dialogOpen() || select([])),
@@ -138,9 +143,14 @@ const commands: Record<string, () => void> = {
   "edit-part": edits(() => (current() === panes.schematic ? editSelected() : editSelectedFootprint())),
   swap: edits(swapSelected),
   renew: () => void (page.canEdit && openRenew()),
-  delete: edits(() => void mover.remove()),
+  delete: edits(() => void (drawer.back() || mover.remove())),
   place: edits(() => openChooser()),
   "place-power": edits(() => openChooser(true)),
+  wire: edits(() => onSheet() && toggle("wire")),
+  "wire-side": edits(() => drawer.switchSide()),
+  "wire-bend": edits(switchBend),
+  "no-connect": edits(() => onSheet() && toggle("no-connect")),
+  "no-connect-unused": edits(() => void drawer.markUnused()),
   duplicate: edits(() => void duplicate()),
   array: edits(() => void duplicateAsArray()),
   "sheet-new": newSheet,
@@ -177,7 +187,7 @@ $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
 $("#save").addEventListener("click", () => commands.save!());
 $("#place").addEventListener("click", () => commands.place!());
-$("#measure").addEventListener("click", () => commands.measure!());
+for (const b of document.querySelectorAll<HTMLElement>("[data-tool-button]")) b.addEventListener("click", () => commands[b.dataset.toolButton!]!());
 $("#shortcuts").addEventListener("click", () => commands.shortcuts!());
 $("#unit").addEventListener("click", () => commands.unit!());
 $("#undo").addEventListener("click", () => commands.undo!());
@@ -205,8 +215,8 @@ function steer(e: KeyboardEvent): boolean {
   if (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input")) return false;
   // They move what is selected, or else the crosshair, and what that holds.
   if (arrow) (!there() && mover.nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);
-  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : mover.putHere();
-  else if (e.key === " ") hand(true);
+  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : drawer.endHere() || mover.putHere();
+  else if (e.key === " " && !e.shiftKey) hand(true);
   else return false;
   return true;
 }

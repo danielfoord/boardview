@@ -21,14 +21,14 @@ export interface Spot {
   bus?: boolean;
 }
 
-type Thing = Line | Spot;
-const isLine = (t: Thing): t is Line => "ends" in t;
+export type Thing = Line | Spot;
+export const isLine = (t: Thing): t is Line => "ends" in t;
 
 /** KiCad's own unit on a sheet, in millimetres. */
 const UNIT = 1e-4;
 const key = ([x, y]: Point) => `${Math.round(x / UNIT)},${Math.round(y / UNIT)}`;
 const tidy = (v: number) => Math.round(v / UNIT) * UNIT;
-const meet = (p: Point, q: Point) => key(p) === key(q);
+export const meet = (p: Point, q: Point): boolean => key(p) === key(q);
 const far = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 
 /** Whether a point is on a line, but not at its ends. */
@@ -189,9 +189,9 @@ interface Link {
 
 /**
  * `to` says where a point goes when it moves. Without `wires` they stay where they are, and there are only junctions to
- * add or to remove.
+ * add or to remove. A short wire that leads nowhere comes along whole, unless its `ends` stay.
  */
-export function follow(before: Wiring, moving: ReadonlySet<Piece>, to: (p: Point) => Point, wires = true): Followed {
+export function follow(before: Wiring, moving: ReadonlySet<Piece>, to: (p: Point) => Point, wires = true, ends = false): Followed {
   const moved = new Set(moving), points = new Map<string, Point>(), goes = (t: Thing) => !!t.from && moved.has(t.from);
   const place = (p: Point): Point => to(p).map(tidy) as Point;
   const byPiece = new Map<Piece, Thing[]>();
@@ -257,7 +257,7 @@ export function follow(before: Wiring, moving: ReadonlySet<Piece>, to: (p: Point
       for (const at of [...points.values()])
         for (const line of before.at(at).ends) {
           if (goes(line)) continue;
-          const all = hangs(line, at) ?? between(line);
+          const all = (ends ? null : hangs(line, at)) ?? between(line);
           for (const piece of all ?? []) moved.add(piece), take(piece), (more = true);
         }
     }
@@ -356,6 +356,28 @@ export function follow(before: Wiring, moving: ReadonlySet<Piece>, to: (p: Point
   return { moved: new Set([...moved].filter((p) => !gone.has(p))), shifted: [...shifted].map(([from, by]) => ({ from, by })), lines, removed, added, junctions, after };
 }
 
+/** Where wires have a corner or a loose end that can be taken hold of. What a pin holds stays with it. */
+export function cornerAt(wiring: Wiring, at: Point, reach: number): Point | null {
+  let best: Point | null = null, least = reach;
+  for (const t of wiring.around([at[0] - reach, at[1] - reach, at[0] + reach, at[1] + reach])) {
+    if (!isLine(t)) continue;
+    for (const e of t.ends) if (far(e, at) < least && !wiring.at(e).spots.some((s) => s.kind === "pin")) [best, least] = [e, far(e, at)];
+  }
+  return best;
+}
+/** A corner goes somewhere else, and the wires that end there with it. */
+export function followCorner(before: Wiring, at: Point, to: (p: Point) => Point): Followed {
+  // As if there were a dot, and that were moved.
+  const held: Piece = { id: "", kind: "junction", locked: false, at, items: [] }, all = copyOf(before), dot = all.add<Spot>({ from: held, at, kind: "junction" });
+  const result = follow(all, new Set([held]), to, true, true), next = to(at).map(tidy) as Point, { after, moved, junctions } = result;
+  all.remove(dot);
+  moved.delete(held);
+  for (const t of after.at(next).spots) if (t.from === held) after.remove(t);
+  const { needed, dots } = dotAt(after, next);
+  if (needed && !dots.length) junctions.push(next), after.add({ from: null, at: next, kind: "junction" });
+  return result;
+}
+
 /** Whether three or more meet at a place, and the dots that are there. */
 function dotAt(all: Wiring, p: Point): { needed: boolean; dots: Spot[] } {
   const { ends, through, spots } = all.at(p), dots = spots.filter((s) => s.kind === "junction"), pins = spots.filter((s) => s.kind === "pin" && s.from?.kind !== "bus_entry").length;
@@ -369,13 +391,25 @@ function dotAt(all: Wiring, p: Point): { needed: boolean; dots: Spot[] } {
 
 /** The dots that are needed once other things are on a sheet too. `to` says where they go. */
 export function dotsFor(before: Wiring, others: { pieces: Iterable<Piece>; to: (p: Point) => Point }[]): Point[] {
-  const after = new Wiring(), added: Thing[] = [], found = new Map<string, Point>();
-  for (const t of before.things) after.add(t);
-  for (const { pieces, to } of others) {
-    const place = (p: Point): Point => to(p).map(tidy) as Point;
-    for (const p of pieces) for (const t of thingsOf(p)) added.push(isLine(t) ? { ...t, ends: [place(t.ends[0]), place(t.ends[1])] as [Point, Point] } : { ...t, at: place(t.at) });
-  }
+  const after = copyOf(before), added = others.flatMap(({ pieces, to }) => placed(pieces, to));
   for (const t of added) after.add(t);
+  return missingDots(after, added);
+}
+
+export function copyOf(wiring: Wiring): Wiring {
+  const copy = new Wiring();
+  for (const t of wiring.things) copy.add(t);
+  return copy;
+}
+/** What is in pieces that are put somewhere. */
+export function placed(pieces: Iterable<Piece>, to: (p: Point) => Point): Thing[] {
+  const place = (p: Point): Point => to(p).map(tidy) as Point;
+  return [...pieces].flatMap(thingsOf).map((t) => (isLine(t) ? { ...t, ends: [place(t.ends[0]), place(t.ends[1])] as [Point, Point] } : { ...t, at: place(t.at) }));
+}
+
+/** The dots that are needed for what was added, and aren't there. */
+export function missingDots(after: Wiring, added: readonly Thing[]): Point[] {
+  const found = new Map<string, Point>();
   for (const t of added) {
     const others = [...after.touching(t)].flatMap((o) => (isLine(o) ? o.ends.filter((e) => isLine(t) && inside(e, t.ends)) : [o.at]));
     for (const p of [...(isLine(t) ? t.ends : [t.at]), ...others]) {
@@ -438,7 +472,7 @@ const upright = ([a, b]: readonly [Point, Point]) => Math.abs(a[0] - b[0]) < UNI
 
 /** The corners of a wire between two places: the first way that touches nothing it isn't connected to, and best nothing at all. */
 function route(after: Wiring, number: Map<Thing, number>, link: Link, waiting: Set<Link>, change: (line: Line, ends: [Point, Point]) => void, touch: (...p: Point[]) => void): Point[] {
-  const { from, to, group, line } = link;
+  const { from, to, group, line } = link, slanted = !!line && !level(line.ends) && !upright(line.ends);
   if (meet(from, to)) return [from];
   /** 0 for one that touches nothing, and more for one that joins what it is connected to anyway, that begins over its own symbol, that is slanted, that lies on its own wires, and for a wrong contact. */
   const cost = (way: Point[], without: Line | null = null): number => {
@@ -457,11 +491,12 @@ function route(after: Wiring, number: Map<Thing, number>, link: Link, waiting: S
       }
       // Those that still have to find their way begin there.
       for (const other of waiting) if (other.group !== group && contact(part, { from: null, at: other.from, kind: "pin" })) return WRONG;
-      if (!level(part.ends) && !upright(part.ends)) worst = Math.max(worst, 3);
+      if (!slanted && !level(part.ends) && !upright(part.ends)) worst = Math.max(worst, 3);
     }
     return worst;
   };
-  if (level([from, to]) || upright([from, to])) {
+  // One that was slanted can stay so.
+  if (slanted || level([from, to]) || upright([from, to])) {
     if (cost([from, to]) === 0) return [from, to];
   }
 

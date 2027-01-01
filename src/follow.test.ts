@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { contacts, follow, type Followed, type Line, type Spot, Wiring, wiringOf } from "./follow.ts";
+import { contacts, cornerAt, follow, followCorner, type Followed, type Line, type Spot, Wiring, wiringOf } from "./follow.ts";
 import { openProject } from "./project.ts";
 import type { Doc, Piece, Point } from "./types.ts";
 
@@ -111,4 +111,66 @@ test("wires that only cross aren't connected, and one that ends on another is", 
   const wire = (id: string, a: Point, b: Point) => ({ id, kind: "wire", locked: false, items: [{ points: [a, b] }] }) as unknown as Piece;
   const there = wiringOf({ pieces: new Map([["a", wire("a", [0, 0], [10, 0])]]) } as unknown as Doc), put = (a: Point, b: Point) => contacts(there, { pieces: [wire("b", a, b)], to: (p) => p }, new Set());
   assert.deepEqual([put([5, -5], [5, 5]), put([5, 0], [5, 5]), put([10, -5], [10, 5]), put([12, -5], [12, 5])], [[], [[5, 0]], [[10, 0]], []]);
+});
+
+test("a corner that is dragged takes its wires along, and nothing else is connected or comes off", () => {
+  const roll = dice(20270102);
+  let tried = 0, landed = 0;
+  for (const doc of docs) {
+    const before = wiringOf(doc), was = connections(before, same), corners = new Map<string, Point>();
+    for (const t of before.things) if (isLine(t)) for (const e of t.ends) { const at = cornerAt(before, e, 0.1); if (at) corners.set(key(at), at); }
+    const all = [...corners.values()];
+    for (let n = 0; all.length && n < 150; n++) {
+      const at = all[roll(all.length)]!, by: Point = [(roll(21) - 10) * 1.27, (roll(21) - 10) * 1.27], to = (p: Point): Point => plain([p[0] + by[0], p[1] + by[1]]);
+      const result = followCorner(before, at, to), back = new Map<string, Point>(), what = `${doc.name}, the corner ${at} by ${by.map((v) => v.toFixed(2))}`;
+      for (const t of before.things) if (!isLine(t) && result.moved.has(t.from!)) back.set(`${t.from!.id} ${key(to(t.at))}`, t.at);
+      for (const { from, by } of result.shifted) back.set(`${from.id} ${key(plain([from.at![0] + by[0], from.at![1] + by[1]]))}`, from.at!);
+      const now = connections(result.after, (p, q) => same(p, back.get(`${p.id} ${key(q)}`) ?? q)), found = compare(was, now), there = before.at(to(at));
+      assert.deepEqual(found.lost, [], what);
+      assert.ok(![...result.moved].some((p) => p.id === ""), "the corner is nothing that the app knows");
+      tried++;
+      if (there.ends.length + there.through.length + there.spots.length) landed++;
+      else assert.deepEqual(found.new, [], what);
+    }
+  }
+  assert.ok(tried >= 100 && landed < tried / 2, `${landed} of ${tried}`);
+});
+
+test("only what no pin holds is a corner", () => {
+  const wire = (id: string, ...points: Point[]) => ({ id, kind: "wire", locked: false, items: [{ points }] }) as unknown as Piece, pin = { id: "U1", kind: "symbol", ref: "U1", locked: false, items: [{ joint: [0, 0] }] } as unknown as Piece;
+  const on = wiringOf({ pieces: new Map([wire("a", [0, 0], [10, 0]), wire("b", [10, 0], [10, 9]), pin].map((p) => [p.id, p])) } as unknown as Doc);
+  assert.deepEqual([cornerAt(on, [10.2, 0.1], 0.5), cornerAt(on, [10, 9.3], 0.5), cornerAt(on, [0.1, 0], 0.5), cornerAt(on, [5, 0], 0.5)], [[10, 0], [10, 9], null, null]);
+});
+
+const wire = (id: string, ...points: Point[]) => ({ id, kind: "wire", locked: false, items: [{ points }] }) as unknown as Piece;
+const wiringWith = (...all: Piece[]) => wiringOf({ pieces: new Map(all.map((p) => [p.id, p])) } as unknown as Doc);
+const dragged = (on: Wiring, at: Point, x: number, y: number) => followCorner(on, at, ([a, b]) => plain([a + x, b + y]));
+/** The wires that are there then, each from left to right. */
+const ways = (after: Wiring) => [...after.things].filter(isLine).map((t) => [...t.ends].sort((p, q) => p[0] - q[0] || p[1] - q[1]).map((p) => plain(p).join()).join(" ")).sort();
+
+test("the far ends stay where they are when a corner is dragged, also those that lead nowhere", () => {
+  const two = wiringWith(wire("a", [0, 0], [10.16, 0]), wire("b", [10.16, 0], [10.16, 10.16]));
+  for (const [x, y] of [[5.08, 0], [0, 5.08], [2.54, -5.08], [-15.24, 2.54]] as const) {
+    const { after, moved } = dragged(two, [10.16, 0], x, y), ends = [...after.things].filter(isLine).flatMap((t) => t.ends.map((p) => plain(p).join()));
+    for (const p of ["0,0", "10.16,10.16", plain([10.16 + x, y]).join()]) assert.ok(ends.includes(p), `${x},${y}: nothing ends at ${p}`);
+    assert.ok(after.joined([0, 0], [10.16, 10.16]) && moved.size === 0);
+  }
+  // A loose end is only pulled out.
+  assert.deepEqual(ways(dragged(two, [0, 0], -5.08, 0).after), ["-5.08,0 10.16,0", "10.16,0 10.16,10.16"]);
+});
+
+test("a wire that was slanted stays so, and one that was straight stays that", () => {
+  const two = wiringWith(wire("a", [0, 0], [10.16, 5.08]), wire("b", [10.16, 5.08], [20.32, 0]));
+  assert.deepEqual(ways(dragged(two, [10.16, 5.08], 0, 2.54).after), ["0,0 10.16,7.62", "10.16,7.62 20.32,0"]);
+  const square = ways(dragged(wiringWith(wire("a", [0, 0], [10.16, 0]), wire("b", [10.16, 0], [10.16, 10.16])), [10.16, 0], 5.08, 2.54).after);
+  assert.ok(square.every((w) => { const [[a, b], [c, d]] = w.split(" ").map((p) => p.split(",").map(Number)) as [Point, Point]; return a === c || b === d; }), square.join(" · "));
+});
+
+test("a corner that is dragged onto another wire gets a dot there, and one that had a dot takes it along", () => {
+  const two = [wire("a", [0, 0], [10, 0]), wire("b", [10, 0], [10, 9])], on = wiringWith(...two, wire("other", [20, -9], [20, 20]));
+  const onto = dragged(on, [10, 0], 10, 2), beside = dragged(on, [10, 0], 5, 2);
+  assert.deepEqual([onto.junctions, beside.junctions], [[[20, 2]], []]);
+  assert.ok(onto.after.joined([20, -9], [10, 9]) && !beside.after.joined([20, -9], [10, 9]));
+  const dot = { id: "dot", kind: "junction", locked: false, at: [10, 0], items: [] } as Piece, three = dragged(wiringWith(...two, wire("c", [10, 0], [14, -3]), dot), [10, 0], 2, 1);
+  assert.deepEqual([three.junctions, three.removed, [...three.moved].map((p) => p.id), three.after.at([12, 1]).ends.length], [[], [], ["dot"], 3]);
 });

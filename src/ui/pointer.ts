@@ -45,10 +45,12 @@ function dropBox(): boolean {
 /** What a drag moves on a board without being selected first. Nobody means to take hold of a zone, or of the edge. */
 const LOOSE = /^(footprint|module|gr_text|gr_text_box|dimension|image|table)$/;
 
-/** Takes hold of what is under the pointer. */
+/** Takes hold of a corner of a wire, or else of what is under the pointer. */
 function grab(pane: Pane, from: Pointer): Drag | null {
   const doc = pane.doc!, chosen = new Set(piecesOf(doc, shown.selection));
   const under = at(doc, from.at, from.tolerance, ways(pane)).filter((s) => s.type !== "net"), [first] = under, [piece] = first ? piecesOf(doc, [first]) : [];
+  const corner = mover.draggingCorner(pane, from, piece);
+  if (corner) return corner;
   if (under.some((s) => piecesOf(doc, [s]).some((p) => chosen.has(p)))) {
     if (shown.selectedIn !== pane) select([...chosen].map(thing), pane);
   } else {

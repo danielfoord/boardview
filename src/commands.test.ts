@@ -26,6 +26,15 @@ test("who knows KiCad's keys can move, turn and delete", () => {
   assert.deepEqual(["Home", "F1", "F2", "F5", "Mod+Y", "Mod+T", "N"].map((k) => does(k, "board")), ["fit", "zoom-in", "zoom-out", "reload", "redo", "array", "grid-finer"]);
 });
 
+test("wires have the keys that KiCad has for them, on a sheet only", () => {
+  for (const choice of [own, kicad]) {
+    const does = (k: string, on: "board" | "schematic") => commandFor(k, on, choice, false)?.id;
+    assert.deepEqual(["W", "/", "Shift+Space", "Q"].map((k) => does(k, "schematic")), ["wire", "wire-side", "wire-bend", "no-connect"]);
+    assert.deepEqual(["W", "/", "Shift+Space", "Q"].map((k) => does(k, "board")), [undefined, undefined, undefined, undefined]);
+  }
+  assert.equal(pressed(key(" ", { shiftKey: true }), true), "Shift+Space");
+});
+
 test("what is pressed is the same on every keyboard", () => {
   const all: [Partial<KeyboardEvent> & { key: string }, string, string][] = [
     [{ key: "r" }, "R", "R"],

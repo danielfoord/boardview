@@ -151,8 +151,9 @@ main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidde
 #doing span:not(:empty) { margin-left: 6px; }
 .status select { height: 19px; padding: 0 2px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
 .status #unit { min-width: 24px; color: var(--accent); }
-body[data-tool="measure"] .pane canvas { cursor: crosshair; }
-button.icon[aria-pressed="true"]#measure { background: var(--on); border-color: var(--on-line); color: var(--on-text); }
+body[data-tool="measure"] .pane canvas, body:is([data-tool="wire"], [data-tool="no-connect"]) #schematic canvas { cursor: crosshair; }
+body:is([data-layout="board"], [data-layout="parts"]) .sheets { display: none; }
+button.icon[data-tool-button][aria-pressed="true"] { background: var(--on); border-color: var(--on-line); color: var(--on-text); }
 .grow { flex: 1; min-width: 0; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .head { display: flex; align-items: center; height: 28px; padding: 0 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); white-space: nowrap; }

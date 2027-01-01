@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { beforeEach, mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Act } from "./acts.ts";
+import { cornerAt, wiringOf } from "./follow.ts";
 import { type Copy, type Desk, type Drawing, Mover, type Next, NUDGED } from "./mover.ts";
 import type { Pointer } from "./pane.ts";
 import { openProject } from "./project.ts";
@@ -99,7 +100,7 @@ class Window implements Desk<string, View> {
   }
 
   /** Something to be pasted, made from a thing of the example. */
-  copy(from: Piece, ref = from.ref, more: Partial<Copy> = {}): Copy {
+  copy(from: Piece, ref: string | undefined = from.ref, more: Partial<Copy> = {}): Copy {
     const own = { ...from, id: `copy of ${ref}`, ref }, text = `${ref} ${this.texts.size}`, doc: Doc = { ...this.pane.doc!, pieces: new Map([[own.id, own]]), parts: [], path: "" };
     this.texts.set(text, doc);
     return { text, doc, steps: [], ...more };
@@ -115,7 +116,8 @@ beforeEach(() => void (open.length = 0));
 async function placing(window = new Window(), from = R, next?: Next) {
   const mover = new Mover(window);
   let n = 10;
-  await mover.hold(window.pane, [window.copy(from, `R${n}`)], null, "Place", next ?? (async () => [window.copy(from, `R${++n}`)]));
+  // What is for a net has no reference.
+  await mover.hold(window.pane, [window.copy(from, from.ref && `R${n}`)], null, "Place", next ?? (async () => [window.copy(from, `R${++n}`)]));
   return { window, mover, click: (x: number, y: number) => mover.putDown(window.pane, at(x, y)), move: (x: number, y: number) => mover.carryTo(window.pane, at(x, y)) };
 }
 
@@ -383,4 +385,42 @@ test("what is typed in the details takes a thing there", async () => {
   assert.deepEqual([now.at, now.angle], [[50.8, C1.at![1]], 90]);
   await mover.putAt(window.pane, [now], { x: 50.8 });
   assert.equal(window.did.length, 1, "it is there already");
+});
+
+test("while something is moved it shows which nets would become one", async () => {
+  const { window, mover, move } = await placing(), vin = jointOf(C1), own = jointOf(R), other = R.items.filter((i) => i.joint).map((i) => i.joint!.map(plain) as Point).find((p) => p.join() !== own.join())!;
+  // A part doesn't make one net of two, whatever its pins are on.
+  move(vin[0] + R.at![0] - own[0], vin[1] + R.at![1] - own[1]);
+  assert.deepEqual([mover.picture(window.pane)!.clash, other.length], [[], 2]);
+  // A supply on the other net does.
+  const gnd = [...sheet.pieces.values()].find((p) => p.kind === "symbol" && !p.ref)!, tip = jointOf(gnd), held = await placing(new Window(), gnd);
+  held.move(vin[0] + gnd.at![0] - tip[0], vin[1] + gnd.at![1] - tip[1]);
+  const on = held.mover.picture(held.window.pane)!.clash;
+  assert.deepEqual(on, ["GND", "VIN"]);
+  held.move(30.48, 165.1);
+  assert.deepEqual(held.mover.picture(held.window.pane)!.clash, []);
+});
+
+test("a corner of a wire can be dragged, and is one edit", async () => {
+  const window = new Window(), mover = new Mover(window), { pane } = window, wiring = wiringOf(sheet), wires = [...sheet.pieces.values()].filter((p) => p.kind === "wire");
+  const [corner, wire] = wires.flatMap((w) => w.items[0]!.points!.map((p) => [cornerAt(wiring, p, 0.1), w] as const)).find(([p]) => p && wiring.at(p).ends.length === 2)! as [Point, Piece];
+  const hold = (p: Point, first?: Piece) => mover.draggingCorner(pane, at(...p), first);
+  hold(corner, wire)!.cancel();
+  assert.deepEqual([window.did, mover.holds()], [[], false]);
+  const drag = hold(corner, wire)!;
+  assert.equal(window.says, "Move a Corner");
+  drag.end(at(corner[0] + 2.54, corner[1] + 2.54)), await soon();
+  assert.deepEqual([window.did.length, window.did[0]!.name, mover.holds()], [1, "Move a Corner", false]);
+  assert.ok(window.did[0]!.acts.every((a) => !("place" in a)) && window.did[0]!.acts.some((a) => "points" in a));
+
+  pane.doc = sheet;
+  // What lies over it is meant, and so is all that is selected.
+  const other = wires.find((w) => !wiring.at(corner).ends.some((l) => l.from === w))!;
+  assert.deepEqual([hold(corner, C1), hold(corner), hold(jointOf(C1), wire)], [null, null, null]);
+  window.select([thing(wire), thing(other)], pane);
+  assert.equal(hold(corner, wire), null);
+  window.select([thing(other)], pane);
+  hold(corner, wire)!.cancel();
+  const onBoard = new Window(board);
+  assert.equal(new Mover(onBoard).draggingCorner(onBoard.pane, at(0, 0), wire), null);
 });

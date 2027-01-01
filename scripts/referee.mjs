@@ -1,7 +1,9 @@
 // Has KiCad judge what BoardView's library writes: `npm run referee`, or `npm run referee -- <folder>...` for other
 // projects than the examples. It needs KiCad 10, and changes none of the projects. The work is in referee.py.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
@@ -15,7 +17,8 @@ const [python, cli] = {
 function run(command, ...args) {
   const { status, error } = spawnSync(command, args, { cwd: repo, stdio: "inherit" });
   if (error) console.error(`${command}: ${error.message}`);
-  if (status !== 0) process.exit(status ?? 1);
+  if (status !== 0) process.exitCode = status ?? 1;
+  return status === 0;
 }
 
 const version = spawnSync(cli, ["version"], { encoding: "utf8" }).stdout?.trim();
@@ -25,5 +28,10 @@ if (!version?.startsWith("10.")) {
 }
 const folders = process.argv.slice(2);
 for (const folder of folders) if (!existsSync(folder)) throw new Error(`There is no ${folder}`);
-run("cargo", "build", "--locked", "--release", "--manifest-path", "src-tauri/Cargo.toml", "-p", "kicad", "--example", "referee");
-run(python, "-I", "scripts/referee.py", `src-tauri/target/release/examples/referee${process.platform === "win32" ? ".exe" : ""}`, cli, ...(folders.length ? folders : ["examples"]));
+const built = run("cargo", "build", "--locked", "--release", "--manifest-path", "src-tauri/Cargo.toml", "-p", "kicad", "--example", "referee");
+const program = `src-tauri/target/release/examples/referee${process.platform === "win32" ? ".exe" : ""}`, judge = (...what) => run(python, "-I", "scripts/referee.py", program, cli, ...what);
+if (built && judge(...(folders.length ? folders : ["examples"])) && !folders.length) {
+  const wires = mkdtempSync(join(tmpdir(), "boardview-wires-"));
+  if (run(process.execPath, "scripts/wires.mjs", program, wires)) judge("--wires", wires);
+  rmSync(wires, { recursive: true, force: true });
+}

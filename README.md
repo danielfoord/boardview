@@ -91,7 +91,7 @@ by KiCad's name for it too, and click it to do it. Click a shortcut there to cha
 another command has it already, BoardView says which, and you choose. Cut, copy, paste, `Esc`, `Enter`, `Space` and the arrow keys
 always do the same.
 
-The status bar says what the pointer does now: select, measure, or what is being moved or pasted.
+The status bar says what the pointer does now: select, measure, draw wires, or what is being moved or pasted.
 
 ### Select
 
@@ -138,6 +138,23 @@ own place in the file that goes to the grid.
 
 Once something of copper has moved, the zones no longer fit what is around them. The status bar says so until they are filled
 again, for now in KiCad. Tracks don't follow a part yet.
+
+### Draw wires
+
+`W`, or the wire in the toolbar, draws wires on a sheet until you press `Esc`:
+
+- Click where a wire begins and where it turns. It ends with one click on a pin, a label or another wire. Anywhere else, click twice
+  or press `Enter`. You can also drag from one place to the other.
+- It leaves a pin the way the pin points. `/` puts the corner on the other side, and `⇧Space` goes from right angles to slanted
+  wires and to any angle.
+- `⌫` or `⌘Z` takes back the last corner, and `Esc` the whole wire.
+- A dot appears where three ends meet, or where a wire goes over a pin or the end of another one, and goes once it isn't needed. Two
+  wires that only cross have no dot, and aren't connected.
+- Drag a wire, its corner or its loose end to move it. What it is connected to stays connected.
+- If two nets with names of their own would become one, it turns red and says which, before you click or let go.
+
+`Q` marks pins that stay open. Click a pin, or a mark to take it away. **Place ▸ No-Connect Marks on All Unused Pins** marks those of
+the selected parts at once. A pin that gets a wire loses its mark.
 
 ### Copy and paste
 
@@ -251,7 +268,7 @@ board at once. **Add a Field…** gives a part a new one.
   get their new name on the board when you update it from the schematic in KiCad.
 - `⌘E` changes [what its symbol looks like](#make-and-change-symbols), or on the board [its footprint](#make-and-change-footprints).
 - Another footprint that you type is only set in the schematic. [Swap it](#update-parts-and-swap-them) on the board to change both.
-- No wires, tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+- No labels, buses, tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 **Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
 `⇧`, type, and press `Enter`. `⌘` adds one or takes it out. Click a name of a column to sort by it, and type into **Filter** to only
@@ -310,7 +327,7 @@ file, and what it names but isn't there is said. macOS only, and only once the a
 
 ## What isn't there
 
-- Drawing wires, routing, rule checks and 3D. KiCad does those.
+- Labels and buses, routing, rule checks and 3D. KiCad does those.
 - MCP.
 - Pictures other than PNG, JPEG and GIF, and very large ones. It says so where there is one.
 - Barcodes on a board. They stay in the file, and move with the part that they are in.

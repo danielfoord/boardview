@@ -27,7 +27,7 @@ export function showStatus(tab = shown): void {
   switched.setAttribute("aria-label", "Editing");
   switched.title = page.canEdit ? "Editing is on. Click to only look." : "You can only look. Click to edit.";
   $("#history").hidden = !page.canEdit;
-  $("#place").hidden = !page.canEdit;
+  for (const b of document.querySelectorAll<HTMLElement>(".edits")) b.hidden = !page.canEdit;
   $("#unfilled").hidden = !unfilled.length;
   $("#changed").hidden = !changed.length;
   $("#changed span").textContent = `Another program has changed ${listed(changed.map(fileName))}, and you have changes that aren't saved. Look at both, and choose the one to go on with.`;
