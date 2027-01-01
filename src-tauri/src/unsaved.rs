@@ -171,6 +171,28 @@ mod tests {
         unsaved.keep(all, |_| vec![("/lamp/lamp.kicad_pro".into(), state, record)]).unwrap();
     }
 
+    /// What is left behind, once it is as much as expected. A program that another test starts has a copy of every lock for a
+    /// moment, until it runs, so a folder can look used although nobody has it any more.
+    fn left(unsaved: &Unsaved, all: &Path, many: usize) -> Vec<(PathBuf, Record)> {
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let found = unsaved.left(all);
+            if found.len() == many || std::time::Instant::now() > until {
+                return found;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn gone(all: &Path) -> bool {
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while fs::read_dir(all).unwrap().count() > 0 && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+            assert!(Unsaved::default().left(all).is_empty());
+        }
+        fs::read_dir(all).unwrap().count() == 0
+    }
+
     #[test]
     fn what_a_crash_leaves_behind_is_found_but_not_what_is_still_in_use() {
         let (all, now) = (all("crash"), SystemTime::now());
@@ -181,32 +203,32 @@ mod tests {
         assert_eq!((one.left(&all), two.left(&all)), (vec![], vec![]));
         // It ends without a chance to do anything: the system lets go of the lock.
         drop(one);
-        let left = two.left(&all);
-        assert_eq!(left.iter().map(|(_, r)| r).collect::<Vec<_>>(), [&first]);
+        let found = left(&two, &all, 1);
+        assert_eq!(found.iter().map(|(_, r)| r).collect::<Vec<_>>(), [&first]);
         // The next one has changes too, and crashes later.
         let second = record("/lamp/lamp.kicad_pro", now + Duration::from_secs(5), "later");
         keep(&two, &all, 1, Some(second.clone()));
         drop(two);
         let three = Unsaved::default();
-        assert_eq!(three.left(&all).into_iter().map(|(_, r)| r).collect::<Vec<_>>(), [second, first]);
-        for (path, _) in three.left(&all) {
+        assert_eq!(left(&three, &all, 2).into_iter().map(|(_, r)| r).collect::<Vec<_>>(), [second, first]);
+        for (path, _) in left(&three, &all, 2) {
             remove(&path);
         }
         assert!(three.left(&all).is_empty());
-        assert_eq!(fs::read_dir(&all).unwrap().count(), 0, "the empty folders go too");
+        assert!(gone(&all), "the empty folders go too");
         fs::remove_dir_all(all).unwrap();
     }
 
     #[test]
     fn nothing_is_left_once_it_is_saved_or_the_app_ends_well() {
         let (all, now) = (all("end"), SystemTime::now());
-        let left = || Unsaved::default().left(&all).len();
+        let count = |many| left(&Unsaved::default(), &all, many).len();
         for well in [|u: &Unsaved, all: &Path| keep(u, all, 2, None), |u: &Unsaved, _: &Path| u.forget(Path::new("/lamp/lamp.kicad_pro"), || ()), |u: &Unsaved, _: &Path| u.end()] {
             let app = Unsaved::default();
             keep(&app, &all, 1, Some(record("/lamp/lamp.kicad_pro", now, "after")));
             well(&app, &all);
             drop(app);
-            assert_eq!(left(), 0);
+            assert_eq!(count(0), 0);
         }
         // It is asked only about what has changed since.
         let app = Unsaved::default();
@@ -217,7 +239,7 @@ mod tests {
         })
         .unwrap();
         drop(app);
-        assert_eq!(left(), 1);
+        assert_eq!(count(1), 1);
         fs::remove_dir_all(all).unwrap();
     }
 
@@ -231,13 +253,12 @@ mod tests {
         fs::write(&strange, "{\"project\": 12}").unwrap();
         drop(app);
         let age = |path: &Path| fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(SystemTime::now() - LONG - EVERY).unwrap();
-        assert_eq!(Unsaved::default().left(&all).len(), 1);
+        assert_eq!(left(&Unsaved::default(), &all, 1).len(), 1);
         age(&good);
-        assert!(Unsaved::default().left(&all).is_empty());
+        assert!(left(&Unsaved::default(), &all, 0).is_empty());
         assert!(!good.exists() && strange.exists());
         age(&strange);
-        assert!(Unsaved::default().left(&all).is_empty());
-        assert!(!home.exists());
+        assert!(gone(&all));
         fs::remove_dir_all(all).unwrap();
     }
 }
