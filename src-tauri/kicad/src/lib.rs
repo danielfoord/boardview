@@ -7,14 +7,18 @@
 //!
 //! It knows no window and no Tauri, and it doesn't touch the disk: it gets text and gives text.
 
+mod edit;
 mod field;
 mod file;
 mod layout;
+mod project;
 mod sexpr;
 mod text;
 
+pub use edit::{part_fields, set_part_field};
 pub use field::{fields, set_field};
 pub use file::{File, Kind, LookOnly};
 pub use layout::{number, quote, tidy};
+pub use project::{Change, Edit, Project, Refused, Work};
 pub use sexpr::{Atom, Fault, List, Node, parse};
 pub use text::Text;

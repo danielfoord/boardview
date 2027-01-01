@@ -1,11 +1,22 @@
 //! The menu bar on macOS. The page gets the id of an item that is chosen.
 
-use crate::theme;
+use crate::{edit, theme};
 use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem as P, Submenu, WINDOW_SUBMENU_ID};
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
-/// The only item that isn't for the page.
-pub const CLOSE_WINDOW: &str = "close-window";
+/// The items that aren't for the page.
+const CLOSE_WINDOW: &str = "close-window";
+const QUIT: &str = "quit";
+
+pub struct Undo(MenuItem<Wry>, MenuItem<Wry>);
+
+/// Undo and Redo with the names of the changes they are about. In a text field they are about what was typed.
+#[tauri::command]
+pub fn show_undo(items: State<Undo>, undo: Option<String>, redo: Option<String>) {
+    for (item, label, name) in [(&items.0, "Undo", undo), (&items.1, "Redo", redo)] {
+        let _ = item.set_text(name.map_or(label.into(), |n| format!("{label} {}", n.replace('&', "&&"))));
+    }
+}
 
 pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let name = app.package_info().name.clone();
@@ -17,12 +28,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     };
     let item = |id: &str, label: &str, keys: Option<&str>| MenuItem::with_id(app, id, label, true, keys);
     let line = || P::separator(app);
+    let (undo, redo) = (item("undo", "Undo", Some("CmdOrCtrl+Z"))?, item("redo", "Redo", Some("Shift+CmdOrCtrl+Z"))?);
+    app.manage(Undo(undo.clone(), redo.clone()));
     Menu::with_items(
         app,
         &[
             &Submenu::with_items(
                 app,
-                name,
+                &name,
                 true,
                 &[
                     &P::about(app, None, Some(about))?,
@@ -33,7 +46,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &P::hide(app, None)?,
                     &P::hide_others(app, None)?,
                     &line()?,
-                    &P::quit(app, None)?,
+                    // The system's own would end the app without a question.
+                    &item(QUIT, &format!("Quit {name}"), Some("CmdOrCtrl+Q"))?,
                 ],
             )?,
             &Submenu::with_items(
@@ -53,8 +67,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 "Edit",
                 true,
                 &[
-                    &P::undo(app, None)?,
-                    &P::redo(app, None)?,
+                    &undo,
+                    &redo,
                     &line()?,
                     &P::cut(app, None)?,
                     &P::copy(app, None)?,
@@ -90,10 +104,19 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 }
 
 pub fn chosen(app: &AppHandle, event: MenuEvent) {
-    let id = event.id().0.as_str();
-    if id != CLOSE_WINDOW {
-        let _ = app.emit("menu", id);
-    } else if let Some(window) = app.get_webview_window("main") {
-        let _ = window.close();
+    match event.id().0.as_str() {
+        CLOSE_WINDOW => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.close();
+            }
+        }
+        QUIT => {
+            if edit::may_close(app) {
+                app.exit(0);
+            }
+        }
+        id => {
+            let _ = app.emit("menu", id);
+        }
     }
 }

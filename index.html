@@ -20,6 +20,10 @@
         <span><b>Board</b>View</span>
       </div>
       <button id="open" title="Open a folder with KiCad projects (⌘O)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5V19h18V8.5h-9L10 6z"/></svg>Open Folder…</button>
+      <div class="group" id="history" role="group" aria-label="Changes" hidden>
+        <button id="undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/></svg></button>
+        <button id="redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3"/></svg></button>
+      </div>
       <div class="group" id="layout" role="group" aria-label="What is shown">
         <button data-layout="board" title="Board (⌘1)">Board</button>
         <button data-layout="schematic" title="Schematic (⌘2)">Schematic</button>

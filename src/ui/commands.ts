@@ -1,16 +1,20 @@
 // The menu, the buttons and the keyboard.
 
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Pane } from "../pane.ts";
 import { themeButton } from "../theme.ts";
 import { offerUpdates } from "../updates.ts";
-import { $ } from "./dom.ts";
+import { dialogOpen } from "./ask.ts";
+import { $, mac } from "./dom.ts";
+import { redo, undo } from "./edit.ts";
 import { field } from "./finder.ts";
 import { choose, openFolder } from "./folder.ts";
 import { look, showLayers } from "./layers.ts";
 import { flip, showLayout } from "./layout.ts";
 import { select } from "./selection.ts";
 import { type Layout, page, panes, shown } from "./shown.ts";
+import { showStatus } from "./status.ts";
 import { closeTab, cycle } from "./tabs.ts";
 
 let used: Pane = panes.board;
@@ -25,14 +29,25 @@ const setTheme = themeButton($("#theme"), () => {
   look();
 });
 const checkForUpdates = offerUpdates("BoardView", $(".finder"), "Installing closes every tab but the one in front.");
-/** Such as the one for updates: the tabs are behind it. */
-const dialogOpen = () => document.querySelector("dialog[open]") !== null;
+
+/** In a text field, undoing is about what was typed there. */
+const typing = () => document.activeElement?.matches("input:not([type=checkbox])") ?? false;
+const inField = (command: "undo" | "redo", other: () => void) => () => {
+  if (typing()) document.execCommand(command);
+  else if (page.canEdit && !dialogOpen()) other();
+};
+void invoke<boolean>("can_edit").then((can) => {
+  page.canEdit = can;
+  showStatus();
+});
 
 const commands: Record<string, () => void> = {
   updates: () => void checkForUpdates(),
   open: () => void choose(),
   reload: () => shown.folder && void openFolder(shown.folder.path),
-  "close-tab": () => dialogOpen() || closeTab(shown),
+  "close-tab": () => void (dialogOpen() || closeTab(shown)),
+  undo: inField("undo", undo),
+  redo: inField("redo", redo),
   find: () => field.focus(),
   "show-board": () => showLayout("board"),
   "show-schematic": () => showLayout("schematic"),
@@ -50,12 +65,13 @@ $("#open").addEventListener("click", () => commands.open!());
 $("#empty .primary").addEventListener("click", () => commands.open!());
 $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
+$("#undo").addEventListener("click", undo);
+$("#redo").addEventListener("click", redo);
 for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEventListener("click", () => showLayout(b.dataset.layout as Layout));
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
 
 // On macOS the menu has these.
-const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
-const mac = navigator.platform.startsWith("Mac");
+const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", z: "undo", y: "redo", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
 
@@ -68,8 +84,9 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (mac || !e.ctrlKey || e.altKey) return;
-  const command = e.shiftKey && e.key.toLowerCase() === "f" ? "flip" : KEYS[e.key.toLowerCase()];
-  if (!command) return;
+  const key = e.key.toLowerCase(), command = (e.shiftKey && { f: "flip", z: "redo" }[key]) || KEYS[key];
+  // A text field has its own undo.
+  if (!command || (/do$/.test(command) && typing())) return;
   e.preventDefault();
   commands[command]!();
 });

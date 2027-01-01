@@ -80,6 +80,8 @@ export interface Part extends Box {
   footprint?: string;
   /** Where it is in the schematic: the ids of the sheets and the symbol. */
   symbolId?: string;
+  /** Its own id in its file. A sheet that is used twice has two parts with the same one. */
+  uuid?: string;
   pads: Item[];
   properties: [name: string, value: string][];
   side: string;

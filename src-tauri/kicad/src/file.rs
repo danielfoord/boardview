@@ -126,6 +126,11 @@ impl File {
         self.pieces.splice(at, with).collect()
     }
 
+    /// Whether both have the same text. Quick for what is still the text that was read.
+    pub fn same(&self, other: &Self) -> bool {
+        (&self.head, &self.pieces, &self.tail) == (&other.head, &other.pieces, &other.tail)
+    }
+
     /// The whole text, in parts.
     pub fn parts(&self) -> impl Iterator<Item = &str> {
         std::iter::once(&*self.head).chain(self.pieces.iter().map(|p| &**p)).chain(std::iter::once(&*self.tail))

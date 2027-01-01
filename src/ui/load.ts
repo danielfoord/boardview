@@ -3,13 +3,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { chosen } from "../link.ts";
-import { openProject, type Project } from "../project.ts";
+import { Files, openProject, type Project } from "../project.ts";
 import { $, el, log } from "./dom.ts";
 import { look, showLayers } from "./layers.ts";
 import { showLayout } from "./layout.ts";
 import { notice } from "./notice.ts";
 import { all, drawDetail, put, select, showSheet } from "./selection.ts";
-import { panes, shown, type Tab, tabs } from "./shown.ts";
+import { inTurn, panes, shown, type Status, type Tab, tabs } from "./shown.ts";
+import { showStatus } from "./status.ts";
 
 function about({ name, board, sheets }: Project): string {
   const count = (n: number, one: string) => `${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
@@ -41,25 +42,36 @@ export function showProject(): void {
   if (project && shown.link) follow();
 }
 
-/** A tab that isn't in front is loaded too, and shows it when it is its turn. */
-export async function load(tab: Tab): Promise<void> {
-  const mine = ++tab.turn, before = tab.project;
+/** A tab that isn't in front is loaded too, and shows it when it is its turn. Changes that aren't saved stay. */
+export function load(tab: Tab): Promise<void> {
+  const mine = ++tab.turn;
   tab.el.setAttribute("aria-busy", "true");
+  return inTurn(tab, () => read(tab, mine));
+}
+
+async function read(tab: Tab, mine: number): Promise<void> {
+  if (mine !== tab.turn) return;
+  const before = tab.project;
   await invoke("open_project", { path: tab.path });
-  const next = await openProject(tab.path, (path) => invoke<ArrayBuffer>("read_file", { project: tab.path, path }));
+  const files = new Files((path) => invoke<ArrayBuffer>("read_file", { project: tab.path, path }));
+  const next = await openProject(tab.path, files);
   if (mine !== tab.turn) return;
   tab.el.removeAttribute("aria-busy");
   const problems = next.problems.join("; ");
   if (before && next.problems.length > before.problems.length) {
-    // A file that can't be read, half saved for one, leaves the drawings as they were.
+    // A file that can't be read, half saved for one, leaves the drawings as they were. They no longer go with the files.
+    tab.files = null;
     notice(next.problems.join("\n"), tab);
     log(`not shown: ${problems}`);
   } else {
     // What was said while it loaded, such as why a link can't be opened, is still said.
     notice([...next.problems, ...(!before && tab.notice ? [tab.notice] : [])].join("\n"), tab);
     tab.project = next;
+    tab.files = files;
     log(`${tab === shown ? "showing" : "loaded behind another tab:"} ${about(next)}${problems && ` · problems: ${problems}`}`);
   }
+  tab.status = await invoke<Status>("edit_status", { project: tab.path });
+  showStatus(tab);
   if (tab === shown) showProject();
 }
 

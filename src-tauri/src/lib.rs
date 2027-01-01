@@ -1,3 +1,4 @@
+mod edit;
 mod folder;
 mod jobview;
 mod link;
@@ -12,7 +13,7 @@ use serde::Serialize;
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use tauri::ipc::Response;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 
 /// An opened folder, as the page gets it.
 #[derive(Serialize)]
@@ -57,21 +58,37 @@ fn remember_project(app: AppHandle, folder: PathBuf, project: PathBuf) {
 
 /// Call before reading a project's files, also when they are read again: the app looks for changes of those.
 #[tauri::command]
-fn open_project(watch: State<watch::Watch>, path: PathBuf) {
+fn open_project(watch: State<watch::Watch>, edits: State<edit::Projects>, path: PathBuf) {
     watch.open(&path);
+    edits.open(&path);
 }
 
 #[tauri::command]
-fn close_project(watch: State<watch::Watch>, path: PathBuf) {
+fn close_project(watch: State<watch::Watch>, edits: State<edit::Projects>, path: PathBuf) {
     watch.close(&path);
+    edits.close(&path);
 }
 
-/// A file of an open project. It is looked at for changes from now on.
+/// A file of an open project, with the changes that aren't saved. It is looked at for changes from now on.
 #[tauri::command(async)]
-fn read_file(watch: State<watch::Watch>, project: PathBuf, path: PathBuf) -> Result<Response, String> {
+fn read_file(watch: State<watch::Watch>, edits: State<edit::Projects>, project: PathBuf, path: PathBuf) -> Result<Response, String> {
     folder::check(&path)?;
     watch.read(&project, &path);
-    std::fs::read(&path).map(Response::new).map_err(|e| e.to_string())
+    if let Some(text) = edits.changed(&project, &path) {
+        return Ok(Response::new(text.into_bytes()));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    edits.read(&project, &path, &bytes);
+    Ok(Response::new(bytes))
+}
+
+/// Installing ends in a restart.
+#[tauri::command]
+async fn install_update(app: AppHandle, offer: State<'_, updates::Offer>, edits: State<'_, edit::Projects>) -> Result<(), String> {
+    if edits.any_unsaved() {
+        return Err("There are changes that aren't saved. Save or undo them first.".into());
+    }
+    updates::install_update(app, offer).await
 }
 
 /// The page reports what it shows and what went wrong. It has no console that anyone sees.
@@ -104,6 +121,7 @@ pub fn run() {
         .manage(link::Links::default())
         .plugin(tauri_plugin_dialog::init())
         .manage(watch::Watch::default())
+        .manage(edit::Projects::default())
         .manage(jobview::Projects::default())
         .manage(updates::Offer::default())
         .setup(|app| {
@@ -128,10 +146,27 @@ pub fn run() {
             updates::about_updates,
             updates::set_auto_update,
             updates::check_update,
-            updates::install_update,
+            install_update,
+            edit::can_edit,
+            edit::edit_status,
+            edit::part_fields,
+            edit::set_part_field,
+            edit::undo,
+            edit::redo,
+            edit::close_anyway,
+            #[cfg(target_os = "macos")]
+            menu::show_undo,
             settings::recent_folders,
             settings::clear_recent_folders
         ]);
+
+    let builder = builder.on_window_event(|window, event| {
+        if let WindowEvent::CloseRequested { api, .. } = event
+            && !edit::may_close(window.app_handle())
+        {
+            api.prevent_close();
+        }
+    });
 
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::create).on_menu_event(menu::chosen);
