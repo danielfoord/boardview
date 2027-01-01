@@ -180,13 +180,19 @@ main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidde
 .layers label { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 12px; }
 .layers label:hover { background: var(--hover-soft); }
 .layers input { margin: 0; padding: 0; }
+/* Over the end of the name, and only there while it is wanted. */
+.layers label { position: relative; }
+.layers button.link { position: absolute; right: 8px; width: auto; padding: 0 4px; color: var(--accent); background: var(--bg); font-size: 11.5px; opacity: 0; }
+.layers label:hover button.link, .layers button.link:focus-visible { opacity: 1; }
 .layers i { flex: none; width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--swatch-line); }
 
 /* ------------------------------------------------------------ the drawings */
 
 .pane { position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; }
 .pane canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-.pane canvas.moving { cursor: grabbing; }
+.pane canvas:focus-visible { outline: none; }
+body.hand .pane canvas { cursor: grab; }
+.pane canvas.moving, body.hand .pane canvas.moving { cursor: grabbing; }
 .pane .none, .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--muted); background: var(--bg); text-align: center; padding: 20px; }
 
 /* ---------------------------------------------------------- the start card */
@@ -238,6 +244,7 @@ button.value:hover { background: var(--hover); border-color: var(--hover-line); 
 .pins { padding: 0 12px; }
 .pins li { display: flex; gap: 12px; min-height: 22px; align-items: center; }
 .pins li > :first-child { flex: 0 0 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
+ul.plain li > :first-child { flex: auto; color: var(--accent); }
 div.pins { padding-bottom: 10px; }
 .pins button.link { color: var(--accent); overflow-wrap: anywhere; }
 

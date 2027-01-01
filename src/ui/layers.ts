@@ -36,10 +36,12 @@ export function showLayers(): void {
   );
 }
 
+/** The layers that don't show. */
+export const hiddenOf = (doc: Doc | null): Set<string> => new Set(!doc || doc.schematic ? [] : layersOf(doc).filter((l) => !isOn(l)));
+
 /** Has both drawings follow the settings. */
 export function look(): void {
-  const board = shown.project?.board;
-  const hidden = new Set(board ? layersOf(board).filter((l) => !isOn(l)) : []);
-  panes.board.set({ hidden, selection: shown.selection, theme: page.theme });
-  panes.schematic.set({ hidden: new Set(), selection: shown.selection, theme: page.theme });
+  const { selection, selectedIn } = shown, net = selection.some((s) => s.type === "net");
+  // Where something was clicked to edit it, what is around it has to be seen as well.
+  for (const pane of Object.values(panes)) pane.set({ hidden: hiddenOf(pane.doc), selection, dim: net || !page.canEdit || pane !== selectedIn, theme: page.theme });
 }

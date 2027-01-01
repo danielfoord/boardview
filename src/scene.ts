@@ -4,7 +4,9 @@
 import { INK, layerColour, type Theme } from "./colours.ts";
 import { lettering, writeText } from "./kiviewer/draw.js";
 import { contours, rad } from "./kiviewer/model.js";
+import type { Box4 } from "./outline.ts";
 import { unpacked } from "./picture.ts";
+import { piecesOf } from "./select.ts";
 import type { Box, Doc, Item, Selection } from "./types.ts";
 
 /** Items drawn in one go. Lengths are in millimetres. */
@@ -26,7 +28,6 @@ interface Batch {
   text?: Item;
   picture?: Item;
 }
-type Box4 = [left: number, top: number, right: number, bottom: number];
 
 export interface View {
   /** The point in the middle of the picture, and pixels for each millimetre. */
@@ -34,6 +35,14 @@ export interface View {
   y: number;
   scale: number;
   flipped: boolean;
+}
+
+export interface Look {
+  hidden: ReadonlySet<string>;
+  selection: Selection;
+  /** Has everything else go back behind what is selected. */
+  dim: boolean;
+  theme: Theme;
 }
 
 /** Areas across the longer side. */
@@ -212,14 +221,16 @@ export class Scene {
   private selected(of: Selection, flipped: boolean): Batch[] {
     if (this.found?.of !== of || this.found.flipped !== flipped) {
       const all = new Batches(this.doc, flipped);
-      for (const { type, key } of [of, ...(of.also ?? [])]) if (type !== "sheet") for (const i of this.doc.items) if (i[type] === key) all.add(i, true);
+      const nets = new Set(of.filter((s) => s.type === "net").map((s) => s.key)), items = new Set(piecesOf(this.doc, of).flatMap((p) => p.items));
+      if (nets.size) for (const i of this.doc.items) if (i.net && nets.has(i.net)) items.add(i);
+      for (const i of items) all.add(i, true);
       this.found = { of, flipped, batches: all.done(), box: null };
     }
     return this.found.batches;
   }
 
   /** `width` and `height` are the picture's, in pixels. `pixel` is the size of a point of the screen in them. */
-  paint(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, hidden: ReadonlySet<string>, selection: Selection | null, theme: Theme): void {
+  paint(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, { hidden, selection, dim, theme }: Look): void {
     const { doc } = this, ink = INK[theme], { x, y, scale, flipped } = view;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
@@ -233,8 +244,7 @@ export class Scene {
       ctx.fill(this.board, "evenodd");
     }
     const w = width / 2 / scale, h = height / 2 / scale, seen: Box4 = [x - w, y - h, x + w, y + h];
-    const block = selection?.type === "sheet" ? doc.blocks?.find((b) => b.uuid === selection.key) : undefined;
-    const found = selection && !block ? this.selected(selection, flipped) : [];
+    const found = this.selected(selection, flipped), picked = new Set(selection.length ? piecesOf(doc, selection).map((p) => p.id) : []);
     const colour = (name: string) => (name in ink ? String(ink[name as keyof typeof ink]) : name.startsWith("#") ? name : layerColour(name, theme));
     const draw = (batches: Batch[], dim: number) => {
       for (const b of batches) {
@@ -262,20 +272,16 @@ export class Scene {
       }
       ctx.setLineDash([]);
     };
-    draw(this.batches(flipped), found.length ? ink.dim : 1);
+    draw(this.batches(flipped), found.length && dim ? ink.dim : 1);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = ink.sheet;
+    for (const b of doc.blocks ?? []) if (picked.has(b.uuid)) ctx.fillRect(b.x, b.y, b.w, b.h);
     draw(found, 1);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = ink.found;
-    if (block) {
-      ctx.fillStyle = ink.sheet;
-      ctx.fillRect(block.x, block.y, block.w, block.h);
-      ctx.lineWidth = (2 * pixel) / scale;
-      ctx.strokeRect(block.x, block.y, block.w, block.h);
-    }
-    const refs = new Set(selection ? [selection, ...(selection.also ?? [])].filter((s) => s.type === "ref").map((s) => s.key) : []);
-    if (refs.size) {
+    if (picked.size) {
+      ctx.strokeStyle = ink.found;
       ctx.lineWidth = (1.5 * pixel) / scale;
-      for (const p of doc.parts) if (refs.has(p.ref)) ctx.strokeRect(p.x - p.w / 2 - 0.6, p.y - p.h / 2 - 0.6, p.w + 1.2, p.h + 1.2);
+      for (const p of doc.parts) if (picked.has(p.uuid!)) ctx.strokeRect(p.x - p.w / 2 - 0.6, p.y - p.h / 2 - 0.6, p.w + 1.2, p.h + 1.2);
     }
   }
 }

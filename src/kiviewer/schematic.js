@@ -5,6 +5,7 @@ import {
   arc,
   bounds,
   closed,
+  eachPiece,
   finish,
   path,
   rect,
@@ -729,12 +730,12 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
   );
   const anchors = [],
     wires = [];
-  for (const n of root.slice(1)) {
+  eachPiece(root, doc, (n) => {
     const k = n[0],
       at = xy(n);
     if (k === "wire" || k === "bus") {
       const p = pts(n);
-      if (!p.length) continue;
+      if (!p.length) return;
       const bus = k === "bus";
       const line = path(
         p,
@@ -785,7 +786,7 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
       items.push(path([at, end], "Wires", width, { busEntry: true }));
     } else if (k === "junction") {
       const size = +val(n, "diameter") || rules.junction;
-      if (!size) continue;
+      if (!size) return;
       const dot = path(arc(at, size / 2), "Wires", 0.1, {
         fill: true,
         solid: true,
@@ -801,9 +802,8 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
       const symbol = symbolItems(n, part, anchors);
       items.push(...symbol.items);
       if (symbol.part) doc.parts.push(symbol.part);
-    } else if (Array.isArray(n))
-      items.push(...drawing(n, (p) => p, { layer: "Drawings" }));
-  }
+    } else items.push(...drawing(n, (p) => p, { layer: "Drawings" }));
+  });
   connectSchematic(doc, wires, anchors);
   return finish(doc);
 }

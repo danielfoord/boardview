@@ -15,7 +15,8 @@ const pad = (ref: string, num: string) => part(board!, ref).pads.find((p) => p.n
 /** From the corner of the board. */
 const spot = (x: number, y: number): Point => [100 + x, 60 + y];
 const NONE = new Set<string>();
-const keys = (doc: Doc, q: Point, hidden: ReadonlySet<string> = NONE, flipped = false) => at(doc, q, hidden, 0.2, flipped).map((s) => s.key);
+/** What has a name. The pieces themselves are in select.test.ts. */
+const keys = (doc: Doc, q: Point, hidden: ReadonlySet<string> = NONE, flipped = false) => at(doc, q, 0.2, { hidden, flipped }).filter((s) => s.type !== "item").map((s) => s.key);
 
 test("everything is read", () => {
   assert.deepEqual(problems, []);
@@ -87,7 +88,7 @@ test("a part is found before the tracks over it, and those by clicking again", (
 test("on a sheet a wire, a symbol and a sheet are found", () => {
   assert.deepEqual(keys(sheets[0]!, [110, 38.1]), ["/Left/GATE"]);
   assert.equal(keys(sheets[2]!, [76.2, 39.37])[0], "R2");
-  assert.deepEqual(at(sheets[0]!, [150, 70], NONE, 0.2, false), [{ type: "sheet", key: sheets[0]!.blocks![1]!.uuid }]);
+  assert.deepEqual(at(sheets[0]!, [150, 70], 0.2, { hidden: NONE }), [{ type: "item", key: sheets[0]!.blocks![1]!.uuid }]);
 });
 
 test("files that are missing or damaged are named, and the rest is shown", async () => {

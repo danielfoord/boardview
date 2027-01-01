@@ -1,8 +1,8 @@
 // Finds parts and nets by what is typed.
-import type { Doc, Selection } from "./types.ts";
+import type { Doc, Selected } from "./types.ts";
 
 export interface Found {
-  of: Selection;
+  of: Selected;
   name: string;
   about: string;
 }

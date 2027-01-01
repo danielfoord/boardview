@@ -4,6 +4,7 @@ import { schematic } from "./schematic.js";
 import {
   arc,
   closed,
+  eachPiece,
   sheet,
   finish,
   pad,
@@ -348,7 +349,7 @@ function pcb(root, name) {
       (v !== "0" ? v : "")
     );
   };
-  for (let n of root.slice(1)) {
+  eachPiece(root, doc, (n) => {
     let l = layer(n),
       k = n[0],
       w = +val(n, "width"),
@@ -408,7 +409,7 @@ function pcb(root, name) {
       if (shape) items.push(shape);
     }
     others(n, (p) => p, 0, {});
-    if (k !== "footprint" && k !== "module") continue;
+    if (k !== "footprint" && k !== "module") return;
     const [x, y] = xy(n),
       ang = angle(n),
       p = props(n),
@@ -520,7 +521,7 @@ function pcb(root, name) {
       properties: propertyList(n),
       side: l,
     });
-  }
+  });
   return finish(doc);
 }
 // `root` is a parsed file.

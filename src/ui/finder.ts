@@ -44,7 +44,7 @@ function take(n: number): void {
   if (!f) return;
   closeResults();
   field.blur();
-  select(f.of);
+  select([f.of]);
 }
 field.addEventListener("input", find);
 
