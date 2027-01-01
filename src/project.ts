@@ -130,6 +130,12 @@ export function readPasted(text: string, on: Doc, { rules }: Project): Doc {
   return readDesign(parse(text.trim()), on.name, rules as never, on.path) as unknown as Doc;
 }
 
+/** A symbol or a footprint from a library, as a drawing of its own. */
+export function readPart(text: string, { rules }: Project): Doc {
+  const root = /^\s*\(footprint\s/.test(text) ? "kicad_pcb" : "kicad_sch";
+  return readDesign(parse(`(${root} ${text.trim()})`), "", rules as never, "") as unknown as Doc;
+}
+
 export async function openProject(path: string, from: Read | Files): Promise<Project> {
   path = slashes(path);
   const files = from instanceof Files ? from : new Files(from), text = (file: string) => files.text(file);

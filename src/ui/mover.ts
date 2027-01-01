@@ -51,6 +51,7 @@ interface Moving {
   loose: Loose[];
   /** It isn't on the drawing yet. `pieces` are those of the first. */
   copies: Copy[] | null;
+  verb: "Paste" | "Place";
   /** What the picture is without. */
   taken: ReadonlySet<Piece>;
   /** Puts it down a moment after the last arrow key. */
@@ -95,7 +96,7 @@ function moving(pane?: Pane): Moving | null {
 export const holds = (pane?: Pane): boolean => moving(pane) !== null;
 
 /** Called when something is taken up or let go that is to be pasted. */
-let onPasting: (pieces: ReadonlySet<Piece> | null) => void = () => {};
+let onPasting: (pieces: ReadonlySet<Piece> | null, verb?: Moving["verb"]) => void = () => {};
 export const onPastingChange = (then: typeof onPasting): void => void (onPasting = then);
 
 function drop(): void {
@@ -129,7 +130,7 @@ function begin(pane: Pane, pieces: Piece[], wires: boolean, at: Pointer | null):
   document.body.classList.add("carries");
   return (now = {
     tab: shown, pane, doc, pieces: set, grip, off: at ? minus(at.at, grip) : [0, 0], steps: [], by: [0, 0], to: null, wires: wires && doc.schematic,
-    wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: [new Loose(doc, set, [], pane.view.flipped)], copies: null, taken: new Set(), later: 0, done: null,
+    wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: [new Loose(doc, set, [], pane.view.flipped)], copies: null, verb: "Paste", taken: new Set(), later: 0, done: null,
   });
 }
 
@@ -184,7 +185,7 @@ function putCopies(m: Moving, copies: Copy[], steps: Step[]): Promise<void> {
   const all = copies.map((c) => ({ text: c.text, steps: [...c.steps, ...steps] })), before = new Set(m.doc.pieces.keys());
   const dots = m.wiring ? dotsFor(m.wiring, copies.map((c, n) => ({ pieces: c.doc.pieces.values(), to: through(all[n]!.steps) }))) : [];
   const acts: Act[] = [...all.map((paste) => ({ paste })), ...(dots.length ? [{ add: { pieces: dots.map(junction) } }] : [])];
-  const done = act(m.tab, `Paste ${called([...m.pieces])}${copies.length > 1 ? `, ${copies.length} times` : ""}`, m.doc.file, acts);
+  const done = act(m.tab, `${m.verb} ${called([...m.pieces])}${copies.length > 1 ? `, ${copies.length} times` : ""}`, m.doc.file, acts);
   return (m.done = done.finally(() => {
     if (m === now) drop();
     const { doc } = m.pane;
@@ -193,14 +194,14 @@ function putCopies(m: Moving, copies: Copy[], steps: Step[]): Promise<void> {
 }
 
 /** Has copies hang on the pointer, until a click puts them down. */
-export async function hold(pane: Pane, copies: Copy[], at: Pointer | null): Promise<void> {
+export async function hold(pane: Pane, copies: Copy[], at: Pointer | null, verb: Moving["verb"] = "Paste"): Promise<void> {
   await settle();
   const of = copies[0]!.doc, pieces = [...of.pieces.values()], only = pieces.length === 1 ? pieces[0]!.at : undefined, about = middle(of, pieces);
   const grip = only ?? anchorAt(of, about, Infinity)?.at ?? about, { x, y } = pane.view;
-  const m = (now = { ...begin(pane, pieces, false, null), copies, grip, off: [0, 0] });
+  const m = (now = { ...begin(pane, pieces, false, null), copies, verb, grip, off: [0, 0] });
   m.loose = looseOf(m, pieces);
-  onPasting(m.pieces);
-  doing(`Paste ${called(pieces)}`, "Click or Enter puts it down, Esc lets go of it");
+  onPasting(m.pieces, verb);
+  doing(`${verb} ${called(pieces)}`, "Click or Enter puts it down, Esc lets go of it");
   if (at) return carry(m, at);
   m.by = minus(onGrid([x, y], gridOf(m.doc)), grip);
   show(m);

@@ -151,6 +151,19 @@ again, for now in KiCad. Tracks don't follow a part yet.
 
 A footprint that gets another reference is no longer tied to a symbol in the schematic.
 
+### Place parts
+
+`A` (or the chip with a plus in the toolbar) finds a symbol in all libraries, or a footprint if the board is in front. Type a few
+letters, go through what is found with `↓` and `↑`, and press `Enter`: it hangs on the pointer, and a click puts it down. For a
+resistor that is `A`, `r`, `Enter` and a click. With nothing typed, the ones that you placed last come first.
+
+- It looks in the name, the description, the keywords and the fields, and the best match comes first. `8 pins`, or `8 pads`, leaves
+  those with as many.
+- The symbol and its footprint are shown beside the list, with the datasheet's link.
+- `⌘Enter`, or a click on the footprint, chooses another one. Only those that fit are listed: as the symbol asks for, and with as
+  many pads as it has pins. Untick **Only those that fit** to see all. BoardView remembers it for the next time.
+- A symbol gets the next free reference.
+
 ### Edit
 
 Click a value in the details to change it: the reference, the value, the footprint or any other field of a part, its side of the
@@ -161,7 +174,7 @@ board at once. **Add a Field…** gives a part a new one.
 - A reference that is taken, or can't be one, is said beside the field. Nets that KiCad named after a pin, such as `Net-(R1-Pad1)`,
   get their new name on the board when you update it from the schematic in KiCad.
 - Another footprint is only set in the schematic. The board keeps its own until it is updated from there, for now in KiCad.
-- Nothing can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+- No wires, tracks or shapes can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 **Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
 `⇧`, type, and press `Enter`. `⌘` adds one or takes it out. Click a name of a column to sort by it, and type into **Filter** to only
@@ -216,7 +229,7 @@ file, and what it names but isn't there is said. macOS only, and only once the a
 
 ## What isn't there
 
-- Drawing, placing and routing, rule checks, 3D and measuring. KiCad does those.
+- Drawing wires, routing, rule checks and 3D. KiCad does those.
 - MCP.
 - Pictures other than PNG and JPEG, and very large ones. It says so where there is one.
 - Sums in cells of tables (`@{…}`), and tables and boxes with text inside a symbol.
@@ -242,8 +255,8 @@ devbox run changelog    # what the next release will say
 - `src-tauri/kicad/` is the library that edits KiCad's files, with undo, keeping every byte that wasn't edited. It knows no disk and no window.
 - `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes them.
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
-- `src-tauri/src/libraries.rs` lists the libraries of a project, `places.rs` knows where KiCad has them, and `index.rs` keeps what is in them
-  for the next start.
+- `src-tauri/src/libraries.rs` lists the libraries of a project, `places.rs` knows where KiCad has them, `index.rs` keeps what is in them
+  for the next start, and `find.rs` searches it. `src-tauri/kicad/src/part.rs` takes a part out of one, as KiCad places it.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
   a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only

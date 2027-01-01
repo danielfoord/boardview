@@ -1,12 +1,13 @@
 //! What is in each library, read once and kept for the next start. KiCad's libraries are more than 15,000 files of 400 MB.
 
+use crate::find::Words;
 use kicad::{File, Footprint, Kind, Symbol};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 /// Goes up when something else is read from the files. What an older BoardView has kept is read anew then.
@@ -57,12 +58,19 @@ pub struct Library {
     pub contents: Contents,
     /// What of it can't be read, and why.
     pub problems: Vec<String>,
+    /// Made when something is searched for the first time.
+    #[serde(skip)]
+    words: OnceLock<Vec<Words>>,
 }
 
 impl Library {
     /// One that isn't kept.
     pub fn of(contents: Contents) -> Self {
-        Library { stamp: 0, contents, problems: vec![] }
+        Library { stamp: 0, contents, problems: vec![], words: OnceLock::new() }
+    }
+
+    pub fn words(&self) -> &[Words] {
+        self.words.get_or_init(|| Words::of(&self.contents))
     }
 }
 
@@ -82,7 +90,7 @@ pub struct Index {
 }
 
 /// The files of a library with what tells their versions apart: one, or those in a folder.
-fn files(path: &Path, what: What) -> std::io::Result<Vec<(PathBuf, u64, Option<SystemTime>)>> {
+pub fn files(path: &Path, what: What) -> std::io::Result<Vec<(PathBuf, u64, Option<SystemTime>)>> {
     let meta = std::fs::metadata(path)?;
     if !meta.is_dir() {
         return Ok(vec![(path.into(), meta.len(), meta.modified().ok())]);
@@ -102,7 +110,7 @@ fn files(path: &Path, what: What) -> std::io::Result<Vec<(PathBuf, u64, Option<S
     Ok(all)
 }
 
-fn stamp(files: &[(PathBuf, u64, Option<SystemTime>)]) -> u64 {
+pub fn stamp(files: &[(PathBuf, u64, Option<SystemTime>)]) -> u64 {
     let mut hash = DefaultHasher::new();
     files.hash(&mut hash);
     hash.finish()
@@ -178,11 +186,7 @@ impl Index {
         let parts = each(&work, |(_, path, what, _)| read(path, *what));
         let mut libraries: Vec<Library> = found
             .iter()
-            .map(|(_, what, files)| Library {
-                stamp: stamp(files),
-                contents: if *what == What::Symbols { Contents::Symbols(vec![]) } else { Contents::Footprints(vec![]) },
-                problems: vec![],
-            })
+            .map(|(_, what, files)| Library { stamp: stamp(files), ..Library::of(if *what == What::Symbols { Contents::Symbols(vec![]) } else { Contents::Footprints(vec![]) }) })
             .collect();
         for ((n, path, ..), part) in work.iter().zip(parts) {
             let library = &mut libraries[*n];

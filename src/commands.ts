@@ -32,6 +32,7 @@ export const COMMANDS: readonly Command[] = [
   file("previous-tab", "Previous Tab", ["Ctrl+Shift+Tab", "Shift+Mod+["]),
   edit("undo", "Undo", ["Mod+Z"]),
   edit("redo", "Redo", ["Shift+Mod+Z", "Mod+Y"]),
+  edit("place", "Place a Part…", ["A"], { also: "add symbol footprint library" }),
   edit("duplicate", "Duplicate", ["Mod+D"]),
   edit("array", "Duplicate as Array…", [], { kicad: ["Mod+T"], also: "create array" }),
   edit("select-all", "Select All", ["Mod+A"]),

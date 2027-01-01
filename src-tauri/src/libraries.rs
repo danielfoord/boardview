@@ -2,6 +2,7 @@
 //! They are found as KiCad finds them, through its tables. Nothing here writes: changes are saved with the project.
 
 use crate::edit::{Done, Not, Projects};
+use crate::find::{self, Found, Wanted};
 use crate::index::{Contents, Index, Library, What, unreadable};
 use crate::places::Places;
 use crate::settings;
@@ -14,15 +15,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+/// Files of libraries that are kept in memory.
+const KEPT: usize = 4;
 /// A table can name another one, and that another.
 const DEEPEST: usize = 5;
 
 #[derive(Default)]
 pub struct Libraries {
     pub index: Index,
+    /// Somebody is at it, and takes what is `next` too.
+    busy: AtomicBool,
+    /// There are some that aren't in the index yet.
     reading: AtomicBool,
     /// What was asked for while it read.
     next: Mutex<HashSet<(PathBuf, What)>>,
+    /// The files that symbols were taken from last. The largest has 15 MB.
+    files: Mutex<Vec<(PathBuf, u64, File)>>,
 }
 
 /// The files of a project's libraries that are open, with the changes that aren't saved.
@@ -46,6 +54,24 @@ pub struct Listed {
     /// How many it has, once it was read.
     pub count: Option<usize>,
     pub problems: Vec<String>,
+}
+
+#[cfg(test)]
+impl Listed {
+    pub fn of(name: &str, group: &str, what: What) -> Self {
+        Listed {
+            name: name.into(),
+            what,
+            about: String::new(),
+            uri: String::new(),
+            path: None,
+            table: PathBuf::new(),
+            group: group.into(),
+            mine: false,
+            count: None,
+            problems: vec![],
+        }
+    }
 }
 
 pub fn places(app: &AppHandle) -> Places {
@@ -180,7 +206,8 @@ impl Libraries {
         if changed.is_empty() && !new {
             return read;
         }
-        let mut library = read.map_or_else(|| Library::of(Contents::Footprints(vec![])), |l| Library::clone(&l));
+        let mut library = Library::of(read.as_ref().map_or_else(|| Contents::Footprints(vec![]), |l| l.contents.clone()));
+        library.problems = read.map_or_else(Vec::new, |l| l.problems.clone());
         if let Contents::Footprints(all) = &mut library.contents {
             for (path, file) in changed {
                 let name = crate::folder::name_of(path);
@@ -192,12 +219,44 @@ impl Libraries {
         Some(Arc::new(library))
     }
 
+    /// Every library that can be read, with what is in it.
+    fn all(&self, places: &Places, project: &Path, what: What, open: &OpenFiles) -> Vec<(Listed, Arc<Library>)> {
+        listed(places, project, what, open).into_iter().filter_map(|l| self.contents(&l, open).map(|library| (l, library))).collect()
+    }
+
+    /// The files of a library of symbols, with the changes that aren't saved.
+    fn symbol_files(&self, path: &Path, open: &OpenFiles) -> Result<Vec<File>, String> {
+        if let Some(file) = open.get(path) {
+            return Ok(vec![file.clone()]);
+        }
+        let all = crate::index::files(path, What::Symbols).map_err(|e| unreadable(path, &e))?;
+        let mut kept = self.files.lock().unwrap();
+        all.iter()
+            .map(|one| {
+                let stamp = crate::index::stamp(std::slice::from_ref(one));
+                if let Some(n) = kept.iter().position(|(p, s, _)| *p == one.0 && *s == stamp) {
+                    return Ok(kept[n].2.clone());
+                }
+                let text = std::fs::read_to_string(&one.0).map_err(|e| unreadable(&one.0, &e))?;
+                let file = File::read(Kind::Symbols, text).map_err(|e| format!("{} can't be read: {e}", one.0.display()))?;
+                kept.retain(|(p, ..)| *p != one.0);
+                kept.insert(0, (one.0.clone(), stamp, file.clone()));
+                kept.truncate(KEPT.max(all.len()));
+                Ok(file)
+            })
+            .collect()
+    }
+
     /// Reads those that are new or have changed, while the page goes on. It is told when that is done.
     fn read_later(app: &AppHandle, wanted: Vec<(PathBuf, What)>) {
         let it = app.state::<Libraries>();
-        it.next.lock().unwrap().extend(wanted);
-        if it.reading.swap(true, Ordering::AcqRel) {
-            return;
+        {
+            let mut next = it.next.lock().unwrap();
+            next.extend(wanted);
+            it.reading.store(true, Ordering::Release);
+            if it.busy.swap(true, Ordering::AcqRel) {
+                return;
+            }
         }
         let app = app.clone();
         std::thread::spawn(move || {
@@ -208,6 +267,7 @@ impl Libraries {
                     let from = std::time::Instant::now();
                     let count = it.index.read(&now);
                     eprintln!("[boardview] read {count} libraries in {:.1} s", from.elapsed().as_secs_f64());
+                    it.reading.store(!it.next.lock().unwrap().is_empty(), Ordering::Release);
                     let _ = app.emit("libraries-read", ());
                     if let Some(Err(e)) = settings::store(&app).map(|d| it.index.keep(&d)) {
                         eprintln!("[boardview] error: can't keep what is in the libraries: {e}");
@@ -215,7 +275,7 @@ impl Libraries {
                 }
                 let next = it.next.lock().unwrap();
                 if next.is_empty() {
-                    it.reading.store(false, Ordering::Release);
+                    it.busy.store(false, Ordering::Release);
                     return;
                 }
             }
@@ -318,6 +378,152 @@ pub fn remove_library(watch: State<Watch>, projects: State<Projects>, project: P
         return Err(Refused::NotOpen(table).into());
     }
     projects.change_libraries(&project, &watch, std::slice::from_ref(&table), &format!("Remove Library {name}"), |work| kicad::remove_row(work, &table, &name))
+}
+
+/// Searches all symbols or footprints. `wanted` leaves only those that fit a symbol. Without words the ones that were used last are first.
+#[tauri::command(async)]
+pub fn find_parts(app: AppHandle, libraries: State<Libraries>, projects: State<Projects>, project: PathBuf, what: What, words: String, wanted: Option<Wanted>) -> Answer {
+    let (places, open) = (places(&app), projects.libraries(&project));
+    let all = libraries.all(&places, &project, what, &open);
+    let recent = if words.trim().is_empty() && wanted.is_none() { recent(&settings::parts(&app), what, &all) } else { vec![] };
+    Answer { result: find::find(&all, &words, wanted.as_ref(), MOST), recent, reading: libraries.reading.load(Ordering::Acquire) }
+}
+
+/// As many as anybody looks through.
+const MOST: usize = 100;
+
+#[derive(Serialize)]
+pub struct Answer {
+    #[serde(flatten)]
+    result: find::Result,
+    recent: Vec<Used>,
+    /// There can be more in a moment.
+    reading: bool,
+}
+
+/// One that was placed before, with the footprint that it got.
+#[derive(Serialize)]
+pub struct Used {
+    #[serde(flatten)]
+    part: Found,
+    footprint: String,
+}
+
+fn recent(used: &[settings::Part], what: What, all: &[(Listed, Arc<Library>)]) -> Vec<Used> {
+    let find = |p: &settings::Part| {
+        let (listed, library) = all.iter().find(|(l, _)| l.name == p.library)?;
+        let n = match &library.contents {
+            Contents::Symbols(all) => all.iter().position(|s| s.name == p.name),
+            Contents::Footprints(all) => all.iter().position(|f| f.name == p.name),
+        }?;
+        Some(Used { part: find::found(&listed.name, &library.contents, n), footprint: p.footprint.clone() })
+    };
+    used.iter().filter(|p| p.symbol == (what == What::Symbols)).filter_map(find).collect()
+}
+
+/// A part with all that is known about it, and as text to paste.
+#[derive(Serialize)]
+pub struct Part {
+    text: String,
+    about: String,
+    keywords: String,
+    datasheet: String,
+    footprint: String,
+    filters: Vec<String>,
+    /// Or pads.
+    pins: usize,
+    units: usize,
+    fields: Vec<(String, String)>,
+}
+
+/// Takes a part out of its library. `footprint` is the one that a symbol is to have.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+pub fn part(
+    app: AppHandle,
+    libraries: State<Libraries>,
+    projects: State<Projects>,
+    project: PathBuf,
+    what: What,
+    library: String,
+    name: String,
+    footprint: Option<String>,
+) -> Result<Part, String> {
+    let (places, open) = (places(&app), projects.libraries(&project));
+    libraries.part(&places, &project, &open, what, (&library, &name), footprint)
+}
+
+impl Libraries {
+    fn part(&self, places: &Places, project: &Path, open: &OpenFiles, what: What, (library, name): (&str, &str), footprint: Option<String>) -> Result<Part, String> {
+        let all = listed(places, project, what, open);
+        let it = all.iter().find(|l| l.name == library).ok_or_else(|| format!("There is no library {library}."))?;
+        let path = it.path.as_ref().ok_or_else(|| it.problems.join("\n"))?;
+        let missing = || format!("There is no {name} in {library}.");
+        match what {
+            What::Symbols => {
+                let files = self.symbol_files(path, open)?;
+                let whole = kicad::whole_symbol(&files.iter().collect::<Vec<_>>(), name).map_err(|e| e.to_string())?;
+                let it = kicad::symbols([&File::read(Kind::Symbols, format!("(kicad_symbol_lib {})", &*whole)).map_err(|e| e.to_string())?]).pop().ok_or_else(missing)?;
+                let set = footprint.into_iter().map(|f| ("Footprint".to_string(), f)).collect::<HashMap<_, _>>();
+                let text = kicad::symbol_to_place(&whole, library, 1, &set).map_err(|e| e.to_string())?;
+                let footprint = set.into_values().next().unwrap_or(it.footprint);
+                Ok(Part {
+                    text,
+                    about: it.about,
+                    keywords: it.keywords,
+                    datasheet: it.datasheet,
+                    footprint,
+                    filters: it.filters,
+                    pins: it.pins,
+                    units: it.units,
+                    fields: it.fields,
+                })
+            }
+            What::Footprints => {
+                // The name is that of a file, and only that.
+                if name.contains(['/', '\\']) {
+                    return Err(missing());
+                }
+                let file = path.join(format!("{name}.kicad_mod"));
+                let text = match open.get(&file) {
+                    Some(f) => f.to_string(),
+                    None => std::fs::read_to_string(&file).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { unreadable(&file, &e) })?,
+                };
+                let it = kicad::footprint(name, &text).map_err(|e| e.to_string())?;
+                let text = kicad::footprint_to_place(&text, library, name).map_err(|e| e.to_string())?;
+                Ok(Part { text, about: it.about, keywords: it.tags, datasheet: String::new(), footprint: String::new(), filters: vec![], pins: it.pads, units: 1, fields: vec![] })
+            }
+        }
+    }
+}
+
+/// Remembers that a part was placed.
+#[tauri::command(async)]
+pub fn part_used(app: AppHandle, what: What, library: String, name: String, footprint: String) -> Result<(), String> {
+    settings::used(&app, settings::Part { symbol: what == What::Symbols, library, name, footprint })
+}
+
+/// Only pages of the web: a library can say anything.
+fn is_page(link: &str) -> bool {
+    let rest = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://"));
+    rest.is_some_and(|r| !r.is_empty() && !r.starts_with('-')) && !link.contains(|c: char| c.is_whitespace() || c.is_control() || "\"'<>\\^`{|}".contains(c))
+}
+
+/// Opens a datasheet in the browser.
+#[tauri::command(async)]
+pub fn open_link(link: String) -> Result<(), String> {
+    if !is_page(&link) {
+        return Err(format!("{link} isn't a page that can be opened."));
+    }
+    let (program, before): (_, &[&str]) = if cfg!(target_os = "macos") {
+        ("open", &[])
+    } else if cfg!(windows) {
+        ("rundll32", &["url.dll,FileProtocolHandler"])
+    } else {
+        ("xdg-open", &[])
+    };
+    let done = std::process::Command::new(program).args(before).arg(&link).output();
+    if done.is_ok_and(|o| o.status.success()) { Ok(()) } else { Err(format!("The browser can't be opened. The page is {link}")) }
 }
 
 /// The folders for libraries of footprints that a table of the project names and that aren't there yet.
@@ -434,6 +640,30 @@ mod tests {
         assert_eq!((written.len(), result), (2, Ok(())));
         assert!(std::fs::read_to_string(desk.dir.join("lamp/sym-lib-table")).unwrap().contains("(uri \"${KIPRJMOD}/parts.kicad_sym\")"));
         std::fs::remove_dir_all(&desk.dir).unwrap();
+    }
+
+    #[test]
+    fn a_part_is_taken_out_of_its_library_with_the_footprint_that_was_chosen() {
+        let desk = desk("part");
+        let part = |what, name: (&str, &str), footprint: Option<&str>| desk.libraries.part(&desk.places, &desk.project, &OpenFiles::new(), what, name, footprint.map(Into::into));
+        let r = part(What::Symbols, ("Device", "R"), None).unwrap();
+        assert!(r.text.contains("(lib_id \"Device:R\")") && r.footprint.is_empty());
+        assert_eq!(part(What::Footprints, ("R", "R_0805"), None).unwrap().text.trim(), "(footprint \"R:R_0805\")");
+        let why = |what, name| part(what, name, None).err().unwrap();
+        assert_eq!(why(What::Symbols, ("Device", "X")), "There is no symbol X in the library.");
+        assert_eq!(why(What::Footprints, ("R", "../R.pretty/R_0805")), "There is no ../R.pretty/R_0805 in R.");
+        assert_eq!(why(What::Footprints, ("Nobody", "R")), "There is no library Nobody.");
+        std::fs::remove_dir_all(&desk.dir).unwrap();
+    }
+
+    #[test]
+    fn only_pages_of_the_web_are_opened() {
+        for good in ["https://www.ti.com/lit/ds/symlink/lm358.pdf?ts=1&ref=2", "http://x/a%20b#c"] {
+            assert!(is_page(good), "{good}");
+        }
+        for bad in ["file:///etc/passwd", "https://", "javascript:alert(1)", "https://x/a b", "https://x\"&calc", "-a Calculator", "~"] {
+            assert!(!is_page(bad), "{bad}");
+        }
     }
 
     #[test]

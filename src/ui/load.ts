@@ -11,7 +11,7 @@ import { look, showLayers } from "./layers.ts";
 import { showLayout } from "./layout.ts";
 import { notice } from "./notice.ts";
 import { drawDetail, put, select, showSheet } from "./selection.ts";
-import { inTurn, type Offer, panes, shown, type Status, type Tab, tabs } from "./shown.ts";
+import { inTurn, type Offer, page, panes, shown, type Status, type Tab, tabs } from "./shown.ts";
 import { showStatus } from "./status.ts";
 
 function about({ name, board, sheets }: Project): string {
@@ -49,10 +49,14 @@ export function showProject(): void {
 }
 
 let idle = 0;
+/** Those whose libraries were looked for. */
+const searched = new WeakSet<Tab>();
 /** Before somebody takes hold of something, when there is nothing else to do. */
 function getReady(): void {
   clearTimeout(idle);
-  const docs = Object.values(panes).flatMap(({ doc }) => doc ?? []), tasks = docs.flatMap((d) => [() => readyToPick(d), () => readyToSnap(d)]);
+  const docs = Object.values(panes).flatMap(({ doc }) => doc ?? []), tasks = docs.flatMap((d) => [() => readyToPick(d), () => readyToSnap(d)]), tab = shown;
+  // The first time, reading all of KiCad's libraries takes a few seconds.
+  if (docs.length && page.canEdit && !searched.has(tab)) tasks.push(() => void (searched.add(tab), invoke("libraries", { project: tab.path }).catch((e) => log(`error: ${e}`))));
   const next = () => {
     tasks.shift()?.();
     if (tasks.length) idle = window.setTimeout(next, 50);

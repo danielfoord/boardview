@@ -341,9 +341,13 @@ const NOTHING: ReadonlySet<Piece> = new Set();
 const MANY = 12;
 const sameGrid = (a: Grid | null, b: Grid | null) => a === b || (a !== null && b !== null && a.size === b.size && a.origin[0] === b.origin[0] && a.origin[1] === b.origin[1]);
 
+/** Further than anybody looks, in millimetres. */
+const FAR = 1e4;
 function boardOf(doc: Doc): Path2D | null {
   if (doc.schematic) return null;
-  const board = new Path2D(), edges = contours(doc.items), b = doc.box;
+  const board = new Path2D();
+  if (doc.alone) return board.rect(-FAR, -FAR, 2 * FAR, 2 * FAR), board;
+  const edges = contours(doc.items), b = doc.box;
   for (const e of edges) line(board, e, true);
   if (!edges.length) board.rect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
   return board;

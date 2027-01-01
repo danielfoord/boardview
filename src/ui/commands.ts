@@ -8,6 +8,7 @@ import { themeButton } from "../theme.ts";
 import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen } from "./ask.ts";
+import { colourPictures, openChooser } from "./chooser.ts";
 import { clickThere, pointerThere, step, there } from "./crosshair.ts";
 import { $, log, mac } from "./dom.ts";
 import { handIs } from "./doing.ts";
@@ -38,6 +39,7 @@ const setTheme = themeButton($("#theme"), () => {
   page.theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   showLayers();
   look();
+  colourPictures();
 });
 const checkForUpdates = offerUpdates("BoardView", $(".finder"), "Installing closes every tab but the one in front.");
 
@@ -123,6 +125,7 @@ const commands: Record<string, () => void> = {
   "edit-reference": change("Reference"),
   "edit-footprint": change("Footprint"),
   delete: edits(() => void remove()),
+  place: edits(openChooser),
   duplicate: edits(() => void duplicate()),
   array: edits(() => void duplicateAsArray()),
   find: () => field.focus(),
@@ -149,6 +152,7 @@ $("#empty .primary").addEventListener("click", () => commands.open!());
 $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
 $("#save").addEventListener("click", () => commands.save!());
+$("#place").addEventListener("click", () => commands.place!());
 $("#measure").addEventListener("click", () => commands.measure!());
 $("#shortcuts").addEventListener("click", () => commands.shortcuts!());
 $("#unit").addEventListener("click", () => commands.unit!());

@@ -62,8 +62,8 @@ function fitting(text: string): Pane {
   return shown.layout === "both" && pane.doc ? pane : current();
 }
 
-/** Has it hang on the pointer. */
-async function paste(text: string, on?: Pane): Promise<void> {
+/** Has it hang on the pointer. `verb` is what is done with it. */
+export async function paste(text: string, on?: Pane, verb?: "Place"): Promise<void> {
   if (!page.canEdit) return;
   if (shown.mine) return notice("This is the version on the disk. Go back to yours to change something.");
   const tab = shown, pane = on ?? fitting(text), { doc } = pane;
@@ -72,7 +72,7 @@ async function paste(text: string, on?: Pane): Promise<void> {
   try {
     const mine: Pasting = { tab, pane, doc: pane.doc ?? doc, text, keep: false, steps: [[]] }, copies = await ready(mine);
     if (tab !== shown || pane.doc !== mine.doc) return;
-    await hold(pane, copies, pane.over);
+    await hold(pane, copies, pane.over, verb);
     now = mine;
   } catch (e) {
     notice(String(e), tab);
@@ -136,12 +136,12 @@ async function again(mine: Pasting): Promise<void> {
 
 const sayWhat = (pieces: readonly Piece[], times: number) => void ($("#pasting-what").textContent = `${times > 1 ? `${times} × ` : ""}${called(pieces)}`);
 const keep = $<HTMLInputElement>("#pasting-keep");
-onPastingChange((pieces) => {
+onPastingChange((pieces, verb) => {
   $("#pasting").hidden = !pieces;
   if (!pieces) return void (now = null);
   keep.checked = false;
   // Only parts have them.
-  keep.closest("label")!.hidden = ![...pieces].some((p) => p.ref);
+  keep.closest("label")!.hidden = verb === "Place" || ![...pieces].some((p) => p.ref);
   sayWhat([...pieces], 1);
 });
 keep.addEventListener("change", () => {
