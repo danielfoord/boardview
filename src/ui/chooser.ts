@@ -1,4 +1,4 @@
-// Finds a symbol or a footprint in the libraries, shows it, and has it hang on the pointer to be placed.
+// Finds a symbol or a footprint in the libraries, shows it, and has it hang on the pointer to be placed, or puts it in the place of another.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -7,10 +7,13 @@ import { Pane } from "../pane.ts";
 import { type Project, readPart } from "../project.ts";
 import type { Doc } from "../types.ts";
 import type { What } from "../libraries.ts";
+import { byNumber } from "../parts.ts";
 import { dialogOpen } from "./ask.ts";
 import { paste } from "./clipboard.ts";
+import { called } from "../renew.ts";
 import { shown as written } from "../commands.ts";
 import { $, el, log, mac } from "./dom.ts";
+import { change as changes } from "./edit.ts";
 import { offerOfKicads } from "./fetch.ts";
 import { current } from "./layout.ts";
 import { notice } from "./notice.ts";
@@ -87,10 +90,34 @@ export function openChooser(): void {
   choose(tab, pane, pane === panes.schematic ? "symbols" : "footprints");
 }
 
-function choose(tab: Tab, pane: Pane, first: What): void {
+/** Parts that another one is to take the place of. */
+interface Swap {
+  /** "R1 and R2" */
+  parts: string;
+  ids: string[];
+  /** Those of footprints, which say what they are too. */
+  symbols: string[];
+  /** How many pads they have. */
+  pads: number;
+}
+/** For the parts that are selected. */
+export function swapSelected(): void {
+  const pane = current(), tab = shown, project = tab.project, refs = new Set(tab.selection.filter((s) => s.type === "ref").map((s) => s.key));
+  if (!refs.size || !project) return notice("Select the parts that another one is to take the place of.");
+  if (tab.mine) return notice("This is the version on the disk. Go back to yours to change something.");
+  const of = (docs: Doc[]) => docs.flatMap((d) => d.parts).filter((p) => refs.has(p.ref) && p.uuid), symbols = [...new Set(of(project.sheets).map((p) => p.uuid!))];
+  const board = pane === panes.board, clicked = new Set(tab.selection.map((s) => s.id).filter((i) => i));
+  const prints = of(project.board ? [project.board] : []), meant = board && prints.some((p) => clicked.has(p.uuid!)) ? prints.filter((p) => clicked.has(p.uuid!)) : prints;
+  const ids = board ? meant.map((p) => p.uuid!) : symbols;
+  if (!ids.length) return notice(board ? "What is selected isn't on the board." : "What is selected isn't in the schematic.");
+  const pads = new Set((board ? meant.slice(0, 1) : []).flatMap((p) => p.pads.map((x) => x.num).filter((n) => n))).size;
+  choose(tab, pane, board ? "footprints" : "symbols", { parts: called([...refs].sort(byNumber)), ids, symbols: board ? symbols : [], pads });
+}
+
+function choose(tab: Tab, pane: Pane, first: What, swap: Swap | null = null): void {
   const project = tab.project!, box = el("dialog", { class: "dialog list-dialog chooser", "aria-labelledby": "chooser-title" }) as HTMLDialogElement;
   const title = el("h2", { id: "chooser-title" }), search = el("input", { type: "search", autocomplete: "off", spellcheck: "false", autofocus: "", role: "combobox", "aria-expanded": "true", "aria-controls": "chooser-list", "aria-autocomplete": "list" }) as HTMLInputElement;
-  const fitting = Object.assign(el("input", { type: "checkbox" }) as HTMLInputElement, { checked: true }), onlyFitting = el("label", { class: "fitting" }, fitting, "Only those that fit");
+  const fitting = Object.assign(el("input", { type: "checkbox" }) as HTMLInputElement, { checked: true }), onlyFitting = el("label", { class: "fitting" }, fitting, swap ? `Only those with ${count(swap.pads, "pad")}` : "Only those that fit");
   const list = el("div", { class: "list", id: "chooser-list", role: "listbox", "aria-label": "Parts" }), about = el("div", { class: "facts-of" }), both = el("div", { class: "views" }), why = el("p", { class: "why", role: "alert" }), hint = el("span", { class: "muted grow" });
   const ok = button("Place", { class: "primary" }, () => void take());
   /** Goes on with one that was saved. */
@@ -123,7 +150,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
 
   /** With one that is to stay chosen, if it is still there. */
   const find = async (stay?: Found) => {
-    const mine = ++turn, words = search.value, wanted = symbol && fitting.checked ? { filters: symbol.part.filters, pins: symbol.part.pins } : null;
+    const mine = ++turn, words = search.value, wanted = !fitting.checked || onlyFitting.hidden ? null : symbol ? { filters: symbol.part.filters, pins: symbol.part.pins } : { filters: [], pins: swap!.pads };
     if (what === "symbols") typed = words;
     const answer = await invoke<Answer>("find_parts", { project: tab.path, what, words, wanted }).catch((e) => void (why.textContent = String(e)));
     if (!answer || mine !== turn || !box.open) return;
@@ -143,7 +170,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     mark();
   };
   const nothing = (words: boolean, wanted: boolean) =>
-    el("p", { class: "muted" }, wanted ? "No footprint like that fits. Untick “Only those that fit” to see all." : words ? "There is nothing like that." : "There are no libraries. The project can have its own: see File ▸ Libraries.");
+    el("p", { class: "muted" }, wanted ? `No footprint like that fits. Untick “${onlyFitting.textContent}” to see all.` : words ? "There is nothing like that." : "There are no libraries. The project can have its own: see File ▸ Libraries.");
   const row = (p: Found, n: number) => {
     const r = el("div", { class: "row", role: "option", id: `chooser-${n}`, "aria-selected": "false" }, el("span", { class: "name" }, p.name), el("span", { class: "muted lib" }, p.library), el("span", { class: "muted about" }, p.about));
     r.addEventListener("click", () => {
@@ -179,6 +206,9 @@ function choose(tab: Tab, pane: Pane, first: What): void {
     chosen = { found, part };
     look(what, picture(part.text, project));
     facts(found, part);
+    if (swap) void invoke<string[]>("swap_loses", { project: tab.path, ids: swap.ids, what, library: found.library, name: found.name }).then((lost) => {
+      if (mine === shows) about.querySelector("h3")?.after(...(lost.length ? lost.map((l) => el("p", { class: "lost" }, l)) : [el("p", { class: "muted" }, what === "symbols" ? "Everything that is connected stays connected." : "Every pad keeps its net. Tracks stay where they are.")]));
+    }, (e) => void (mine === shows && (why.textContent = String(e))));
     if (what === "footprints") return;
     const print = part.footprint ? await partOf("footprints", part.footprint).catch(() => null) : null;
     if (mine === shows) look("footprints", print && picture(print.text, project));
@@ -190,7 +220,7 @@ function choose(tab: Tab, pane: Pane, first: What): void {
       el("h3", {}, found.name),
       el("p", {}, said),
       el("dl", { class: "facts" },
-        ...(what === "symbols" ? [el("dt", {}, "Footprint"), el("dd", {}, button(footprint || "None yet", { class: "link print", title: `Choose another (${ENTER})` }, () => void toFootprints()))] : []),
+        ...(what === "symbols" && !swap ? [el("dt", {}, "Footprint"), el("dd", {}, button(footprint || "None yet", { class: "link print", title: `Choose another (${ENTER})` }, () => void toFootprints()))] : []),
         ...fact(what === "symbols" ? "Pins" : "Pads", `${pins}${units > 1 ? `, in ${units} units` : ""}`),
         ...(page ? fact("Datasheet", page) : []),
         ...fact("Library", found.library),
@@ -203,20 +233,20 @@ function choose(tab: Tab, pane: Pane, first: What): void {
   /** Turns to the symbols, or to the footprints for one of them. */
   const turnTo = (next: What, of: typeof symbol, stay?: Found) => {
     [what, symbol, all, at] = [next, of, [], 0];
-    title.textContent = of ? `A Footprint for ${of.found.name}` : what === "symbols" ? "Place a Symbol" : "Place a Footprint";
+    title.textContent = swap ? `Swap ${swap.parts} for Another ${what === "symbols" ? "Symbol" : "Footprint"}` : of ? `A Footprint for ${of.found.name}` : what === "symbols" ? "Place a Symbol" : "Place a Footprint";
     search.placeholder = what === "symbols" ? "Name, description, a field, or 8 pins" : "Name, description, or 8 pads";
     search.setAttribute("aria-label", title.textContent);
     search.value = next === "symbols" ? typed : "";
-    onlyFitting.hidden = !of;
+    onlyFitting.hidden = !of && !swap?.pads;
     create.textContent = what === "symbols" ? "New Symbol…" : "New Footprint…";
-    ok.textContent = of ? "Use It" : "Place";
-    hint.textContent = of ? "Esc goes back to the symbol" : what === "symbols" ? `${ENTER} chooses the footprint` : "";
+    ok.textContent = swap ? "Swap" : of ? "Use It" : "Place";
+    hint.textContent = swap ? "What was changed in the design stays" : of ? "Esc goes back to the symbol" : what === "symbols" ? `${ENTER} chooses the footprint` : "";
     both.replaceChildren(...(what === "symbols" ? (["symbols", "footprints"] as const) : (["footprints"] as const)).map((w) => el("div", { class: "picture" }, pictures[w])));
     search.select();
     void find(stay);
   };
   const toFootprints = () => {
-    if (what !== "symbols" || !chosen) return;
+    if (what !== "symbols" || !chosen || swap) return;
     fitting.checked = true;
     turnTo("footprints", chosen);
   };
@@ -231,9 +261,16 @@ function choose(tab: Tab, pane: Pane, first: What): void {
       prints.set(id(symbol.found), id(found));
       return back();
     }
+    if (swap) {
+      (ok as HTMLButtonElement).disabled = true;
+      why.textContent = await changes(tab, "swap_part", { called: `Swap ${swap.parts}`, ids: swap.ids, what, library: found.library, name: found.name, symbols: swap.symbols });
+      (ok as HTMLButtonElement).disabled = false;
+      if (why.textContent) return;
+    }
     box.close();
     void invoke("part_used", { what, library: found.library, name: found.name, footprint: what === "symbols" ? part.footprint : "" }).catch((e) => log(`error: ${e}`));
-    log(`places ${id(found)}`);
+    log(`${swap ? `swaps ${swap.parts} for` : "places"} ${id(found)}`);
+    if (swap) return;
     if (tab === shown) await paste(part.text, pane, "Place");
   };
 

@@ -13,6 +13,7 @@ mod lock;
 mod menu;
 mod parts;
 mod places;
+mod renew;
 mod save;
 mod settings;
 mod theme;
@@ -210,6 +211,11 @@ pub fn run() {
             footprints::draw_courtyard,
             footprints::save_footprint,
             footprints::delete_footprint,
+            renew::compare_parts,
+            renew::draw_difference,
+            renew::update_parts,
+            renew::swap_loses,
+            renew::swap_part,
             fetch::kicads,
             fetch::fetch_kicads,
             fetch::stop_fetching,

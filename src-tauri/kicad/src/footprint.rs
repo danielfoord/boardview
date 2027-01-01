@@ -125,7 +125,7 @@ pub struct Pattern {
 }
 
 /// The lists in some others, in KiCad's order.
-const ORDER: &Order = &[
+pub(crate) const ORDER: &Order = &[
     (
         "pad",
         &[
@@ -208,7 +208,7 @@ fn zone(list: &List) -> Option<u8> {
     said_amount(list, "zone_connect").map(|v| v as u8)
 }
 
-fn read_mark(text: &str) -> Result<Mark, Refused> {
+pub(crate) fn read_mark(text: &str) -> Result<Mark, Refused> {
     let list = parse(text).map_err(|e| wrong(format!("The footprint can't be read: {e}.")))?;
     let mut it = Mark { kind: kind_of(list.name()), text: text.trim().into(), ..Mark::default() };
     let at = |name: &str| list.get(name).map(spot).unwrap_or_default();

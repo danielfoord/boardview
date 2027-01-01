@@ -37,7 +37,7 @@ export function noteOn(field: string, rows: readonly Row[]): string {
   const meant = new Set(rows.map((r) => r.ref)), others = refsOf(rows).filter((r) => !meant.has(r));
   return [
     ...(others.length ? [`Also for ${others.length > 3 ? `${others.length} more parts` : others.join(", ")}, on the same sheet used again`] : []),
-    ...(field === "Footprint" && rows.some((r) => r.placed) ? ["Only in the schematic. The board gets it once it is updated from there, for now in KiCad"] : []),
+    ...(field === "Footprint" && rows.some((r) => r.placed) ? ["Only in the schematic. Edit ▸ Swap for Another… on the board changes both"] : []),
   ].join(". ");
 }
 

@@ -203,7 +203,21 @@ in its library.
 - **To check** says what is probably wrong: no courtyard or an open one, pads that touch or are less than 0.1 mm apart, a pad without
   a number, a hole as large as its pad.
 
-What is on a board already stays as it is when its library changes.
+What is on a board already stays as it is when its library changes. If you opened the footprint of a part on the board, tick **Change R1
+and R2 on the board too** to have both in one step.
+
+### Update parts and swap them
+
+A schematic has its own copy of each symbol, and a board of each footprint. If the library has another one by now, the details of the
+part say so. **Edit ▸ Update from Libraries…** lists all that differ, and what the difference is. It shows the part over the one in
+the library: grey is in both, red only here, and blue only in the library.
+
+- Tick one part, all of the same, or all of them, and choose **Update**. Nothing moves, and nets, references and fields stay.
+- What was changed in the design stays too, such as a field or where a text is. Tick it below the list to have it as in the library.
+- **Edit ▸ Swap for Another…** puts another symbol or footprint in the place of the selected ones. Pins and pads with the same numbers
+  keep their nets, and before you swap it says what would lose one. Tracks don't follow the pads yet.
+- A footprint that is swapped on the board changes in the schematic too. A symbol without a footprint leaves the one that the part has.
+- A part on the back whose pads have other copper on each layer can't be updated yet. It says so in the list.
 
 ### Edit
 
@@ -215,7 +229,7 @@ board at once. **Add a Field…** gives a part a new one.
 - A reference that is taken, or can't be one, is said beside the field. Nets that KiCad named after a pin, such as `Net-(R1-Pad1)`,
   get their new name on the board when you update it from the schematic in KiCad.
 - `⌘E` changes [what its symbol looks like](#make-and-change-symbols), or on the board [its footprint](#make-and-change-footprints).
-- Another footprint is only set in the schematic. The board keeps its own until it is updated from there, for now in KiCad.
+- Another footprint that you type is only set in the schematic. [Swap it](#update-parts-and-swap-them) on the board to change both.
 - No wires, tracks or shapes can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 **Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
@@ -310,6 +324,8 @@ devbox run changelog    # what the next release will say
 - `src-tauri/src/footprints.rs` does the same for footprints. In `src-tauri/kicad/src`, `footprint.rs` reads and writes one, `package.rs`
   makes one from measurements, and `check.rs` says what is probably wrong with it. `src/footprint.ts` has the logic,
   `src/ui/footprint-editor.ts` what is in the same window, and `src/ui/measures.ts` the form for measurements.
+- `src-tauri/src/renew.rs` compares the parts of a design with their libraries, updates and swaps them. In `src-tauri/kicad/src`,
+  `compare.rs` says what differs and `update.rs` changes it. `src/renew.ts` has the page's logic, and `src/ui/renew.ts` the window.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
   a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to. An edit has only

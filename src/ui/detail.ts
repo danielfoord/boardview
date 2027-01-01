@@ -4,6 +4,7 @@ import { factsAbout, nameOf, plural } from "../kinds.ts";
 import type { Pane } from "../pane.ts";
 import { piecesOf } from "../select.ts";
 import type { Doc, Part, Piece, Selected, Selection } from "../types.ts";
+import { libraryFacts } from "./differs.ts";
 import { $, el } from "./dom.ts";
 import { fieldsOf } from "./fields.ts";
 import { placeOf, sideOf } from "./place.ts";
@@ -109,6 +110,7 @@ export function showDetail(to: Ways): void {
   side.replaceChildren(
     head(key, part.value ?? ""),
     ...known,
+    ...libraryFacts(key, [...new Set([...placed, ...drawn].map((p) => p.uuid ?? "").filter((i) => i))]),
     ...(placed.length ? [jobviewFacts(project.board!.path, key, facts)] : []),
     el("h3", { class: "head" }, "Pins"),
     el("ul", { class: "pins" }, ...[...pins].sort((a, b) => byNumber(a[0], b[0])).map(([n, on]) => el("li", {}, el("span", {}, n), on ? net(on) : el("span", { class: "muted" }, "–")))),

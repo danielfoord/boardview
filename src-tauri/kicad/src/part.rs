@@ -133,8 +133,14 @@ pub fn symbol_to_draw(symbol: &Text, unit: usize, style: usize) -> Result<String
     placed(symbol, unit, style, None)
 }
 
-/// On a sheet, with its copy. With `set` it is a part, and its texts go where KiCad puts them.
+/// On a sheet, with its copy.
 fn placed(copy: &Text, unit: usize, style: usize, set: Option<&HashMap<String, String>>) -> Result<String, Refused> {
+    let flat = |t: &str| tidy(t, 0).map_err(broken("The symbol"));
+    Ok(format!("{}\n{}\n", flat(&format!("(lib_symbols {})", &**copy))?, flat(&in_middle(copy, unit, style, set)?)?))
+}
+
+/// Where a sheet has its first corner. With `set` it is a part, and its texts go where KiCad puts them.
+pub(crate) fn in_middle(copy: &Text, unit: usize, style: usize, set: Option<&HashMap<String, String>>) -> Result<Text, Refused> {
     let list = parse(copy).map_err(broken("The symbol"))?;
     let mut text = format!("(symbol (lib_id {}) (at 0 0 0) (unit {unit}) (body_style {style})", quote(&called(&list, 1)));
     for (flag, usual) in [("exclude_from_sim", "no"), ("in_bom", "yes"), ("on_board", "yes"), ("in_pos_files", "yes")] {
@@ -182,9 +188,7 @@ fn placed(copy: &Text, unit: usize, style: usize, set: Option<&HashMap<String, S
         text += &format!("(pin {} (uuid \"pin {n}\"))", quote(number));
     }
     let sheet = format!("(lib_symbols {})", &**copy);
-    let placed = arrange(Text::from(text + ")"), Some(&parse(&sheet).map_err(broken("The symbol"))?));
-    let flat = |t: &str| tidy(t, 0).map_err(broken("The symbol"));
-    Ok(format!("{}\n{}\n", flat(&sheet)?, flat(&placed)?))
+    Ok(arrange(Text::from(text + ")"), Some(&parse(&sheet).map_err(broken("The symbol"))?)))
 }
 
 /// A footprint to be placed, from the text of its file.

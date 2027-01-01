@@ -9,11 +9,16 @@
 //! `referee --symbols <from.kicad_sym> <to.kicad_sym> <every>` changes some symbols of a library as the editor does, and adds a chip.
 //! `referee --footprints <from.pretty> <to.pretty> <every>` does the same with footprints, and `referee --packages <to.pretty>` makes
 //! some from measurements.
+//!
+//! `referee --update <job.json>` compares the parts in files with libraries, and brings them up to date with others.
 
 use kicad::{
-    Act, Draft, File, Item, Kind, List, Mark, Measures, Other, Pattern, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_fields, set_reference, tidy,
+    Act, Draft, File, Item, Kind, List, Mark, Measures, New, Other, Pattern, Project, Refused, Step, Take, Target, Text, Work, act, copy, parse, prepare, set_fields,
+    set_reference, tidy,
 };
 use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 fn walk(dir: &Path, project: &mut Project) {
@@ -404,12 +409,50 @@ fn packages(to: &str) {
     put(to, &all.iter().map(|m| kicad::package(&Pattern::new(&kicad::proposed_name(m)), m)).collect::<Vec<_>>());
 }
 
+/// `{"files": [...], "was": {"Device": "Device.pretty"}, "libraries": {...}, "said": "said.json"}`. What differs is said three times: from what
+/// the libraries were, from what they are, and once everything is up to date.
+fn update(job: &Value) {
+    let mut project = Project::default();
+    for path in job["files"].as_array().unwrap().iter().map(|f| PathBuf::from(f.as_str().unwrap())) {
+        let kind = Kind::of(path.extension().unwrap().to_str().unwrap()).unwrap();
+        project.open(&path, File::read(kind, std::fs::read_to_string(&path).unwrap()).unwrap());
+    }
+    let symbols: RefCell<HashMap<PathBuf, File>> = RefCell::default();
+    let from = |libraries: &Value, kind: Kind, name: &str| -> Result<String, String> {
+        let (library, name) = name.split_once(':').unwrap();
+        let path = PathBuf::from(libraries[library].as_str().ok_or("no such library")?);
+        if kind == Kind::Board {
+            return std::fs::read_to_string(path.join(format!("{name}.kicad_mod"))).map_err(|e| e.to_string());
+        }
+        let mut all = symbols.borrow_mut();
+        let file = all.entry(path.clone()).or_insert_with(|| File::read(Kind::Symbols, std::fs::read_to_string(&path).unwrap()).unwrap());
+        kicad::whole_symbol(&[file], name).map(|t| t.to_string()).map_err(|e| e.to_string())
+    };
+    let (was, is) = (&job["was"], &job["libraries"]);
+    let differs = |project: &Project, libraries: &Value| serde_json::to_value(kicad::compare(project, &|kind, name| from(libraries, kind, name), None)).unwrap();
+    let (first, before) = (differs(&project, was), differs(&project, is));
+    let ids: Vec<String> = before.as_array().unwrap().iter().flat_map(|r| r["ids"].as_array().unwrap()).map(|i| i.as_str().unwrap().into()).collect();
+    let mut count = 0u64;
+    let mut new_id = || {
+        count += 1;
+        format!("b0a2d71e-0000-4000-c000-{count:012x}")
+    };
+    let new = |kind: Kind, name: &str| from(is, kind, name).map(|text| New { name: name.into(), text, ..New::default() });
+    project.change("the referee's", |w| kicad::update(w, &ids, &new, &Take::default(), &mut new_id).map(|_| ())).unwrap_or_else(|e| panic!("{e}"));
+    let said = serde_json::json!({"first": first, "before": before, "after": differs(&project, is)});
+    std::fs::write(job["said"].as_str().unwrap(), said.to_string()).unwrap();
+    for path in project.unsaved() {
+        std::fs::write(path, project.file(path).unwrap().to_string()).unwrap();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match &*args[1] {
         "--symbols" => return symbols(&args[2], &args[3], args[4].parse().unwrap()),
         "--footprints" => return footprints(&args[2], &args[3], args[4].parse().unwrap()),
         "--packages" => return packages(&args[2]),
+        "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),
         _ => {}
     }
     let edits: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();

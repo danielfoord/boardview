@@ -50,6 +50,8 @@ export const COMMANDS: readonly Command[] = [
   edit("edit-reference", "Change the Reference", [], { kicad: ["U@schematic"], also: "edit reference designator" }),
   edit("edit-footprint", "Change the Footprint", [], { on: "schematic", kicad: ["F"], also: "edit footprint" }),
   edit("edit-part", "Edit the Symbol or Footprint…", ["Mod+E"], { also: "symbol editor footprint editor library" }),
+  edit("swap", "Swap for Another…", [], { also: "change symbol footprint replace exchange" }),
+  edit("renew", "Update from Libraries…", [], { also: "update symbols footprints from library" }),
   edit("delete", "Delete", ["Delete", "Backspace"], { also: "remove" }),
   edit("find", "Find…", ["Mod+F"], { also: "search" }),
   view("show-board", "Board", ["Mod+1"], { also: "pcb" }),

@@ -8,7 +8,7 @@ import { themeButton } from "../theme.ts";
 import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen, inDialog } from "./ask.ts";
-import { colourPictures, openChooser } from "./chooser.ts";
+import { colourPictures, openChooser, swapSelected } from "./chooser.ts";
 import { clickThere, pointerThere, step, there } from "./crosshair.ts";
 import { $, log, mac } from "./dom.ts";
 import { handIs } from "./doing.ts";
@@ -33,6 +33,7 @@ import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
 import { editSelectedFootprint } from "./footprint-editor.ts";
 import { editSelected } from "./symbol-editor.ts";
+import { colourDifference, openRenew } from "./renew.ts";
 import { selectRows } from "./table.ts";
 import { closeTab, cycle } from "./tabs.ts";
 import { back, resize, switchGrid, switchUnit, toggle, use } from "./tools.ts";
@@ -43,6 +44,7 @@ const setTheme = themeButton($("#theme"), () => {
   showLayers();
   look();
   colourPictures();
+  colourDifference();
   colourEditor();
 });
 const checkForUpdates = offerUpdates("BoardView", $(".finder"), "Installing closes every tab but the one in front.");
@@ -129,6 +131,8 @@ const commands: Record<string, () => void> = {
   "edit-reference": change("Reference"),
   "edit-footprint": change("Footprint"),
   "edit-part": edits(() => (current() === panes.schematic ? editSelected() : editSelectedFootprint())),
+  swap: edits(swapSelected),
+  renew: () => void (page.canEdit && openRenew()),
   delete: edits(() => void remove()),
   place: edits(openChooser),
   duplicate: edits(() => void duplicate()),

@@ -314,6 +314,15 @@ impl Projects {
         })
     }
 
+    /// Undoes the last change, or makes the next one again.
+    pub fn step(&self, project: &Path, again: bool) -> Result<Done, Not> {
+        self.with(project, |p| p.step(project, again))
+    }
+
+    pub fn change(&self, project: &Path, name: &str, work: impl FnOnce(&mut Work) -> Result<(), Refused>) -> Result<Done, Not> {
+        self.with(project, |p| p.change(project, name, work))
+    }
+
     fn with<T, E: From<String>>(&self, project: &Path, work: impl FnOnce(&mut Open) -> Result<T, E>) -> Result<T, E> {
         let mut projects = self.open.lock().unwrap();
         work(projects.get_mut(project).ok_or_else(|| "The project isn't open for editing.".to_string())?)
@@ -458,12 +467,12 @@ pub fn prepare_paste(projects: State<Projects>, project: PathBuf, file: PathBuf,
 
 #[tauri::command(async)]
 pub fn undo(projects: State<Projects>, project: PathBuf) -> Result<Done, Not> {
-    projects.with(&project, |p| p.step(&project, false))
+    projects.step(&project, false)
 }
 
 #[tauri::command(async)]
 pub fn redo(projects: State<Projects>, project: PathBuf) -> Result<Done, Not> {
-    projects.with(&project, |p| p.step(&project, true))
+    projects.step(&project, true)
 }
 
 /// Until the project is closed, nobody asks again whether somebody else has it open.

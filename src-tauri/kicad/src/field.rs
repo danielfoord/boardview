@@ -17,8 +17,12 @@ fn field_of<'t, 'a>(list: &'t List<'a>) -> Option<(&'t crate::Atom<'a>, &'t crat
 pub fn fields(piece: &str) -> Vec<(String, String)> {
     parse(piece).map(|list| fields_in(&list)).unwrap_or_default()
 }
+/// Of a `(property …)` by itself.
+pub(crate) fn field_in(property: &List) -> Option<(String, String)> {
+    field_of(property).map(|(name, value)| (name.value().into(), value.value().into()))
+}
 pub(crate) fn fields_in(list: &List) -> Vec<(String, String)> {
-    list.all("property").filter_map(field_of).map(|(name, value)| (name.value().into(), value.value().into())).collect()
+    list.all("property").filter_map(field_in).collect()
 }
 
 /// The piece with another value for a field. None if it has no such field. Everything else in it stays as it was.

@@ -216,6 +216,68 @@ pub(crate) fn with_pins(piece: &Text, numbers: &[String], new_id: &mut dyn FnMut
     Ok(new.done(piece))
 }
 
+/// The copies of symbols that a sheet has, by what they are called there.
+pub(crate) struct Shelf(Vec<(String, String)>);
+
+impl Shelf {
+    pub fn read(library: &Text, without: &[String]) -> Result<Self, Refused> {
+        let list = parse(library).map_err(broken)?;
+        let named = list.all("symbol").filter_map(|s| Some((s.atom(1)?.value().into_owned(), library[s.at.clone()].to_string())));
+        Ok(Shelf(named.filter(|(name, _)| !without.contains(name)).collect()))
+    }
+
+    /// One more, a whole symbol that is to be called `wanted`. Another one can have that name already. It gets one with a number then, as in
+    /// KiCad. Gives its name.
+    pub fn put(&mut self, text: &str, wanted: &str) -> Result<String, Refused> {
+        let new = parse(text).map_err(broken)?;
+        let short = new.atom(1).map(|a| a.value().rsplit(':').next().unwrap_or_default().to_string()).unwrap_or_default();
+        let named = |to: &str| {
+            let end = to.rsplit(':').next().unwrap_or(to);
+            let text = called(&new, &text[new.at.clone()], &short, end);
+            // Only its units have the short name.
+            if end == to { text } else { text.replacen(&quote(end), &quote(to), 1) }
+        };
+        let flat = |t: &str| tidy(t, 0).unwrap_or_default();
+        for to in std::iter::once(wanted.to_string()).chain((1..).map(|n| format!("{short}_{n}"))) {
+            let drawn = named(&to);
+            match self.0.iter().find(|(name, _)| *name == to) {
+                None => self.0.push((to.clone(), drawn)),
+                Some((_, other)) if flat(other) == flat(&drawn) => {}
+                Some(_) => continue,
+            }
+            return Ok(to);
+        }
+        unreachable!("there is always another number")
+    }
+
+    pub fn text(mut self) -> Result<Text, Refused> {
+        self.0.sort_by(|a, b| a.0.cmp(&b.0));
+        let text = format!("(lib_symbols {})", self.0.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" "));
+        Ok(Text::from(format!("\n\t{}", tidy(&text, 1).map_err(broken)?)))
+    }
+}
+
+/// The symbol on a sheet as one of the library `id`, drawn as the copy that is called `to`.
+pub(crate) fn drawn_by(piece: &Text, id: &str, to: &str) -> Result<Text, Refused> {
+    let list = parse(piece).map_err(broken)?;
+    let mut change = Changes::default();
+    let (says, named) = (format!("(lib_id {})", quote(id)), if to == id { String::new() } else { format!("(lib_name {}) ", quote(to)) });
+    let Some(l) = list.get("lib_id") else { return Ok(piece.clone()) };
+    match list.get("lib_name") {
+        Some(old) => {
+            change.set(old.at.clone(), named);
+            change.set(l.at.clone(), says);
+        }
+        None => change.set(l.at.clone(), named + &says),
+    }
+    Ok(change.done(piece))
+}
+
+/// How many units a symbol has.
+pub(crate) fn units_of(symbol: &List) -> usize {
+    symbol.all("symbol").filter_map(|u| u.atom(1)?.value().rsplit('_').nth(1)?.parse::<usize>().ok()).max().unwrap_or(1).max(1)
+}
+
 /// Draws every symbol in the schematic that is drawn as `copy` as this one. With `library` they are from there from now on, under
 /// the name that it has there. Gives how many there are.
 pub fn redraw(work: &mut Work, copy: &str, draft: &Draft, library: Option<&str>, new_id: &mut dyn FnMut() -> String) -> Result<usize, Refused> {
@@ -223,36 +285,15 @@ pub fn redraw(work: &mut Work, copy: &str, draft: &Draft, library: Option<&str>,
     let new = parse(&text).map_err(broken)?;
     let (own, short) = (draft.name.clone(), draft.name.rsplit(':').next().unwrap_or_default().to_string());
     let numbers = pins_of(&new);
-    let units = new.all("symbol").filter_map(|u| u.atom(1)?.value().rsplit('_').nth(1)?.parse::<usize>().ok()).max().unwrap_or(1).max(1);
+    let units = units_of(&new);
     let mut count = 0;
     for (path, key, at) in drawn_as(work.files(), copy) {
         let file = open(work, &path)?.clone();
         let (n, library_piece) = file.pieces().iter().enumerate().find(|(_, p)| kind_of(p) == "lib_symbols").expect("it was found");
-        let list = parse(library_piece).map_err(broken)?;
-        let mut all: Vec<(String, String)> =
-            list.all("symbol").filter_map(|s| Some((s.atom(1)?.value().into_owned(), library_piece[s.at.clone()].to_string()))).filter(|(name, _)| *name != key).collect();
-        let named = |to: &str| {
-            let end = to.rsplit(':').next().unwrap_or(to);
-            let text = called(&new, &text[new.at.clone()], &short, end);
-            // Only its units have the short name.
-            if end == to { text } else { text.replacen(&quote(end), &quote(to), 1) }
-        };
         let id = library.map(|l| format!("{l}:{short}"));
-        let flat = |t: &str| tidy(t, 0).unwrap_or_default();
-        // Another one can have the name already. It gets one with a number then, as in KiCad.
-        let wanted = id.clone().unwrap_or_else(|| key.clone());
-        let (to, drawn) = std::iter::once(wanted)
-            .chain((1..).map(|n| format!("{short}_{n}")))
-            .map(|to| (named(&to), to))
-            .map(|(text, to)| (to, text))
-            .find(|(to, text)| all.iter().find(|(name, _)| name == to).is_none_or(|(_, t)| flat(t) == flat(text)))
-            .expect("there is always another number");
-        if all.iter().all(|(name, _)| *name != to) {
-            all.push((to.clone(), drawn));
-        }
-        all.sort_by(|a, b| a.0.cmp(&b.0));
-        let text = format!("(lib_symbols {})", all.into_iter().map(|(_, t)| t).collect::<Vec<_>>().join(" "));
-        work.replace(&path, n..n + 1, vec![Text::from(format!("\n\t{}", tidy(&text, 1).map_err(broken)?))])?;
+        let mut shelf = Shelf::read(library_piece, std::slice::from_ref(&key))?;
+        let to = shelf.put(&text, id.as_deref().unwrap_or(&key))?;
+        work.replace(&path, n..n + 1, vec![shelf.text()?])?;
         for at in at {
             let piece = with_pins(&file.pieces()[at], &numbers, new_id)?;
             let list = parse(&piece).map_err(broken)?;
@@ -260,19 +301,8 @@ pub fn redraw(work: &mut Work, copy: &str, draft: &Draft, library: Option<&str>,
                 let name = crate::field::fields(&piece).into_iter().find(|(n, _)| n == "Reference").map(|(_, v)| v).unwrap_or_default();
                 return Err(wrong(format!("{name} on a sheet is a unit that {own} no longer has.")));
             }
-            let id = id.clone().or_else(|| text_of(&list, "lib_id")).unwrap_or_default();
-            let mut change = Changes::default();
-            let (says, named) = (format!("(lib_id {})", quote(&id)), if to == id { String::new() } else { format!("(lib_name {}) ", quote(&to)) });
-            let Some(l) = list.get("lib_id") else { continue };
-            match list.get("lib_name") {
-                Some(old) => {
-                    change.set(old.at.clone(), named);
-                    change.set(l.at.clone(), says);
-                }
-                None => change.set(l.at.clone(), named + &says),
-            }
+            let done = drawn_by(&piece, &id.clone().or_else(|| text_of(&list, "lib_id")).unwrap_or_default(), &to)?;
             count += 1;
-            let done = change.done(&piece);
             if done != file.pieces()[at] {
                 work.replace(&path, at..at + 1, vec![done])?;
             }
