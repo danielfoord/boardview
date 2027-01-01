@@ -1,72 +1,107 @@
 // The panel about what is selected.
 
-import type { Doc, Part, Selection } from "../types.ts";
+import { factsAbout, nameOf, plural } from "../kinds.ts";
+import type { Pane } from "../pane.ts";
+import { piecesOf } from "../select.ts";
+import type { Doc, Part, Piece, Selected, Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
 import { editable } from "./fields.ts";
 import { jobviewFacts } from "./jobview.ts";
-import { page, sheet, shown } from "./shown.ts";
+import { page, panes, shown } from "./shown.ts";
+
+/** More parts than anybody reads through. */
+const MOST = 200;
 
 interface Ways {
-  select: (next: Selection | null) => void;
+  select: (next: Selection, from?: Pane) => void;
   showSheet: (next: Doc) => void;
 }
 
 /** `to` is where its links go. */
 export function showDetail(to: Ways): void {
   const side = $("#detail");
-  side.hidden = !shown.selection;
-  if (!shown.selection || !shown.project) return;
-  const { type, key, also = [] } = shown.selection;
+  const { selection, project } = shown, [first] = selection;
+  side.hidden = !first;
+  if (!first || !project) return;
+  const { type, key } = first;
   const close = el("button", { class: "icon", title: "Close (Esc)", "aria-label": "Close" });
   close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  close.addEventListener("click", () => to.select(null));
-  const facts = (list: [string, string | undefined][]) => el("dl", { class: "facts" }, ...list.filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v!)]));
-  const link = (next: Selection, text = next.key) => {
+  close.addEventListener("click", () => to.select([]));
+  const facts = (list: [string, string | HTMLElement | undefined][]) => el("dl", { class: "facts" }, ...list.filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v!)]));
+  const link = (next: Selection, text: string, from?: Pane) => {
     const b = el("button", { class: "link" }, text);
-    b.addEventListener("click", () => to.select(next));
+    b.addEventListener("click", () => to.select(next, from));
     return b;
   };
-  const others = also.length ? [el("div", { class: "muted" }, "With ", ...also.flatMap((s, n) => [...(n ? [", "] : []), link(s)]))] : [];
-  const head = (title: string, about: string) => el("header", {}, el("div", { class: "grow" }, el("h2", {}, title), el("div", { class: "muted" }, about), ...others), close);
+  const ref = (key: string) => link([{ type: "ref", key }], key), net = (key: string) => link([{ type: "net", key }], key);
+  const head = (title: string, about: string) => el("header", {}, el("div", { class: "grow" }, el("h2", {}, title), el("div", { class: "muted" }, about)), close);
   const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 
-  if (type === "sheet") {
-    const block = sheet()?.blocks?.find((b) => b.uuid === key), inside = shown.project.sheets.find((s) => s.path === block?.target);
+  // The units of a part that were clicked one after the other are still one part.
+  const refs = [...new Set(selection.filter((s) => s.type === "ref").map((s) => s.key))].sort(byNumber);
+  const where = Object.values(panes).filter((p) => p.doc), home = shown.selectedIn ?? where.find((p) => p.doc!.pieces.has(key)) ?? null;
+  const pieces = home?.doc ? piecesOf(home.doc, selection.filter((s) => s.type === "item")) : [];
+  if (selection.length > 1 && !(refs.length === 1 && selection.every((s) => s.type === "ref"))) {
+    const nets = selection.filter((s) => s.type === "net").map((s) => s.key), kinds = new Map<string, Piece[]>();
+    for (const p of pieces) kinds.set(nameOf(p), [...(kinds.get(nameOf(p)) ?? []), p]);
+    const count = (n: number, name: string) => `${n} ${plural(name, n).toLowerCase()}`;
+    // Choosing one of them narrows it down.
+    const rows = [...kinds].map(([name, all]) => el("li", {}, link(all.map((p): Selected => ({ type: "item", key: p.id })), count(all.length, name), home!)));
+    const list = (title: string, all: HTMLElement[]) => (all.length ? [el("h3", { class: "head" }, title), el("ul", { class: "pins plain" }, ...all)] : []);
+    side.replaceChildren(
+      head(`${(refs.length + nets.length + pieces.length).toLocaleString("en-GB")} selected`, [...(refs.length ? [count(refs.length, "Part")] : []), ...(nets.length ? [count(nets.length, "Net")] : []), ...[...kinds].map(([name, all]) => count(all.length, name))].join(", ")),
+      ...list("Parts", refs.slice(0, MOST).map((r) => el("li", {}, ref(r)))),
+      ...(refs.length > MOST ? [el("p", { class: "pins muted" }, `And ${refs.length - MOST} more`)] : []),
+      ...list("Nets", nets.map((n) => el("li", {}, net(n)))),
+      ...list("Others", rows),
+    );
+    return;
+  }
+
+  const [piece] = pieces, doc = home?.doc;
+  if (type === "item" && piece?.kind !== "sheet") {
+    if (!piece || !doc) return side.replaceChildren(head("No longer there", ""));
+    const on = piece.items.find((i) => i.net)?.net;
+    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...factsAbout(piece, doc)]));
+    return;
+  }
+  if (type === "item") {
+    const block = doc?.blocks?.find((b) => b.uuid === key), inside = project.sheets.find((s) => s.path === block?.target);
     const go = el("button", {}, "Open Sheet");
     go.addEventListener("click", () => inside && to.showSheet(inside));
     side.replaceChildren(head(block?.title ?? "", "Sheet"), facts([["File", block?.file], ["Page", inside?.pageNumber]]), el("div", { class: "pins" }, ...(inside ? [go] : [])));
     return;
   }
-  const docs = [...shown.project.sheets, ...(shown.project.board ? [shown.project.board] : [])];
+  const docs = [...project.sheets, ...(project.board ? [project.board] : [])];
   if (type === "net") {
-    const ends = new Map<string, Selection>();
-    for (const d of docs) for (const p of d.parts) for (const pad of p.pads) if (pad.net === key && pad.num) ends.set(`${p.ref} ${pad.num}`, { type: "ref", key: p.ref });
-    const list = [...ends].sort((a, b) => byNumber(a[0], b[0])).map(([end, to]) => el("li", {}, el("span", {}, end.slice(to.key.length + 1)), link(to)));
+    const ends = new Map<string, string>();
+    for (const d of docs) for (const p of d.parts) for (const pad of p.pads) if (pad.net === key && pad.num) ends.set(`${p.ref} ${pad.num}`, p.ref);
+    const list = [...ends].sort((a, b) => byNumber(a[0], b[0])).map(([end, on]) => el("li", {}, el("span", {}, end.slice(on.length + 1)), ref(on)));
     side.replaceChildren(head(key, "Net"), el("h3", { class: "head" }, `${list.length} ${list.length === 1 ? "pin" : "pins"}`), el("ul", { class: "pins" }, ...list));
     return;
   }
   const mine = (d: Doc) => d.parts.filter((p) => p.ref === key);
-  const drawn = shown.project.sheets.flatMap(mine), placed = shown.project.board ? mine(shown.project.board) : [];
+  const drawn = project.sheets.flatMap(mine), placed = project.board ? mine(project.board) : [];
   const part: Part = drawn[0] ?? placed[0]!;
   if (!part) return side.replaceChildren(head(key, "No longer there"));
   const fields = new Map<string, string>();
   for (const p of [...drawn, ...placed]) for (const [k, v] of p.properties) if (!["Reference", "Value", "Footprint"].includes(k) && !fields.has(k)) fields.set(k, v);
   const pins = new Map<string, string>();
   for (const p of [...drawn, ...placed]) for (const pad of p.pads) if (pad.num && !pins.get(pad.num)) pins.set(pad.num, pad.net ?? "");
-  const on = [...new Set(shown.project.sheets.filter((s) => mine(s).length).map((s) => s.title))].join(", ");
+  const on = [...new Set(project.sheets.filter((s) => mine(s).length).map((s) => s.title))].join(", ");
   const known = facts([
     ...(page.canEdit ? [["Value", part.value] as [string, string | undefined]] : []),
     ["Footprint", placed[0]?.footprint ?? part.footprint],
-    ["Board", placed.length ? (placed[0]!.side === "B.Cu" ? "Back" : "Front") : shown.project.board ? "Not on the board" : undefined],
-    ["Sheet", drawn.length ? on : shown.project.sheets.length ? "Not in the schematic" : undefined],
+    ["Board", placed.length ? (placed[0]!.side === "B.Cu" ? "Back" : "Front") : project.board ? "Not on the board" : undefined],
+    ["Sheet", drawn.length ? on : project.sheets.length ? "Not in the schematic" : undefined],
     ...fields,
   ]);
   side.replaceChildren(
     head(key, part.value ?? ""),
     known,
-    ...(placed.length ? [jobviewFacts(shown.project.board!.path, key, facts)] : []),
+    ...(placed.length ? [jobviewFacts(project.board!.path, key, facts)] : []),
     el("h3", { class: "head" }, "Pins"),
-    el("ul", { class: "pins" }, ...[...pins].sort((a, b) => byNumber(a[0], b[0])).map(([n, net]) => el("li", {}, el("span", {}, n), net ? link({ type: "net", key: net }) : el("span", { class: "muted" }, "–")))),
+    el("ul", { class: "pins" }, ...[...pins].sort((a, b) => byNumber(a[0], b[0])).map(([n, on]) => el("li", {}, el("span", {}, n), on ? net(on) : el("span", { class: "muted" }, "–")))),
   );
   editable(known, key);
 }

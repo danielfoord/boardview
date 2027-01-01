@@ -1,12 +1,32 @@
-// A drawing in the window: pan, zoom and click.
-import type { Theme } from "./colours.ts";
-import { Scene, type View } from "./scene.ts";
-import type { Box, Doc, Point, Selection } from "./types.ts";
+// A drawing in the window: pan and zoom. What else the pointer does is the tool's.
+import { type Look, Scene, type View } from "./scene.ts";
+import type { Box, Doc, Point } from "./types.ts";
 
-export interface Look {
-  hidden: ReadonlySet<string>;
-  selection: Selection | null;
-  theme: Theme;
+/** Where the pointer is in a drawing, and what is held down with it. */
+export interface Pointer {
+  at: Point;
+  /** How far beside a thing still counts as on it. */
+  tolerance: number;
+  shift: boolean;
+  /** ⌘ or Ctrl. */
+  free: boolean;
+}
+
+/** What a drag does from where it began. */
+export interface Drag {
+  move: (p: Pointer) => void;
+  end: (p: Pointer) => void;
+  cancel: () => void;
+}
+
+/** What the pointer does in a drawing. */
+export interface Tool {
+  click: (p: Pointer, double: boolean) => void;
+  hover?: (p: Pointer | null) => void;
+  /** Null if the drawing is to move instead. */
+  drag?: (from: Pointer) => Drag | null;
+  /** Draws over the drawing, in millimetres. `pixel` is how long a point of the screen is. */
+  paint?: (ctx: CanvasRenderingContext2D, pixel: number) => void;
 }
 
 /** The picture that was drawn last is larger than the window, so that moving mostly means shifting it. */
@@ -18,14 +38,16 @@ export class Pane {
   doc: Doc | null = null;
   /** Its scale is in points of the screen for each millimetre. */
   view: View = { x: 0, y: 0, scale: 1, flipped: false };
-  onClick: (at: Point, tolerance: number, double: boolean) => void = () => {};
-  onMove: (at: Point | null) => void = () => {};
+  tool: Tool = { click: () => {} };
+  /** The drawing moves with the pointer, whatever the tool is. */
+  static hand = false;
 
   private canvas: HTMLCanvasElement;
   private scene: Scene | null = null;
   /** Those that were shown before, as long as their documents are open: a large board takes half a second to put together. */
   private scenes = new WeakMap<Doc, Scene>();
-  private look: Look = { hidden: new Set(), selection: null, theme: "dark" };
+  private look: Look = { hidden: new Set(), selection: [], dim: true, theme: "dark" };
+  private stopDrag: () => boolean = () => false;
   private picture = document.createElement("canvas");
   private pictureOf: { view: View; look: Look; scene: Scene; pixel: number } | null = null;
   /** The whole drawing is shown, also after the window changes its size. */
@@ -151,12 +173,16 @@ export class Pane {
         picture.width = w;
         picture.height = h;
       }
-      scene.paint(picture.getContext("2d")!, w, h, pixel, view, look.hidden, look.selection, look.theme);
+      scene.paint(picture.getContext("2d")!, w, h, pixel, view, look);
       of = this.pictureOf = { view, look, scene, pixel };
     }
     const scale = view.scale / of!.view.scale, across = view.flipped ? -view.scale : view.scale;
     const w = picture.width * scale, h = picture.height * scale;
     ctx.drawImage(picture, Math.round((width - w) / 2 - (view.x - of!.view.x) * across), Math.round((height - h) / 2 - (view.y - of!.view.y) * view.scale), w, h);
+    if (this.tool.paint) {
+      ctx.setTransform(across, 0, 0, view.scale, width / 2 - view.x * across, height / 2 - view.y * view.scale);
+      this.tool.paint(ctx, pixel / view.scale);
+    }
     clearTimeout(this.sharpen);
     if (Math.abs(scale - 1) > 1e-9) this.sharpen = window.setTimeout(() => this.paint(true), 120);
   }
@@ -167,6 +193,29 @@ export class Pane {
     return [x + ((e.clientX - box.left - box.width / 2) / scale) * (flipped ? -1 : 1), y + (e.clientY - box.top - box.height / 2) / scale];
   }
 
+  private pointer(e: PointerEvent | MouseEvent): Pointer {
+    return { at: this.place(e), tolerance: this.tolerance, shift: e.shiftKey, free: e.metaKey || e.ctrlKey };
+  }
+
+  get tolerance(): number {
+    return STILL / this.view.scale;
+  }
+
+  /** Ends a drag as if it hadn't begun. Whether there was one. */
+  cancel(): boolean {
+    return this.stopDrag();
+  }
+
+  /** Moves as far as needed to have a point in view. */
+  follow([x, y]: Point): void {
+    const { scale } = this.view, right = this.canvas.clientWidth / 2 / scale - 20 / scale, down = this.canvas.clientHeight / 2 / scale - 20 / scale;
+    const to = (at: number, room: number, now: number) => (room > 0 ? Math.max(at - room, Math.min(at + room, now)) : at);
+    const next = { ...this.view, x: to(x, right, this.view.x), y: to(y, down, this.view.y) };
+    if (next.x === this.view.x && next.y === this.view.y) return;
+    this.fitted = false;
+    this.move(next);
+  }
+
   private pan(right: number, down: number): void {
     const { scale, flipped } = this.view;
     this.fitted = false;
@@ -175,30 +224,48 @@ export class Pane {
 
   private listen(): void {
     const { canvas } = this;
-    let from: { x: number; y: number } | null = null, moved = false;
+    let from: { x: number; y: number; start: Pointer; hand: boolean } | null = null, moved = false, drag: Drag | null = null;
     canvas.addEventListener("pointerdown", (e) => {
-      if (e.button > 1) return;
-      from = { x: e.clientX, y: e.clientY };
+      if (e.button > 2 || from) return;
+      from = { x: e.clientX, y: e.clientY, start: this.pointer(e), hand: e.button > 0 || Pane.hand || e.pointerType === "touch" };
       moved = false;
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener("pointermove", (e) => {
-      if (this.doc) this.onMove(this.place(e));
+      if (!this.doc) return;
+      const now = this.pointer(e);
+      if (!drag) this.tool.hover?.(now);
       if (!from || (!moved && Math.hypot(e.clientX - from.x, e.clientY - from.y) < STILL)) return;
-      moved = true;
-      canvas.classList.add("moving");
+      if (!moved) {
+        moved = true;
+        drag = from.hand ? null : (this.tool.drag?.(from.start) ?? null);
+        canvas.classList.toggle("moving", !drag);
+      }
+      if (drag) return drag.move(now);
       this.pan(from.x - e.clientX, from.y - e.clientY);
-      from = { x: e.clientX, y: e.clientY };
+      [from.x, from.y] = [e.clientX, e.clientY];
     });
     const end = (e: PointerEvent) => {
-      if (from && !moved && e.type === "pointerup" && e.button === 0 && this.doc) this.onClick(this.place(e), STILL / this.view.scale, false);
-      from = null;
+      const [was, dragged] = [from, drag];
+      from = drag = null;
       canvas.classList.remove("moving");
+      if (!was || !this.doc) return;
+      if (dragged) dragged[e.type === "pointerup" ? "end" : "cancel"](this.pointer(e));
+      else if (!moved && e.type === "pointerup" && e.button === 0 && !was.hand) this.tool.click(this.pointer(e), false);
+    };
+    this.stopDrag = () => {
+      const dragged = drag;
+      if (!dragged) return false;
+      from = drag = null;
+      dragged.cancel();
+      return true;
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
-    canvas.addEventListener("pointerleave", () => this.onMove(null));
-    canvas.addEventListener("dblclick", (e) => this.doc && this.onClick(this.place(e), STILL / this.view.scale, true));
+    canvas.addEventListener("pointerleave", () => this.tool.hover?.(null));
+    canvas.addEventListener("dblclick", (e) => this.doc && e.button === 0 && this.tool.click(this.pointer(e), true));
+    // The right button moves the drawing.
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
     // Two fingers pan and a pinch zooms. The wheel of a mouse zooms: it turns in steps of 120, and fingers start slowly.
     let last = 0, wheel = false;

@@ -105,7 +105,7 @@ test("a pad and a via have their own copper on each layer, and are still one pad
   assert.deepEqual(lands((i) => i.layer === "Vias" && i.x === 120), ["F.Cu 1.2x1.2", "In1.Cu 1.8x1.8", "In2.Cu 0.9x0.9", "B.Cu 1.4x1.4"]);
   assert.deepEqual(board!.parts[0]!.pads.map((p) => [p.num, p.net]), [["1", "IN"], ["2", "OUT"], ["3", "GND"]]);
   // 1 mm beside the via there is copper on the back only.
-  const keys = (hidden: string[]) => at(board!, spot(8, 25), new Set(hidden), 0.01, false).map((s) => s.key);
+  const keys = (hidden: string[]) => at(board!, spot(8, 25), 0.01, { hidden: new Set(hidden) }).filter((s) => s.type === "net").map((s) => s.key);
   assert.deepEqual([keys([]), keys(["B.Cu"])], [["OUT"], []]);
 });
 

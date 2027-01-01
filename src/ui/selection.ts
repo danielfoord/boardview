@@ -1,24 +1,27 @@
-// Selecting on one drawing, and moving the others to it.
+// What is selected, in both drawings, and which sheet shows.
 
 import type { Pane } from "../pane.ts";
-import { at, blockAt } from "../pick.ts";
-import type { Box, Doc, Item, Selection } from "../types.ts";
+import { outlines, reach } from "../outline.ts";
+import { piecesOf } from "../select.ts";
+import type { Box, Doc, Selected, Selection } from "../types.ts";
 import { showDetail } from "./detail.ts";
-import { $ } from "./dom.ts";
 import { onJobviewChange } from "./jobview.ts";
-import { isOn, layersOf, look } from "./layers.ts";
+import { look } from "./layers.ts";
 import { panes, sheet, shown } from "./shown.ts";
 
-const has = (doc: Doc, s: Selection) => (s.type === "net" ? doc.nets.includes(s.key) : s.type === "ref" ? doc.parts.some((p) => p.ref === s.key) : false);
+const isIn = (doc: Doc, s: Selected) => (s.type === "net" ? doc.nets.includes(s.key) : s.type === "ref" ? doc.parts.some((p) => p.ref === s.key) : doc.pieces.has(s.key));
 
-export const all = (s: Selection): Selection[] => [s, ...(s.also ?? [])];
-
-function boxOf(doc: Doc, selected: Selection): Box | null {
-  const keys = (type: Selection["type"]) => new Set(all(selected).filter((s) => s.type === type).map((s) => s.key));
+/** Where to look for what is selected. */
+function boxOf(doc: Doc, selection: Selection): Box | null {
+  const keys = (type: Selected["type"]) => new Set(selection.filter((s) => s.type === type).map((s) => s.key));
   // A net can be all over the board. With a part, the part is where to look.
   const refs = keys("ref"), nets = keys("net"), boxes: Box[] = doc.parts.filter((p) => refs.has(p.ref));
+  for (const p of piecesOf(doc, selection.filter((s) => s.type === "item"))) {
+    const [left, top, right, bottom] = reach(p.items.flatMap(outlines));
+    boxes.push({ x: (left + right) / 2, y: (top + bottom) / 2, w: right - left, h: bottom - top });
+  }
   if (!boxes.length)
-    for (const i of doc.items as Item[]) {
+    for (const i of doc.items) {
       if (!i.net || !nets.has(i.net) || i.zone) continue;
       for (const [x, y] of i.points ?? [[i.x, i.y]]) boxes.push({ x: x!, y: y!, w: 0, h: 0 });
     }
@@ -28,41 +31,25 @@ function boxOf(doc: Doc, selected: Selection): Box | null {
   return { x: (left + right) / 2, y: (top + bottom) / 2, w: Math.max(right - left, 1), h: Math.max(bottom - top, 1) };
 }
 
-/** `from` is the drawing that was clicked. The others move to where it is. */
-export function select(next: Selection | null, from?: Pane): void {
+/** `from` is the drawing that it was selected in. The others move to where it is. */
+export function select(next: Selection, from?: Pane): void {
   shown.selection = next;
-  if (next && next.type !== "sheet") {
-    if (from !== panes.schematic && !(sheet() && has(sheet()!, next))) {
-      const other = shown.project?.sheets.find((s) => has(s, next));
+  shown.selectedIn = from ?? null;
+  // Things without a name are in one drawing only.
+  const named = next.filter((s) => s.type !== "item");
+  if (next.length && (!from || named.length)) {
+    const wanted = from ? named : next;
+    if (from !== panes.schematic && !(sheet() && wanted.some((s) => isIn(sheet()!, s)))) {
+      const other = shown.project?.sheets.find((s) => wanted.some((w) => isIn(s, w)));
       if (other) showSheet(other);
     }
     for (const pane of Object.values(panes)) {
-      const box = pane !== from && pane.doc && boxOf(pane.doc, next);
+      const box = pane !== from && pane.doc && boxOf(pane.doc, wanted);
       if (box) pane.reveal(box);
     }
   }
   look();
   drawDetail();
-}
-
-for (const pane of Object.values(panes)) {
-  let last: { x: number; y: number } | null = null;
-  pane.onClick = (q, tolerance, double) => {
-    const doc = pane.doc!;
-    if (double) {
-      const target = blockAt(doc, q)?.target, inside = shown.project?.sheets.find((s) => s.path === target);
-      if (inside) showSheet(inside);
-      return;
-    }
-    const found = at(doc, q, new Set(pane === panes.board ? layersOf(doc).filter((l) => !isOn(l)) : []), tolerance, shown.flipped);
-    const again = last && Math.hypot(last.x - q[0], last.y - q[1]) < tolerance;
-    const now = again ? found.findIndex((f) => f.type === shown.selection?.type && f.key === shown.selection.key) : -1;
-    last = { x: q[0], y: q[1] };
-    select(found[(now + 1) % found.length] ?? null, pane);
-  };
-  pane.onMove = (q) => {
-    $("#point").textContent = q ? `${q[0].toFixed(2)}, ${q[1].toFixed(2)} mm` : "";
-  };
 }
 
 export const drawDetail = () => showDetail({ select, showSheet });
@@ -88,6 +75,12 @@ export function put(pane: Pane, next: Doc | null): void {
 
 export function showSheet(next: Doc): void {
   leave(panes.schematic);
-  if (shown.selection?.type === "sheet") select(null);
+  const before = sheet();
   put(panes.schematic, next);
+  // What has no name stays behind on its sheet.
+  const named = shown.selection.filter((s) => s.type !== "item" || !before?.pieces.has(s.key) || next.pieces.has(s.key));
+  if (named.length === shown.selection.length) return;
+  shown.selection = named;
+  look();
+  drawDetail();
 }

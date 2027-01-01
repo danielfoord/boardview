@@ -1,11 +1,12 @@
 // What the window shows, and the tabs. Everything else in src/ui/ goes by it.
 
 import type { Theme } from "../colours.ts";
+import { type Group, groupOf } from "../kinds.ts";
 import type { Link } from "../link.ts";
 import { Pane } from "../pane.ts";
 import type { Files, Project } from "../project.ts";
 import type { View } from "../scene.ts";
-import type { Selection } from "../types.ts";
+import type { Piece, Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
 
 export interface Folder {
@@ -63,7 +64,9 @@ export interface Tab extends Settings {
   work: Promise<void>;
   /** To follow once it is loaded. */
   link: Link | null;
-  selection: Selection | null;
+  selection: Selection;
+  /** The drawing it was selected in. None for what was searched for. */
+  selectedIn: Pane | null;
   /** Where the board and each sheet were left, by their paths. */
   views: Map<string, View>;
   /** The path of the sheet that shows. */
@@ -78,7 +81,7 @@ export interface Tab extends Settings {
 
 export const newTab = (folder: Folder | null, path: string, { flipped, layout, turned }: Settings): Tab => ({
   folder, path, flipped, layout, turned: new Map(turned),
-  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [] }, offer: null, work: Promise.resolve(), link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
+  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [] }, offer: null, work: Promise.resolve(), link: null, selection: [], selectedIn: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
 });
 
 /** In the order of the row. */
@@ -88,7 +91,13 @@ export const tabs: Tab[] = [];
 export let shown = newTab(null, "", { flipped: false, layout: (localStorage.getItem("layout") as Layout | null) ?? "both", turned: new Map() });
 export const bringToFront = (tab: Tab): void => void (shown = tab);
 
-export const page = { theme: "dark" as Theme, canEdit: true };
+export const page = {
+  theme: "dark" as Theme,
+  canEdit: true,
+  /** What is passed over when something is selected. */
+  passed: new Set<Group>(),
+};
+export const canSelect = (p: Piece) => !page.canEdit || !(page.passed.has(groupOf(p)) || (p.locked && page.passed.has("locked")));
 
 export const nameOf = ({ folder, path }: Tab) => folder?.projects.find((p) => p.path === path)?.name ?? "";
 

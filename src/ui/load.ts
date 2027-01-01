@@ -8,7 +8,7 @@ import { $, el, log } from "./dom.ts";
 import { look, showLayers } from "./layers.ts";
 import { showLayout } from "./layout.ts";
 import { notice } from "./notice.ts";
-import { all, drawDetail, put, select, showSheet } from "./selection.ts";
+import { drawDetail, put, select, showSheet } from "./selection.ts";
 import { inTurn, type Offer, panes, shown, type Status, type Tab, tabs } from "./shown.ts";
 import { showStatus } from "./status.ts";
 
@@ -94,7 +94,7 @@ function follow(): void {
     if (tab !== shown) return;
     select(wanted);
     if (missing) notice([...project.problems, missing].join("\n"));
-    log(`opened a link: ${wanted ? all(wanted).map((s) => s.key).join(", ") : "nothing selected"}${missing && `. ${missing}`}`);
+    log(`opened a link: ${wanted.map((s) => s.key).join(", ") || "nothing selected"}${missing && `. ${missing}`}`);
   });
 }
 

@@ -89,6 +89,47 @@ export function bounds(items) {
 export function sheet(name, schematic = false) {
   return { name, schematic, parts: [], items: [], copper: [], problems: [] };
 }
+// Has "read" draw each list directly inside the file, and gives what it drew
+// to a piece with that list's id. Files before KiCad 6 and damaged ones have
+// things without an id of their own: those go by their place in the file.
+export function eachPiece(root, doc, read) {
+  const groups = [];
+  doc.pieces = new Map();
+  root.forEach((n, index) => {
+    if (!index || !Array.isArray(n)) return;
+    const [first, parts] = [doc.items.length, doc.parts.length];
+    read(n);
+    const value = (k) => n.find((e) => Array.isArray(e) && e[0] === k)?.[1];
+    let id = value("uuid") || value("tstamp") || value("id");
+    if (!id || doc.pieces.has(id)) id = (id ?? "") + "#" + index;
+    if (n[0] === "group") {
+      const members = n.find((e) => e[0] === "members") || [];
+      groups.push({ id, members: members.slice(1) });
+    }
+    const items = doc.items.slice(first);
+    if (!items.length) return;
+    const piece = {
+      id,
+      kind: n[0],
+      locked: value("locked") === "yes" || n.includes("locked"),
+      items,
+      ...(doc.parts.length > parts && { ref: doc.parts.at(-1).ref }),
+    };
+    for (const i of items) i.from = piece;
+    doc.pieces.set(id, piece);
+  });
+  // A group can be in another one. Its members are all those of the outermost.
+  const inside = new Map(groups.flatMap((g) => g.members.map((m) => [m, g])));
+  const everyone = new Map(groups.map((g) => [g, []]));
+  for (const piece of doc.pieces.values()) {
+    let group = inside.get(piece.id);
+    for (let deep = 0; deep < 20 && inside.has(group?.id); deep++)
+      group = inside.get(group.id);
+    if (!group) continue;
+    piece.group = everyone.get(group);
+    piece.group.push(piece.id);
+  }
+}
 export function finish(doc) {
   const edges = doc.items.filter((i) => i.layer === "Edge.Cuts" && i.points);
   doc.box = bounds(edges.length ? edges : doc.items);

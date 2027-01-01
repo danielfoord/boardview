@@ -2,8 +2,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Pane } from "../pane.ts";
+import { Pane } from "../pane.ts";
 import { themeButton } from "../theme.ts";
+import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen } from "./ask.ts";
 import { $, log, mac } from "./dom.ts";
@@ -11,20 +12,16 @@ import { redo, save, undo } from "./edit.ts";
 import { field } from "./finder.ts";
 import { choose, openFolder } from "./folder.ts";
 import { look, showLayers } from "./layers.ts";
-import { flip, showLayout } from "./layout.ts";
+import { showKinds } from "./kinds.ts";
+import { current, flip, showLayout } from "./layout.ts";
 import { load } from "./load.ts";
 import { notice } from "./notice.ts";
-import { drawDetail, select } from "./selection.ts";
+import { back, clickThere, selectAll, selectJoined, startBox, step } from "./pointer.ts";
+import { drawDetail } from "./selection.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { showStatus } from "./status.ts";
 import { closeTab, cycle } from "./tabs.ts";
 import "./versions.ts";
-
-let used: Pane = panes.board;
-for (const pane of Object.values(panes)) $(pane === panes.board ? "#board" : "#schematic").addEventListener("pointerdown", () => (used = pane));
-
-/** The drawing that was used last, if it shows. */
-const current = () => (shown.layout === "both" ? used : panes[shown.layout]);
 
 const setTheme = themeButton($("#theme"), () => {
   page.theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -42,6 +39,8 @@ const inField = (command: "undo" | "redo", other: () => void) => () => {
 function setEditing(can: boolean): void {
   page.canEdit = can;
   showStatus();
+  showKinds();
+  look();
   drawDetail();
 }
 void invoke<boolean>("only_look").then((only) => setEditing(!only));
@@ -66,6 +65,8 @@ const commands: Record<string, () => void> = {
   save: () => void (page.canEdit && !dialogOpen() && save()),
   undo: inField("undo", undo),
   redo: inField("redo", redo),
+  "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || selectAll()),
+  "select-joined": () => dialogOpen() || selectJoined(),
   find: () => field.focus(),
   "show-board": () => showLayout("board"),
   "show-schematic": () => showLayout("schematic"),
@@ -90,12 +91,31 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEv
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
 
 // On macOS the menu has these.
-const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
+const KEYS: Record<string, string> = { o: "open", r: "reload", w: "close-tab", s: "save", z: "undo", y: "redo", a: "select-all", f: "find", 1: "show-board", 2: "show-schematic", 3: "show-both", "=": "zoom-in", "+": "zoom-in", "-": "zoom-out", 0: "fit" };
 $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
 
+const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+/** Keys for the drawings. A button that has the focus keeps its own. */
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") select(null);
+  if (e.metaKey || e.ctrlKey || e.altKey || typing() || dialogOpen() || (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input"))) return;
+  const arrow = ARROWS[e.key], by = e.shiftKey ? 10 : 1;
+  if (arrow) step(arrow[0] * by, arrow[1] * by);
+  else if (e.key === "Enter") clickThere(e.shiftKey);
+  else if (e.key.toLowerCase() === "b") startBox();
+  else if (e.key === " ") hand(true);
+  else return;
+  e.preventDefault();
+});
+function hand(on: boolean): void {
+  Pane.hand = on;
+  document.body.classList.toggle("hand", on);
+}
+addEventListener("keyup", (e) => e.key === " " && hand(false));
+addEventListener("blur", () => hand(false));
+
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") back();
   const bracket = (mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.code.startsWith("Bracket");
   if ((e.ctrlKey && e.key === "Tab") || bracket) {
     e.preventDefault();
@@ -103,9 +123,9 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (mac || !e.ctrlKey || e.altKey) return;
-  const key = e.key.toLowerCase(), command = (e.shiftKey && { f: "flip", z: "redo" }[key]) || KEYS[key];
+  const key = e.key.toLowerCase(), command = (e.shiftKey && { a: "select-joined", f: "flip", z: "redo" }[key]) || KEYS[key];
   // A text field has its own undo.
-  if (!command || (/do$/.test(command) && typing())) return;
+  if (!command || (/do$|^select/.test(command) && typing())) return;
   e.preventDefault();
   commands[command]!();
 });

@@ -43,8 +43,9 @@ file. To turn it off, choose BoardView ▸ Check for Updates… (in the status b
 **Open Folder…** finds every KiCad project in a folder and lists them. Each project that you open gets a tab. The one
 in front opens again next time.
 
-- Drag or use two fingers to move. Pinch, turn the mouse wheel or use ⌘+ and ⌘− to zoom. ⌘0 shows everything.
-- Click a part or a track. Click again for what is under it.
+- Use two fingers, the right or middle button of the mouse, or Space and a drag to move. Pinch, turn the mouse wheel or
+  use ⌘+ and ⌘− to zoom. ⌘0 shows everything.
+- Click a part, a track or anything else. Click again for the track's net, and for what is under it.
 - Double-click a sheet to open it.
 - ⌘F finds parts by reference, value or any field, and nets.
 - Layers are on the left. **Back** shows the board from behind.
@@ -64,6 +65,19 @@ From the terminal:
 devbox run dev                      # the last folder
 devbox run dev /path/to/a/folder    # a folder
 ```
+
+### Select
+
+- Drag a box from left to right to take what is completely inside, or from right to left to take also what it touches.
+- `⇧` and a click or a box add to what is selected. A click with `⇧` on what is selected takes it away.
+- `⌘A` selects everything in the drawing, and `⇧⌘A` what is connected to the selected tracks or wires, up to the next pads.
+- **Can be selected**, under the layers, says what clicks and boxes find, such as only tracks.
+- A click on a member of a group selects the group, and another one the member.
+- Without a mouse: the arrow keys move a crosshair, with `⇧` ten steps at once. `Enter` clicks there, `⇧Enter` adds, and
+  `B` begins a box that `Enter` ends.
+- `Esc` goes back: first out of a box, then to nothing selected.
+
+With editing turned off, a drag moves the drawing, and a click on a track selects its whole net.
 
 ### Edit
 
@@ -134,7 +148,8 @@ devbox run changelog    # what the next release will say
 - `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes them.
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
-- `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
+- `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
+  a box, and `src/joined.ts` what is connected.
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,
   folders and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).

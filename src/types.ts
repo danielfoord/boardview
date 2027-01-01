@@ -19,7 +19,23 @@ export interface Picture {
   ppi: number;
 }
 
+/** What is directly inside a file, such as a footprint, a track or a wire, and what is drawn of it. */
+export interface Piece {
+  /** KiCad's own. Without one it goes by its place in the file. */
+  id: string;
+  /** KiCad's name for it: "footprint", "segment", "wire". */
+  kind: string;
+  locked: boolean;
+  items: Item[];
+  /** Of a part its reference. */
+  ref?: string;
+  /** The ids of all that are in the same group. */
+  group?: string[];
+}
+
 export interface Item {
+  /** None for the border of the sheet. */
+  from?: Piece;
   layer: string;
   x: number;
   y: number;
@@ -111,6 +127,8 @@ export interface Doc {
   pageNumber: string;
   depth: number;
   items: Item[];
+  /** By their ids, in the order of the file. */
+  pieces: Map<string, Piece>;
   parts: Part[];
   blocks?: Block[];
   box: Box;
@@ -123,4 +141,11 @@ export interface Doc {
   problems: string[];
 }
 
-export type Selection = { type: "ref" | "net" | "sheet"; key: string; /** Found together with it, for a link that names more than one. */ also?: Selection[] };
+/** A part by its reference, a net by its name, or any other piece by its id. */
+export interface Selected {
+  type: "ref" | "net" | "item";
+  key: string;
+  /** Of a part the one symbol or footprint that was clicked. Others of the same part are not meant. */
+  id?: string;
+}
+export type Selection = readonly Selected[];

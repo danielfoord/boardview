@@ -1,8 +1,15 @@
 // Which drawings show, how wide they are, and the side of the board.
 
+import type { Pane } from "../pane.ts";
 import { $ } from "./dom.ts";
 import { look, showLayers } from "./layers.ts";
 import { type Layout, panes, shown } from "./shown.ts";
+
+let used: Pane = panes.board;
+/** The drawing that was used last, if it shows. */
+export const current = () => (shown.layout === "both" ? used : panes[shown.layout]);
+export const use = (pane: Pane): void => void (used = pane);
+for (const pane of Object.values(panes)) $(pane === panes.board ? "#board" : "#schematic").addEventListener("pointerdown", () => use(pane));
 
 export function showLayout(next: Layout): void {
   shown.layout = next;
