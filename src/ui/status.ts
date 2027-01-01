@@ -19,7 +19,7 @@ function lost({ when, names, changed }: Offer): string {
 
 /** Call after something has changed, and when another tab comes to the front. */
 export function showStatus(tab = shown): void {
-  const { undo, redo, unsaved, changed } = tab.status;
+  const { undo, redo, unsaved, changed, unfilled } = tab.status;
   tab.el.querySelector<HTMLElement>(".unsaved")?.toggleAttribute("hidden", !unsaved.length);
   if (tab !== shown) return;
   const switched = $("#editing");
@@ -27,6 +27,7 @@ export function showStatus(tab = shown): void {
   switched.setAttribute("aria-label", "Editing");
   switched.title = page.canEdit ? "Editing is on. Click to only look." : "You can only look. Click to edit.";
   $("#history").hidden = !page.canEdit;
+  $("#unfilled").hidden = !unfilled.length;
   $("#changed").hidden = !changed.length;
   $("#changed span").textContent = `Another program has changed ${listed(changed.map(fileName))}, and you have changes that aren't saved. Look at both, and choose the one to go on with.`;
   for (const b of document.querySelectorAll<HTMLElement>("[data-version]")) b.setAttribute("aria-pressed", String((b.dataset.version === "theirs") === !!tab.mine));

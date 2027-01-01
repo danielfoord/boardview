@@ -1,5 +1,6 @@
 // What the pieces of KiCad's files are called, and what they are like.
 import { dist } from "./kiviewer/model.js";
+import { listed } from "./parts.ts";
 import type { Doc, Piece } from "./types.ts";
 
 /** What can be chosen to be selected or not. */
@@ -57,6 +58,13 @@ const kind = (p: Piece): [name: string, group: Group] => {
 export const nameOf = (p: Piece) => (p.ref ? "Part" : kind(p)[0]);
 export const groupOf = (p: Piece) => kind(p)[1];
 export const plural = (name: string, n: number) => (n === 1 ? name : name === "Bus" ? "Buses" : name === "Bus Entry" ? "Bus Entries" : name === "Text Box" ? "Text Boxes" : name.endsWith("s") ? name : `${name}s`);
+
+/** "R1", "R1 and R2", "3 Wires", or "5 Things" if they are of several kinds. */
+export function called(pieces: readonly Piece[]): string {
+  const refs = [...new Set(pieces.flatMap((p) => p.ref ?? []))], names = new Set(pieces.map(nameOf)), [name] = names;
+  if (refs.length && refs.length < 4 && names.size === 1) return listed(refs);
+  return pieces.length === 1 ? name! : `${pieces.length} ${names.size === 1 ? plural(name!, pieces.length) : "Things"}`;
+}
 
 const mm = (v: number) => `${Number(v.toFixed(3))} mm`;
 

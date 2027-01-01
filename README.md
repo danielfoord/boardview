@@ -73,8 +73,8 @@ devbox run dev /path/to/a/folder    # a folder
 - `⌘A` selects everything in the drawing, and `⇧⌘A` what is connected to the selected tracks or wires, up to the next pads.
 - **Can be selected**, under the layers, says what clicks and boxes find, such as only tracks.
 - A click on a member of a group selects the group, and another one the member.
-- Without a mouse: the arrow keys move a crosshair, with `⇧` ten steps at once. `Enter` clicks there, `⇧Enter` adds, and
-  `B` begins a box that `Enter` ends.
+- Without a mouse: with nothing selected, the arrow keys move a crosshair, with `⇧` ten steps at once. `Enter` clicks there,
+  `⇧Enter` adds, and `B` begins a box that `Enter` ends.
 - `Esc` goes back: first out of a box, then to nothing selected.
 
 With editing turned off, a drag moves the drawing, and a click on a track selects its whole net.
@@ -89,10 +89,31 @@ With editing turned off, a drag moves the drawing, and a click on a track select
 - `⌘U` or a click on the unit in the status bar goes from millimetres to mils and inches.
 - `⇧⌘M` measures: click two points, or drag from one to the other. `Esc` ends it.
 
+### Move, turn and delete
+
+- Drag a part, or anything that is selected, to move it. A drag from anywhere else draws a box, also over a zone or a track of
+  a board: click those first.
+- `M` picks up what is selected, and a click or `Enter` puts it down. `Esc` leaves it where it was.
+- On a sheet, wires follow a drag and stay connected. They go around what they have no business with, and leave a pin the way it
+  points. `G` picks something up with its wires, and with `M` they stay behind.
+- The arrow keys move what is selected along the grid, with `⇧` ten steps at once. What you do with them in one go is undone
+  in one go.
+- `R` turns to the left and `⇧R` to the right. `F` has a part go to the other side of the board. `X` and `Y` mirror on a sheet.
+  All of them also work while you hold something.
+- Click **X**, **Y** or **Angle** in the details to type a place: `12.7`, `500 mil`, `0.5 in`. On a board any angle will do.
+- `⌫` deletes.
+- What is locked stays where it is, and BoardView says so.
+
+What you pick up by a pin, a pad or an end goes onto other pins, pads and ends exactly, at any zoom. Picked up elsewhere, it is its
+own place in the file that goes to the grid.
+
+Once something of copper has moved, the zones no longer fit what is around them. The status bar says so until they are filled
+again, for now in KiCad. Tracks don't follow a part yet.
+
 ### Edit
 
 Click a value in the details of a part to change it: its value, or any other field. It changes in the schematic and on the
-board at once. The reference and the footprint can't be changed yet, and neither can what is drawn:
+board at once. The reference and the footprint can't be changed yet, and nothing new can be drawn:
 [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 - `⌘Z` undoes, `⇧⌘Z` does it again, also after saving. `⌘S` saves. A dot on the tab says that something isn't saved.

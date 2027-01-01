@@ -25,9 +25,11 @@ export interface Piece {
   id: string;
   /** KiCad's name for it: "footprint", "segment", "wire". */
   kind: string;
+  /** By itself, or with its group. */
   locked: boolean;
-  /** Where KiCad says it is. */
+  /** Where KiCad says it is, and how far it is turned, in degrees against the clock. */
   at?: Point;
+  angle?: number;
   items: Item[];
   /** Of a part its reference. */
   ref?: string;
@@ -126,6 +128,8 @@ export interface Block {
 
 export interface Doc {
   name: string;
+  /** Where it is. A sheet that is used twice is two documents with the same file. */
+  file: string;
   schematic: boolean;
   /** Of a board its file, and of a sheet the ids of the sheets down to it. */
   path: string;

@@ -20,37 +20,28 @@ export const onFieldChange = (then: typeof change) => void (change = then);
 /** Those have to go with other changes: a new footprint for one. */
 const FIXED = ["Reference", "Footprint"];
 
-/** Has the values in a list of facts about a part change with a click. */
-export function editable(facts: HTMLElement, ref: string): void {
-  // The version on the disk is only there to look at.
-  if (!page.canEdit || !shown.project || shown.mine) return;
-  // Another tab can be in front by the time the typing ends.
-  const tab = shown, { sheets, board } = shown.project, { refs, ids } = together([...sheets, ...(board ? [board] : [])], ref);
-  invoke<[name: string, value: string][]>("part_fields", { project: tab.path, ids }).then(
-    (fields) => {
-      const written = new Map(fields);
-      for (const dt of facts.querySelectorAll("dt")) {
-        const field = dt.textContent, value = written.get(field), dd = dt.nextElementSibling as HTMLElement;
-        if (value === undefined || FIXED.includes(field)) continue;
-        const b = el("button", { class: "value", title: `Change ${field}` }, dd.textContent);
-        b.addEventListener("click", () => type(dd, field, value));
-        dd.replaceChildren(b);
-      }
-    },
-    (why) => facts.after(el("p", { class: "pins muted" }, String(why))),
-  );
-
-  /** `value` is as written in the file: what shows has variables filled in. */
-  function type(dd: HTMLElement, field: string, value: string): void {
-    const before = [...dd.childNodes], others = refs.filter((r) => r !== ref);
-    const input = el("input", { "aria-label": field, spellcheck: "false", autocomplete: "off" }) as HTMLInputElement;
-    input.value = value;
+/**
+ * Has a value change with a click. `written` is what to type on, and `apply` says what is wrong with what was typed, or
+ * does it. `note` is said below while it is open.
+ */
+export function typed(dd: HTMLElement, name: string, written: string, apply: (value: string) => string | void, note = ""): void {
+  const b = el("button", { class: "value", title: `Change ${name}` }, dd.textContent);
+  b.addEventListener("click", () => {
+    const input = el("input", { "aria-label": name, spellcheck: "false", autocomplete: "off" }) as HTMLInputElement, below = el("div", { class: "muted" }, note);
+    input.value = written;
+    below.hidden = !note;
     let open = true;
-    const end = (apply: boolean) => {
+    const end = (does: boolean) => {
       if (!open) return;
+      const wrong = does && input.value !== written ? apply(input.value) : undefined;
+      if (wrong) {
+        input.setAttribute("aria-invalid", "true");
+        below.textContent = wrong;
+        below.hidden = false;
+        return;
+      }
       open = false;
-      dd.replaceChildren(...before);
-      if (apply && input.value !== value) change(tab, { name: `${field} of ${listed(refs)}`, ids, field, value: input.value });
+      dd.replaceChildren(b);
     };
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") end(true);
@@ -59,8 +50,33 @@ export function editable(facts: HTMLElement, ref: string): void {
       // Escape would also close the details.
       e.stopPropagation();
     });
-    input.addEventListener("blur", () => end(true));
-    dd.replaceChildren(input, ...(others.length ? [el("div", { class: "muted" }, `Also for ${listed(others)}, on the same sheet used again`)] : []));
+    input.addEventListener("blur", () => {
+      end(true);
+      // What can't be right is let go of once the user is elsewhere.
+      end(false);
+    });
+    dd.replaceChildren(input, below);
     input.select();
-  }
+  });
+  dd.replaceChildren(b);
+}
+
+/** Has the values in a list of facts about a part change with a click. */
+export function editable(facts: HTMLElement, ref: string): void {
+  // The version on the disk is only there to look at.
+  if (!page.canEdit || !shown.project || shown.mine) return;
+  // Another tab can be in front by the time the typing ends.
+  const tab = shown, { sheets, board } = shown.project, { refs, ids } = together([...sheets, ...(board ? [board] : [])], ref), others = refs.filter((r) => r !== ref);
+  invoke<[name: string, value: string][]>("part_fields", { project: tab.path, ids }).then(
+    (fields) => {
+      const written = new Map(fields);
+      for (const dt of facts.querySelectorAll("dt")) {
+        const field = dt.textContent, value = written.get(field), dd = dt.nextElementSibling as HTMLElement;
+        if (value === undefined || FIXED.includes(field)) continue;
+        // `value` is as written in the file: what shows has variables filled in.
+        typed(dd, field, value, (next) => change(tab, { name: `${field} of ${listed(refs)}`, ids, field, value: next }), others.length ? `Also for ${listed(others)}, on the same sheet used again` : "");
+      }
+    },
+    (why) => facts.after(el("p", { class: "pins muted" }, String(why))),
+  );
 }

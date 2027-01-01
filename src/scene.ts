@@ -8,7 +8,8 @@ import { contours, rad } from "./kiviewer/model.js";
 import type { Box4 } from "./outline.ts";
 import { unpacked } from "./picture.ts";
 import { piecesOf } from "./select.ts";
-import type { Box, Doc, Item, Selection } from "./types.ts";
+import { matrixOf, type Step, through } from "./steps.ts";
+import type { Box, Doc, Item, Piece, Point, Selection } from "./types.ts";
 
 /** Items drawn in one go. Lengths are in millimetres. */
 interface Batch {
@@ -194,8 +195,92 @@ function area(path: Path2D, points: [number, number][]): void {
   line(path, twice < 0 ? points.toReversed() : points, true);
 }
 
+/** How batches are drawn: `scale` is the pixels for a millimetre, and `pixel` those for a point of the screen. */
+interface Way {
+  scale: number;
+  pixel: number;
+  hidden: ReadonlySet<string>;
+  theme: Theme;
+  /** What is in view, if it isn't all. */
+  seen?: Box4;
+  dim?: number;
+  changed: () => void;
+}
+
+function draw(ctx: CanvasRenderingContext2D, batches: Batch[], { scale, pixel, hidden, theme, seen, dim = 1, changed }: Way): void {
+  const ink = INK[theme];
+  const colour = (name: string) => (name in ink ? String(ink[name as keyof typeof ink]) : name.startsWith("#") ? name : layerColour(name, theme));
+  for (const b of batches) {
+    if (seen && (b.box[0] > seen[2] || b.box[2] < seen[0] || b.box[1] > seen[3] || b.box[3] < seen[1])) continue;
+    if (b.layers.some((l) => hidden.has(l))) continue;
+    ctx.globalAlpha = b.alpha * (b.ink === "hole" || b.ink === "body" ? 1 : dim);
+    if (b.picture) {
+      const { x, y, wide, high, picture } = b.picture, bitmap = unpacked(picture!, changed);
+      if (bitmap) ctx.drawImage(bitmap, x - wide! / 2, y - high! / 2, wide!, high!);
+    } else if (b.text) {
+      // Its size isn't known, so the ground of what is selected is a glow.
+      ctx.shadowColor = b.ink === "foundText" ? ink.foundGround : "transparent";
+      ctx.shadowBlur = (b.text.size! * scale) / 2;
+      for (let n = b.ink === "foundText" ? 4 : 1; n--; ) writeText(ctx, b.text, colour(b.ink));
+      ctx.shadowColor = "transparent";
+    } else if (b.fill) {
+      ctx.fillStyle = colour(b.ink);
+      ctx.fill(b.path);
+    } else {
+      ctx.strokeStyle = colour(b.ink);
+      ctx.lineWidth = Math.max(b.width, (b.least * pixel) / scale);
+      ctx.setLineDash(b.dash);
+      ctx.stroke(b.path);
+    }
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
+const across = (layer: string) => (/^[FB]\./.test(layer) ? (layer.startsWith("F") ? "B" : "F") + layer.slice(1) : layer);
+
+/** Things by themselves, turned and mirrored, to draw them over the picture wherever they are taken. */
+export class Loose {
+  private steps: Step[];
+  private shapes: Batch[];
+  /** On a sheet, text stays the right way around. */
+  private texts: Batch[];
+
+  constructor(doc: Doc, pieces: Iterable<Piece>, steps: Step[], flipped: boolean) {
+    this.steps = steps;
+    const [shapes, texts] = [new Batches(doc, flipped), new Batches(doc, flipped)], to = through(steps), [a, b] = matrixOf(steps);
+    const over = !doc.schematic && steps.filter((s) => "mirror" in s).length % 2 === 1;
+    for (const p of pieces)
+      for (const i of p.items) {
+        if (i.str === undefined || !doc.schematic) shapes.add(over ? { ...i, layer: across(i.layer), ...(i.side && { side: across(i.side) }) } : i, true);
+        else {
+          const [x, y] = to([i.x, i.y]), turned = Math.abs(b) > Math.abs(a);
+          texts.add({ ...i, x, y, angle: turned ? (i.angle ? 0 : -90) : i.angle }, true);
+        }
+      }
+    [this.shapes, this.texts] = [shapes.done(), texts.done()];
+  }
+
+  /** The drawing's own place and scale are set already. */
+  paint(ctx: CanvasRenderingContext2D, by: Point, way: Omit<Way, "changed">): void {
+    const all = { ...way, changed: () => {} };
+    ctx.save();
+    ctx.lineJoin = ctx.lineCap = "round";
+    ctx.translate(...by);
+    draw(ctx, this.texts, all);
+    ctx.transform(...matrixOf(this.steps));
+    draw(ctx, this.shapes, all);
+    ctx.restore();
+  }
+}
+
+const NOTHING: ReadonlySet<Piece> = new Set();
+
 export class Scene {
   private sides = new Map<boolean, Batch[]>();
+  /** The same without what is taken out of it. */
+  private rest = new Map<boolean, Batch[]>();
+  private without = NOTHING;
   private found: { of: Selection; flipped: boolean; batches: Batch[]; box: Box | null } | null = null;
   private board: Path2D | null = null;
 
@@ -214,12 +299,22 @@ export class Scene {
     if (!edges.length) this.board.rect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
   }
 
+  /** Takes things out of the picture while they are somewhere else. Whether that makes another one. */
+  take(pieces: ReadonlySet<Piece>): boolean {
+    if (pieces.size === this.without.size && [...pieces].every((p) => this.without.has(p))) return false;
+    this.without = new Set(pieces);
+    this.rest.clear();
+    this.found = null;
+    return true;
+  }
+
   private batches(flipped: boolean): Batch[] {
-    let list = this.sides.get(flipped);
+    const { without } = this, sides = without.size ? this.rest : this.sides;
+    let list = sides.get(flipped);
     if (!list) {
       const all = new Batches(this.doc, flipped);
-      for (const i of this.doc.items) all.add(i);
-      this.sides.set(flipped, (list = all.done()));
+      for (const i of this.doc.items) if (!i.from || !without.has(i.from)) all.add(i);
+      sides.set(flipped, (list = all.done()));
     }
     return list;
   }
@@ -227,8 +322,8 @@ export class Scene {
   private selected(of: Selection, flipped: boolean): Batch[] {
     if (this.found?.of !== of || this.found.flipped !== flipped) {
       const all = new Batches(this.doc, flipped);
-      const nets = new Set(of.filter((s) => s.type === "net").map((s) => s.key)), items = new Set(piecesOf(this.doc, of).flatMap((p) => p.items));
-      if (nets.size) for (const i of this.doc.items) if (i.net && nets.has(i.net)) items.add(i);
+      const nets = new Set(of.filter((s) => s.type === "net").map((s) => s.key)), items = new Set(piecesOf(this.doc, of).flatMap((p) => (this.without.has(p) ? [] : p.items)));
+      if (nets.size) for (const i of this.doc.items) if (i.net && nets.has(i.net) && !(i.from && this.without.has(i.from))) items.add(i);
       for (const i of items) all.add(i, true);
       this.found = { of, flipped, batches: all.done(), box: null };
     }
@@ -262,40 +357,13 @@ export class Scene {
       ctx.stroke(rows);
       ctx.setLineDash([]);
     }
-    const found = this.selected(selection, flipped), picked = new Set(selection.length ? piecesOf(doc, selection).map((p) => p.id) : []);
-    const colour = (name: string) => (name in ink ? String(ink[name as keyof typeof ink]) : name.startsWith("#") ? name : layerColour(name, theme));
-    const draw = (batches: Batch[], dim: number) => {
-      for (const b of batches) {
-        if (b.box[0] > seen[2] || b.box[2] < seen[0] || b.box[1] > seen[3] || b.box[3] < seen[1]) continue;
-        if (b.layers.some((l) => hidden.has(l))) continue;
-        ctx.globalAlpha = b.alpha * (b.ink === "hole" || b.ink === "body" ? 1 : dim);
-        if (b.picture) {
-          const { x, y, wide, high, picture } = b.picture, bitmap = unpacked(picture!, this.changed);
-          if (bitmap) ctx.drawImage(bitmap, x - wide! / 2, y - high! / 2, wide!, high!);
-        } else if (b.text) {
-          // Its size isn't known, so the ground of what is selected is a glow.
-          ctx.shadowColor = b.ink === "foundText" ? ink.foundGround : "transparent";
-          ctx.shadowBlur = (b.text.size! * scale) / 2;
-          for (let n = b.ink === "foundText" ? 4 : 1; n--; ) writeText(ctx, b.text, colour(b.ink));
-          ctx.shadowColor = "transparent";
-        } else if (b.fill) {
-          ctx.fillStyle = colour(b.ink);
-          ctx.fill(b.path);
-        } else {
-          ctx.strokeStyle = colour(b.ink);
-          ctx.lineWidth = Math.max(b.width, (b.least * pixel) / scale);
-          ctx.setLineDash(b.dash);
-          ctx.stroke(b.path);
-        }
-      }
-      ctx.setLineDash([]);
-    };
-    draw(this.batches(flipped), found.length && dim ? ink.dim : 1);
+    const found = this.selected(selection, flipped), picked = new Set(selection.length ? piecesOf(doc, selection).flatMap((p) => (this.without.has(p) ? [] : p.id)) : []);
+    const way: Way = { scale, pixel, hidden, theme, seen, changed: this.changed };
+    draw(ctx, this.batches(flipped), { ...way, dim: found.length && dim ? ink.dim : 1 });
     ctx.globalAlpha = 1;
     ctx.fillStyle = ink.sheet;
     for (const b of doc.blocks ?? []) if (picked.has(b.uuid)) ctx.fillRect(b.x, b.y, b.w, b.h);
-    draw(found, 1);
-    ctx.globalAlpha = 1;
+    draw(ctx, found, way);
     if (picked.size) {
       ctx.strokeStyle = ink.found;
       ctx.lineWidth = (1.5 * pixel) / scale;

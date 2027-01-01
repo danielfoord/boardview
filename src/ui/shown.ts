@@ -24,6 +24,8 @@ export interface Status {
   unsaved: string[];
   /** Those of them that another program has changed meanwhile. */
   changed: string[];
+  /** The boards with zones whose copper no longer fits what is around it. */
+  unfilled: string[];
 }
 
 /** Changes that BoardView couldn't save before it ended. */
@@ -81,7 +83,7 @@ export interface Tab extends Settings {
 
 export const newTab = (folder: Folder | null, path: string, { flipped, layout, turned }: Settings): Tab => ({
   folder, path, flipped, layout, turned: new Map(turned),
-  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [] }, offer: null, work: Promise.resolve(), link: null, selection: [], selectedIn: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
+  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [], unfilled: [] }, offer: null, work: Promise.resolve(), link: null, selection: [], selectedIn: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
 });
 
 /** In the order of the row. */

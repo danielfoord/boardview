@@ -29,6 +29,8 @@ export function step(right: number, down: number): { pane: Pane; at: Point } | n
 }
 
 export const there = () => crosshair;
+/** The same as a pointer, in the drawing it is in. */
+export const pointerThere = (pane: Pane): Pointer | null => (crosshair?.pane === pane ? pointer(crosshair) : null);
 
 /** Whether it showed. */
 export function hide(): boolean {

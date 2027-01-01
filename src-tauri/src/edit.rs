@@ -2,11 +2,12 @@
 //!
 //! With the switch to only look, no project is opened here, and nothing here does anything.
 
+use crate::fills::Fills;
 use crate::save::{self, Changed, Digest, Stopped};
 use crate::unsaved::{self, Record, Unsaved};
 use crate::watch::Watch;
 use crate::{lock, settings};
-use kicad::{Edit, File, Kind, Project, Refused, Work};
+use kicad::{Act, Edit, File, Kind, Project, Refused, Work};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ struct Open {
     project: Project,
     /// What each file was when it was read or written. Only that is written over.
     disk: HashMap<PathBuf, Digest>,
+    /// The boards as they were when their zones were filled. None if that is longer ago than they were read.
+    filled: HashMap<PathBuf, Option<File>>,
     /// Files with changes here that somebody else has changed too, and what they are now. The user has to choose.
     other: BTreeMap<PathBuf, Digest>,
     /// Files with a lock of BoardView.
@@ -37,6 +40,7 @@ struct Open {
 pub struct Projects {
     open: Mutex<HashMap<PathBuf, Open>>,
     only_look: AtomicBool,
+    fills: Fills,
 }
 
 #[tauri::command]
@@ -93,7 +97,7 @@ impl Open {
 
     /// Takes in what is on the disk now, and gives the text to go on with if that is another: the one with the changes
     /// that aren't saved.
-    fn read(&mut self, path: &Path, bytes: Option<&[u8]>) -> Option<String> {
+    fn read(&mut self, path: &Path, bytes: Option<&[u8]>, fills: &Fills) -> Option<String> {
         let now = bytes.map(save::digest);
         let file = bytes.and_then(|b| Self::file(crate::folder::extension(path).and_then(Kind::of), b));
         if self.unsaved(path) {
@@ -112,6 +116,9 @@ impl Open {
         self.disk.insert(path.into(), now);
         // One that can't be read here can't be edited, but the page says that itself.
         if let Some(file) = file {
+            if file.kind() == Kind::Board {
+                self.filled.insert(path.into(), (!fills.out_of_date(&now)).then(|| file.clone()));
+            }
             self.project.open(path, file);
         }
         None
@@ -143,6 +150,12 @@ impl Open {
         let step = if redo { self.project.redo() } else { self.project.undo() };
         self.settle(project);
         Ok(Done::new(self, step.map(|(_, edits)| edits).unwrap_or_default()))
+    }
+
+    /// The boards with zones whose copper no longer fits what is around it.
+    fn unfilled(&self) -> Vec<PathBuf> {
+        let old = self.filled.iter().filter(|(path, then)| self.project.file(path).is_some_and(|now| then.as_ref().is_none_or(|then| kicad::out_of_date(then, now))));
+        old.map(|(path, _)| path.clone()).collect()
     }
 
     /// What there is to save.
@@ -219,7 +232,7 @@ impl Projects {
         let mut projects = self.open.lock().unwrap();
         let open = projects.get_mut(project)?;
         let unsaved = open.unsaved(path);
-        let text = open.read(path, bytes);
+        let text = open.read(path, bytes, &self.fills);
         if open.unsaved(path) != unsaved {
             open.settle(project);
         }
@@ -269,13 +282,15 @@ pub struct Status {
     unsaved: Vec<PathBuf>,
     /// Those of them that somebody else has changed since they were read.
     changed: Vec<PathBuf>,
+    /// The boards with zones whose copper no longer fits what is around it. Nothing may be made from them.
+    unfilled: Vec<PathBuf>,
 }
 
 impl Status {
     fn of(open: &Open) -> Self {
         let (undo, redo) = open.project.next();
         let unsaved = open.project.unsaved().into_iter().map(Into::into).collect();
-        Status { undo: undo.map(Into::into), redo: redo.map(Into::into), unsaved, changed: open.other.keys().cloned().collect() }
+        Status { undo: undo.map(Into::into), redo: redo.map(Into::into), unsaved, changed: open.other.keys().cloned().collect(), unfilled: open.unfilled() }
     }
 }
 
@@ -326,6 +341,12 @@ pub fn set_part_field(projects: State<Projects>, project: PathBuf, name: String,
     projects.with(&project, |p| p.change(&project, &name, |work| kicad::set_part_field(work, &ids, &field, &value)))
 }
 
+/// Moves, turns, removes or adds things in one file.
+#[tauri::command(async)]
+pub fn act(projects: State<Projects>, project: PathBuf, name: String, file: PathBuf, acts: Vec<Act>) -> Result<Done, Not> {
+    projects.with(&project, |p| p.change(&project, &name, |work| kicad::act(work, &file, &acts)))
+}
+
 #[tauri::command(async)]
 pub fn undo(projects: State<Projects>, project: PathBuf) -> Result<Done, Not> {
     projects.with(&project, |p| p.step(&project, false))
@@ -370,6 +391,9 @@ fn keep_unsaved(app: &AppHandle) {
 pub fn run(app: AppHandle) {
     let only_look = settings::dir(&app).is_some_and(|d| settings::Settings::read(&d).only_look);
     app.state::<Projects>().only_look.store(only_look, Ordering::Relaxed);
+    if let Some(data) = settings::store(&app) {
+        app.state::<Projects>().fills.read(&data);
+    }
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(unsaved::EVERY);
@@ -438,7 +462,13 @@ pub fn save_project(app: AppHandle, watch: State<Watch>, projects: State<Project
     let (written, result) = save::save(&project, &files, &backups, SystemTime::now(), |path, new| watch.wrote(&project, path, new));
     projects
         .with(&project, |p| {
+            let unfilled = p.unfilled();
             for w in written {
+                if unfilled.contains(&w.path)
+                    && let Err(e) = projects.fills.add(settings::store(&app).as_deref(), &w.digest)
+                {
+                    eprintln!("[boardview] error: can't remember that the zones of {} have to be filled: {e}", w.path.display());
+                }
                 if let Some(f) = files.iter().find(|f| f.path == w.path) {
                     p.project.saved(&w.path, f.file.clone());
                 }
@@ -547,7 +577,7 @@ mod tests {
         let expected = serde_json::json!({
             "edits": [{"file": board, "at": 1, "remove": 1, "insert": ["\n\t(footprint \"R\" (uuid \"1\") (property \"Value\" \"22k\"))"]}],
             "pieces": [[board, 2]],
-            "status": {"undo": "Value of R1", "redo": null, "unsaved": [board], "changed": []},
+            "status": {"undo": "Value of R1", "redo": null, "unsaved": [board], "changed": [], "unfilled": []},
         });
         assert_eq!(serde_json::to_value(done).unwrap(), expected);
         assert!(projects.read(&project, &board, Some(BOARD.as_bytes())).unwrap().contains("22k"));
@@ -666,7 +696,7 @@ mod tests {
         assert_eq!((record.names.len(), record.files.len()), (2, 1));
         let done = projects.with(&project, |p| p.restore(&project, &record)).unwrap();
         assert_eq!(done.edits.len(), 1);
-        assert_eq!(done.status, Status { undo: Some(RESTORED.into()), redo: None, unsaved: vec![board.clone()], changed: vec![] });
+        assert_eq!(done.status, Status { undo: Some(RESTORED.into()), redo: None, unsaved: vec![board.clone()], changed: vec![], unfilled: vec![] });
         assert!(projects.read(&project, &board, Some(BOARD.as_bytes())).unwrap().contains("33k"));
         // It crashes once more, and still knows what they were.
         assert_eq!(projects.records(&HashMap::new())[0].2.as_ref().unwrap().names, record.names);
@@ -714,6 +744,32 @@ mod tests {
         projects.read(&project, &board, Some(BOARD.as_bytes()));
         set(&projects, &project, "22k").unwrap();
         projects.close_all();
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn zones_no_longer_fit_when_something_has_moved_also_after_the_next_start() {
+        let (projects, project, board) = lamp("fills");
+        let text = BOARD.replace("\n)\n", "\n\t(segment (start 1 1) (end 2 1) (width 0.2) (layer \"F.Cu\") (uuid \"2\"))\n\t(zone (uuid \"3\") (filled_polygon (layer \"F.Cu\") (pts (xy 0 0) (xy 9 0) (xy 9 9))))\n)\n");
+        projects.read(&project, &board, Some(text.as_bytes()));
+        set(&projects, &project, "22k").unwrap();
+        assert_eq!(status(&projects, &project).unfilled, Vec::<PathBuf>::new(), "a value is nothing to the zones");
+        let acts: Vec<Act> = serde_json::from_value(serde_json::json!([{"place": {"ids": ["2"], "steps": [{"move": [0, 1]}]}}])).unwrap();
+        let done = projects.with(&project, |p| p.change(&project, "Move Track", |w| kicad::act(w, &board, &acts))).unwrap();
+        assert_eq!(done.status.unfilled, std::slice::from_ref(&board));
+        let saved = projects.with(&project, |p| Ok::<_, String>(p.project.file(&board).unwrap().to_string())).unwrap();
+        projects.with(&project, |p| p.step(&project, false)).unwrap();
+        assert_eq!(status(&projects, &project).unfilled, Vec::<PathBuf>::new());
+        projects.close_all();
+        // The next BoardView, where the file was saved with the track in its new place.
+        let next = Projects::default();
+        next.fills.add(None, &save::digest(saved.as_bytes())).unwrap();
+        for (text, unfilled) in [(&saved, vec![board.clone()]), (&text, vec![])] {
+            next.open(&project);
+            next.read(&project, &board, Some(text.as_bytes()));
+            assert_eq!(status(&next, &project).unfilled, unfilled);
+            next.close(&project);
+        }
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 

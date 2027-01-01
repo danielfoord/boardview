@@ -6,6 +6,7 @@ import { piecesOf } from "../select.ts";
 import type { Doc, Part, Piece, Selected, Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
 import { editable } from "./fields.ts";
+import { placeOf } from "./place.ts";
 import { jobviewFacts } from "./jobview.ts";
 import { page, panes, shown } from "./shown.ts";
 
@@ -62,7 +63,7 @@ export function showDetail(to: Ways): void {
   if (type === "item" && piece?.kind !== "sheet") {
     if (!piece || !doc) return side.replaceChildren(head("No longer there", ""));
     const on = piece.items.find((i) => i.net)?.net;
-    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...factsAbout(piece, doc)]));
+    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, piece), ...factsAbout(piece, doc)]));
     return;
   }
   if (type === "item") {
@@ -89,11 +90,14 @@ export function showDetail(to: Ways): void {
   const pins = new Map<string, string>();
   for (const p of [...drawn, ...placed]) for (const pad of p.pads) if (pad.num && !pins.get(pad.num)) pins.set(pad.num, pad.net ?? "");
   const on = [...new Set(project.sheets.filter((s) => mine(s).length).map((s) => s.title))].join(", ");
+  // Where the one is that was clicked, or else the footprint.
+  const own = (home ?? panes.board).doc?.pieces.get(first.id ?? placed[0]?.uuid ?? "");
   const known = facts([
     ...(page.canEdit ? [["Value", part.value] as [string, string | undefined]] : []),
     ["Footprint", placed[0]?.footprint ?? part.footprint],
     ["Board", placed.length ? (placed[0]!.side === "B.Cu" ? "Back" : "Front") : project.board ? "Not on the board" : undefined],
     ["Sheet", drawn.length ? on : project.sheets.length ? "Not in the schematic" : undefined],
+    ...(own?.ref === key ? placeOf(home ?? panes.board, own) : []),
     ...fields,
   ]);
   side.replaceChildren(

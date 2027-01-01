@@ -1,6 +1,6 @@
 // A drawing in the window: pan and zoom. What else the pointer does is the tool's.
 import { type Look, Scene, type View } from "./scene.ts";
-import type { Box, Doc, Point } from "./types.ts";
+import type { Box, Doc, Piece, Point } from "./types.ts";
 
 /** Where the pointer is in a drawing, and what is held down with it. */
 export interface Pointer {
@@ -44,6 +44,8 @@ export class Pane {
   /** Its scale is in points of the screen for each millimetre. */
   view: View = { x: 0, y: 0, scale: 1, flipped: false };
   tool: Tool = { click: () => {} };
+  /** Where the pointer is, if it is over the drawing. */
+  over: Pointer | null = null;
   /** The drawing moves with the pointer, whatever the tool is. */
   static hand = false;
 
@@ -84,6 +86,12 @@ export class Pane {
     });
     this.scenes.set(doc, scene);
     return scene;
+  }
+
+  /** Takes things out of the picture while they are somewhere else. */
+  take(pieces: ReadonlySet<Piece>): void {
+    if (this.scene?.take(pieces)) this.pictureOf = null;
+    this.draw();
   }
 
   set(look: Look): void {
@@ -238,7 +246,7 @@ export class Pane {
     });
     canvas.addEventListener("pointermove", (e) => {
       if (!this.doc) return;
-      const now = this.pointer(e);
+      const now = (this.over = this.pointer(e));
       if (!drag) this.tool.hover?.(now);
       if (!from || (!moved && Math.hypot(e.clientX - from.x, e.clientY - from.y) < STILL)) return;
       if (!moved) {
@@ -267,7 +275,10 @@ export class Pane {
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
-    canvas.addEventListener("pointerleave", () => this.tool.hover?.(null));
+    canvas.addEventListener("pointerleave", () => {
+      this.over = null;
+      this.tool.hover?.(null);
+    });
     canvas.addEventListener("dblclick", (e) => this.doc && e.button === 0 && this.tool.click(this.pointer(e), true));
     // The right button moves the drawing.
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());

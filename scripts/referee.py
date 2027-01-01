@@ -5,8 +5,11 @@ For each project, KiCad saves its files. Then BoardView's library and KiCad each
 - The boards have to be the same, letter for letter. KiCad's is edited with its own Python module. Two
   things don't count, as KiCad changes them each time it saves, also without any edit: the order of what is on the board,
   and a few numbers, such as 130.2 and 130.199999 by turns.
+- Then everything on the board is turned, and flipped. KiCad has the last digit by turns here too, and it sorts what is in a
+  part by its place, so those don't count.
 - KiCad has no such module for schematics. It opens BoardView's sheets and saves them again, and nothing may change by
-  that. Its netlist has to have the new values, and nothing else new.
+  that. Its netlist has to have the new values, and nothing else new, also when everything on them is turned, mirrored and
+  moved.
 
 It needs KiCad's own Python: referee.py <program> <kicad-cli> <folder with projects>...
 <program> is the example `referee` of src-tauri/kicad.
@@ -14,6 +17,7 @@ It needs KiCad's own Python: referee.py <program> <kicad-cli> <folder with proje
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +32,15 @@ FILES = (".kicad_pro", ".kicad_pcb", ".kicad_sch", ".kicad_sym", ".kicad_wks", "
 VALUES = ['4k7 "x"', "10 µF \\ 5 %", "a (b) c", "two\nlines", "x" * 120]
 # In nanometres. Less than a track is wide: KiCad gives a track the net of a pad that comes to lie on it.
 MOVES = [(12347, -33331), (10000, 20000), (-15000, 100), (0, 10)]
+ABOUT = (100, 70)
+TURNS = {
+    "turned by 90°": {"turn": {"about": ABOUT, "by": 90}},
+    "turned by 37.5°": {"turn": {"about": ABOUT, "by": 37.5}},
+    "flipped": {"mirror": {"about": ABOUT, "down": False}},
+}
+# BoardView turns what is on a sheet about a point of its grid.
+ON_SHEET = [{"turn": {"about": (101.6, 101.6), "by": 90}}, {"mirror": {"about": (101.6, 101.6), "down": False}}, {"move": (12.7, -25.4)}]
+NOT_ON_SHEET = ("lib_symbols", "sheet_instances", "symbol_instances", "group", "bus_alias", "image", "table")
 
 
 class Fault(Exception):
@@ -96,17 +109,130 @@ def netlist(cli, sheet, to):
     return parts, nets
 
 
+TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()]+', re.S)
+NUMBER = re.compile(r"-?[\d.]+")
+
+
+def tree(text):
+    """The brackets as lists, and what is in them as text."""
+    stack = [[]]
+    for token in TOKEN.findall(text):
+        if token == "(":
+            stack.append([])
+        elif token == ")":
+            done = stack.pop()
+            stack[-1].append(done)
+        else:
+            stack[-1].append(token)
+    return stack[0][0]
+
+
+def lists(l):
+    return [x for x in l if isinstance(x, list)]
+
+
+def own_id(l):
+    found = next((x[1] for x in lists(l) if x[0] in ("uuid", "id")), None)
+    # That of a rule area is with its outline.
+    return found or next((own_id(x) for x in lists(l) if x[0] == "polyline"), None)
+
+
+def locked(l):
+    return ["locked", "yes"] in l
+
+
+def named(l):
+    """What is in it by its name and id."""
+    found = {}
+    for x in lists(l):
+        found.setdefault((x[0], own_id(x) or ""), []).append(x)
+    return found
+
+
+def pairs(ours, kicads):
+    """What is in both, and what only one of them has, with nothing in the place of the other."""
+    mine, theirs = named(ours), named(kicads)
+    for key in mine.keys() | theirs.keys():
+        a, b = mine.get(key, []), list(theirs.get(key, []))
+        for x in a:
+            # An id can be there more than once: pads that are alike have the same.
+            same = next((n for n, y in enumerate(b) if near(x, y)), 0) if len(a) > 1 else 0
+            yield key[0], x, b.pop(same) if b else None
+        yield from ((key[0], None, y) for y in b)
+
+
+def near(a, b, name="", place=0):
+    """Whether they are the same but for the last digit of a number."""
+    if isinstance(a, list) != isinstance(b, list):
+        return False
+    if isinstance(a, list):
+        if a and a[0] == "render_cache":
+            # KiCad draws a text in a font of the system anew, from another point on.
+            a, b = a[:3], b[:3]
+        return len(a) == len(b) and all(near(x, y, a[0], n) for n, (x, y) in enumerate(zip(a, b)))
+    if a == b:
+        return True
+    if not (NUMBER.fullmatch(a) and NUMBER.fullmatch(b)):
+        return False
+    off = abs(float(a) - float(b))
+    if (name == "at" and place == 3) or name in ("angle", "render_cache"):
+        return min(off % 360, -off % 360) < 2e-4
+    # KiCad counts the middle of an arc anew, which in an older file has fewer digits.
+    return off < (1e-4 if name == "mid" else 2.1e-6)
+
+
+def written(x):
+    text = lambda x: f"({' '.join(map(text, x))})" if isinstance(x, list) else x
+    return repr(text(x)[:200]) if x else "nothing"
+
+
+def compare_turned(name, ours, kicads):
+    """Says what the first difference is in what was turned or flipped."""
+    for kind, a, b in pairs(tree(ours), tree(kicads)):
+        # What has no id, such as the teardrop of a pad, wasn't turned.
+        if not own_id(a or b) or kind in NOT_TURNED or (a and b and near(a, b)):
+            continue
+        own = own_id(a or b)
+        if a and b and kind in ("footprint", "zone", "dimension", "table"):
+            a, b = next(((x, y) for _, x, y in pairs(a, b) if not (x and y and near(x, y))), (None, None))
+            if not a and not b:
+                continue
+        if a and b:
+            differ = next((n for n, (x, y) in enumerate(zip(a, b)) if not near(x, y, a[0], n)), 0)
+            a, b = (x[:1] + x[differ:] for x in (a, b))
+        raise Fault(f"{name}, in {kind} {own}\n    BoardView wrote  {written(a)}\n    KiCad writes     {written(b)}")
+
+
+def can_turn(piece, how):
+    """Whether BoardView does it. It says so if it doesn't."""
+    inside = {x[0] for x in lists(piece)}
+    if "image" in (piece[0], *inside) or (piece[0] == "footprint" and "table" in inside):
+        return False
+    if how == "flipped":
+        return piece[0] != "table" and not any(x[0] == "pad" and any(y[0] == "padstack" for y in lists(x)) for x in lists(piece))
+    return "90°" in how or (piece[0] != "table" and not any(["type", "orthogonal"] in x for x in (piece, *lists(piece))))
+
+
 def edit_in_kicad(path, edits):
     import pcbnew
 
+    place = lambda mm: pcbnew.VECTOR2I(*(round(v * 1e6) for v in mm))
     board = pcbnew.LoadBoard(str(path))
     footprints = {f.m_Uuid.AsString(): f for f in board.GetFootprints()}
+    there = footprints | {i.m_Uuid.AsString(): i for all in (board.GetTracks(), board.Zones(), board.GetDrawings()) for i in all}
     for edit in edits:
-        if "ids" in edit:
-            for footprint in (footprints[i] for i in edit["ids"] if i in footprints):
-                footprint.SetValue(edit["value"])
-        else:
-            footprints[edit["id"]].SetPosition(pcbnew.VECTOR2I(edit["x"], edit["y"]))
+        for footprint in (footprints[i] for i in edit.get("ids", []) if i in footprints):
+            footprint.SetValue(edit["value"])
+        for act in edit.get("acts", []) if edit.get("file") == path.name else []:
+            for i in act.get("remove", {}).get("ids", []):
+                board.Delete(there[i])
+            for i, step in ((i, step) for i in act.get("place", {}).get("ids", []) for step in act["place"]["steps"]):
+                if "move" in step:
+                    there[i].Move(place(step["move"]))
+                elif "turn" in step:
+                    there[i].Rotate(place(step["turn"]["about"]), pcbnew.EDA_ANGLE(step["turn"]["by"], pcbnew.DEGREES_T))
+                else:
+                    there[i].Flip(place(step["mirror"]["about"]), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
     pcbnew.SaveBoard(str(path), board, True)
 
 
@@ -128,12 +254,58 @@ def choose(path, parts):
         used.add(own)
     if not edits:
         edits = [{"ids": [f.m_Uuid.AsString()], "field": "Value", "value": v} for f, v in zip(footprints, VALUES)]
-    # A zone or a dimension in a footprint is written with its place on the board, not in the footprint, so more has to change.
-    footprints = [f for f in footprints if not list(f.Zones()) and not any("DIM" in type(g).__name__ for g in f.GraphicalItems())]
-    for footprint, (x, y) in zip(footprints[:: max(1, len(footprints) // len(MOVES))], MOVES):
-        at = footprint.GetPosition()
-        edits.append({"id": footprint.m_Uuid.AsString(), "x": at.x + x, "y": at.y + y})
-    return edits
+    if not path:
+        return edits
+    # One of them with something in it whose place is that on the board, if there is one.
+    special = [f for f in footprints if list(f.Zones()) or any("DIM" in type(g).__name__ for g in f.GraphicalItems())]
+    free = [f for f in special[:1] + footprints[:: max(1, len(footprints) // len(MOVES))] if not f.IsLocked()]
+    moved = {f.m_Uuid.AsString(): by for f, by in zip(free, MOVES)}
+    acts = [{"place": {"ids": [i], "steps": [{"move": [v / 1e6 for v in by]}]}} for i, by in moved.items()]
+    pieces = [p for p in lists(tree(read(path))) if own_id(p) and not locked(p)]
+    last = [next((i for i in (own_id(p).strip('"') for p in reversed(pieces) if p[0] == kind) if i not in moved), None) for kind in ("footprint", "segment", "zone", "gr_line")]
+    acts.append({"remove": {"ids": [i for i in last if i]}})
+    return edits + [{"file": path.name, "acts": acts}]
+
+
+# These stay, or are about everything.
+NOT_TURNED = ("general", "setup", "layers", "net", "group", "generated", "title_block", "embedded_files")
+
+
+def judge_turned(program, board, work):
+    """Everything on the board turned and flipped."""
+    # What is locked would stay, and then lie on other things.
+    free = work / "free" / board.name
+    free.parent.mkdir()
+    free.write_bytes(re.sub(r"\s*\(locked yes\)", "", read(board)).encode())
+    for how, step in TURNS.items():
+        ours, kicads = (work / f"{who} {how}" for who in ("ours", "kicads"))
+        for folder in (ours, kicads):
+            folder.mkdir()
+            shutil.copyfile(free, folder / board.name)
+        pieces = [p for p in lists(tree(read(free))) if p[0] not in NOT_TURNED and own_id(p) and can_turn(p, how)]
+        edits = [{"file": board.name, "acts": [{"place": {"ids": [own_id(p).strip('"') for p in pieces], "steps": [step]}}]}]
+        (work / "turn.json").write_text(json.dumps(edits), encoding="utf-8")
+        run(program, ours, work / "turn.json")
+        edit_in_kicad(kicads / board.name, edits)
+        compare_turned(f"{board.name} {how}", read(ours / board.name), read(kicads / board.name))
+
+
+def judge_sheets(program, cli, base, sheet, nets, work):
+    """Everything on the sheets turned, mirrored and moved."""
+    ours, edits = work / "ours turned", []
+    shutil.copytree(base, ours)
+    for path in kinds(ours, ".kicad_sch"):
+        ids = [own_id(p).strip('"') for p in lists(tree(read(path))) if p[0] not in NOT_ON_SHEET and own_id(p) and lists(p) and not locked(p)]
+        edits += [{"file": str(path.relative_to(ours)), "acts": [{"place": {"ids": ids, "steps": ON_SHEET}}]}] if ids else []
+    (work / "turn.json").write_text(json.dumps(edits), encoding="utf-8")
+    run(program, ours, work / "turn.json")
+    now = netlist(cli, ours / sheet.name, work / "turned.xml")[1]
+    if sorted(now.values()) != sorted(nets.values()):
+        raise Fault("KiCad's netlist has other nets once everything is turned")
+    before = {p: read(p) for p in kinds(ours, ".kicad_sch")}
+    save_sheets(cli, ours)
+    for path, text in before.items():
+        compare(f"{path.relative_to(ours)} turned", text, read(path))
 
 
 def judge(program, cli, project, mistake=False):
@@ -160,7 +332,7 @@ def judge(program, cli, project, mistake=False):
         shutil.copytree(base, ours)
         shutil.copytree(base, kicads)
         run(program, ours, work / "edits.json", *(["--mistake"] if mistake else []))
-        said = f"{len(edits)} edits"
+        said = f"{sum(len(e.get('acts', [e])) for e in edits)} edits"
         if board.exists():
             edit_in_kicad(kicads / board.name, edits)
             texts = read(ours / board.name), read(kicads / board.name)
@@ -170,7 +342,9 @@ def judge(program, cli, project, mistake=False):
                 before = read(board)
                 edit_in_kicad(board, [])
                 compare(board.name, *texts, before, read(board))
-            said += ", the board is the same"
+            if not mistake:
+                judge_turned(program, base / board.name, work)
+            said += ", the board is the same, also turned and flipped"
         if parts:
             before = {p: read(p) for p in kinds(ours, ".kicad_sch")}
             now, now_nets = netlist(cli, ours / sheet.name, work / "ours.xml")
@@ -184,6 +358,7 @@ def judge(program, cli, project, mistake=False):
             save_sheets(cli, ours)
             for path, text in before.items():
                 compare(path.relative_to(ours), text, read(path))
+            judge_sheets(program, cli, base, sheet, nets, work)
             said += f", {len(before)} sheet{'s' * (len(before) != 1)} and {len(parts)} parts in the netlist too"
         return said
 

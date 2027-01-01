@@ -7,7 +7,7 @@ import { themeButton } from "../theme.ts";
 import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen } from "./ask.ts";
-import { clickThere, step } from "./crosshair.ts";
+import { clickThere, pointerThere, step, there } from "./crosshair.ts";
 import { $, log, mac } from "./dom.ts";
 import { redo, save, undo } from "./edit.ts";
 import { field } from "./finder.ts";
@@ -16,6 +16,7 @@ import { look, showLayers } from "./layers.ts";
 import { showKinds } from "./kinds.ts";
 import { current, flip, showLayout } from "./layout.ts";
 import { load } from "./load.ts";
+import { flipOver, holds, letGo, mirror, nudge, putHere, remove, take, turn } from "./mover.ts";
 import { notice } from "./notice.ts";
 import { selectAll, selectJoined, startBox } from "./pointer.ts";
 import { drawDetail } from "./selection.ts";
@@ -59,16 +60,33 @@ $("#editing").addEventListener("click", async () => {
   for (const tab of tabs) void load(tab);
 });
 
+/** For what is selected, if that can be changed now. */
+const edits = (what: () => void) => () => void (page.canEdit && !typing() && !dialogOpen() && what());
+const pickUp = (wires: boolean) =>
+  edits(() => {
+    if (holds()) return;
+    use("select");
+    take(wires, (pane) => pointerThere(pane) ?? pane.over);
+  });
+
 const commands: Record<string, () => void> = {
   updates: () => void checkForUpdates(),
   open: () => void choose(),
   reload: () => shown.folder && void openFolder(shown.folder.path),
   "close-tab": () => void (dialogOpen() || closeTab(shown)),
   save: () => void (page.canEdit && !dialogOpen() && save()),
-  undo: inField("undo", undo),
+  undo: inField("undo", () => void (letGo() || undo())),
   redo: inField("redo", redo),
   "select-all": () => (typing() ? void document.execCommand("selectAll") : dialogOpen() || selectAll()),
   "select-joined": () => dialogOpen() || selectJoined(),
+  move: pickUp(false),
+  drag: pickUp(true),
+  turn: edits(() => turn(90)),
+  "turn-back": edits(() => turn(-90)),
+  "flip-over": edits(flipOver),
+  "mirror-across": edits(() => mirror(false)),
+  "mirror-down": edits(() => mirror(true)),
+  delete: edits(() => void remove()),
   find: () => field.focus(),
   "show-board": () => showLayout("board"),
   "show-schematic": () => showLayout("schematic"),
@@ -94,7 +112,7 @@ $("#fit").addEventListener("click", () => commands.fit!());
 $("#save").addEventListener("click", () => commands.save!());
 $("#measure").addEventListener("click", () => commands.measure!());
 $("#unit").addEventListener("click", () => commands.unit!());
-$("#undo").addEventListener("click", undo);
+$("#undo").addEventListener("click", () => commands.undo!());
 $("#redo").addEventListener("click", redo);
 for (const b of document.querySelectorAll<HTMLElement>("[data-layout]")) b.addEventListener("click", () => showLayout(b.dataset.layout as Layout));
 for (const b of document.querySelectorAll<HTMLElement>("[data-side]")) b.addEventListener("click", () => flip(b.dataset.side === "back"));
@@ -105,12 +123,15 @@ $("#updates").hidden = mac;
 $("#updates").addEventListener("click", () => commands.updates!());
 
 const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const PLAIN: Record<string, string> = { m: "move", g: "drag", r: "turn", R: "turn-back", f: "flip-over", x: "mirror-across", y: "mirror-down", Delete: "delete", Backspace: "delete" };
 /** Keys for the drawings. A button that has the focus keeps its own. */
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || typing() || dialogOpen() || (/^( |Enter)$/.test(e.key) && document.activeElement?.matches("button, input"))) return;
   const arrow = ARROWS[e.key], by = e.shiftKey ? 10 : 1;
-  if (arrow) step(arrow[0] * by, arrow[1] * by);
-  else if (e.key === "Enter") clickThere(e.shiftKey);
+  // They move what is selected, or else the crosshair, and what that holds.
+  if (arrow) (!there() && nudge(arrow[0] * by, arrow[1] * by)) || step(arrow[0] * by, arrow[1] * by);
+  else if (e.key === "Enter") there() ? clickThere(e.shiftKey) : putHere();
+  else if (PLAIN[e.key] ?? PLAIN[e.key.toLowerCase()]) commands[PLAIN[e.key] ?? PLAIN[e.key.toLowerCase()]!]!();
   else if (e.key.toLowerCase() === "b") use("select"), startBox();
   else if (e.key.toLowerCase() === "n") resize(e.shiftKey ? -1 : 1);
   else if (e.key === " ") hand(true);
