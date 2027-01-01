@@ -30,6 +30,21 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let line = || P::separator(app);
     let (undo, redo) = (item("undo", "Undo", Some("CmdOrCtrl+Z"))?, item("redo", "Redo", Some("Shift+CmdOrCtrl+Z"))?);
     app.manage(Undo(undo.clone(), redo.clone()));
+    let file = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &item("open", "Open Folder…", Some("CmdOrCtrl+O"))?,
+            &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
+            &line()?,
+            &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
+            &item(CLOSE_WINDOW, "Close Window", Some("Shift+CmdOrCtrl+W"))?,
+        ],
+    )?;
+    if edit::can_edit() {
+        file.insert(&item("save", "Save", Some("CmdOrCtrl+S"))?, 2)?;
+    }
     Menu::with_items(
         app,
         &[
@@ -50,18 +65,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                     &item(QUIT, &format!("Quit {name}"), Some("CmdOrCtrl+Q"))?,
                 ],
             )?,
-            &Submenu::with_items(
-                app,
-                "File",
-                true,
-                &[
-                    &item("open", "Open Folder…", Some("CmdOrCtrl+O"))?,
-                    &item("reload", "Reload", Some("CmdOrCtrl+R"))?,
-                    &line()?,
-                    &item("close-tab", "Close Tab", Some("CmdOrCtrl+W"))?,
-                    &item(CLOSE_WINDOW, "Close Window", Some("Shift+CmdOrCtrl+W"))?,
-                ],
-            )?,
+            &file,
             &Submenu::with_items(
                 app,
                 "Edit",

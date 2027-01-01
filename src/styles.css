@@ -245,7 +245,7 @@ div.pins { padding-bottom: 10px; }
 button.update { color: var(--accent); }
 .dialog { width: min(480px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 18px 20px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 50px var(--shadow); }
 .dialog::backdrop { background: var(--scrim); }
-.dialog p { margin: 8px 0 0; }
+.dialog p { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .updates .notes { max-height: 240px; margin-top: 12px; padding: 8px 10px; overflow: auto; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; user-select: text; -webkit-user-select: text; }
 .updates .warn { padding: 8px 10px; background: var(--busy-soft); border-radius: 6px; }
 .updates .check { display: flex; align-items: center; gap: 6px; margin-top: 14px; }

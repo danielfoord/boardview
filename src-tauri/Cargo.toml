@@ -24,6 +24,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Reads, changes and writes KiCad's files.
 kicad = { path = "kicad" }
+# Tells versions of a file apart.
+sha2 = "0.11"
+# For the lock that tells others who has a file open.
+gethostname = "1"
 # Reads the parts and works orders of a JobView project.
 jobview-project = { git = "https://github.com/danielfoord/jobview", rev = "6be06b605d9930f5d7705fc60a06617802883825" }
 

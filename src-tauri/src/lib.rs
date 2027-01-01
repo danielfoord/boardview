@@ -2,8 +2,10 @@ mod edit;
 mod folder;
 mod jobview;
 mod link;
+mod lock;
 #[cfg(target_os = "macos")]
 mod menu;
+mod save;
 mod settings;
 mod theme;
 mod updates;
@@ -74,12 +76,22 @@ fn close_project(watch: State<watch::Watch>, edits: State<edit::Projects>, path:
 fn read_file(watch: State<watch::Watch>, edits: State<edit::Projects>, project: PathBuf, path: PathBuf) -> Result<Response, String> {
     folder::check(&path)?;
     watch.read(&project, &path);
-    if let Some(text) = edits.changed(&project, &path) {
+    let bytes = std::fs::read(&path);
+    // Only one that is gone counts as another version. A drive that doesn't answer has none.
+    let gone = bytes.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    if (bytes.is_ok() || gone)
+        && let Some(text) = edits.read(&project, &path, bytes.as_deref().ok())
+    {
         return Ok(Response::new(text.into_bytes()));
     }
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-    edits.read(&project, &path, &bytes);
-    Ok(Response::new(bytes))
+    bytes.map(Response::new).map_err(|e| e.to_string())
+}
+
+/// The same as it is on the disk, to compare it with the one that has changes.
+#[tauri::command(async)]
+fn read_disk(path: PathBuf) -> Result<Response, String> {
+    folder::check(&path)?;
+    std::fs::read(&path).map(Response::new).map_err(|e| e.to_string())
 }
 
 /// Installing ends in a restart.
@@ -139,6 +151,7 @@ pub fn run() {
             open_project,
             close_project,
             read_file,
+            read_disk,
             log,
             jobview::jobview_component,
             jobview::show_in_jobview,
@@ -153,6 +166,10 @@ pub fn run() {
             edit::set_part_field,
             edit::undo,
             edit::redo,
+            edit::edit_anyway,
+            edit::save_project,
+            edit::keep_mine,
+            edit::take_theirs,
             edit::close_anyway,
             #[cfg(target_os = "macos")]
             menu::show_undo,
@@ -173,6 +190,9 @@ pub fn run() {
 
     let app = builder.build(tauri::generate_context!()).expect("error while running BoardView");
     app.run(|_app, _event| {
+        if matches!(_event, tauri::RunEvent::Exit) {
+            _app.state::<edit::Projects>().close_all();
+        }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &_event {
             link::opened(_app, urls);

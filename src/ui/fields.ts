@@ -22,7 +22,8 @@ const FIXED = ["Reference", "Footprint"];
 
 /** Has the values in a list of facts about a part change with a click. */
 export function editable(facts: HTMLElement, ref: string): void {
-  if (!page.canEdit || !shown.project) return;
+  // The version on the disk is only there to look at.
+  if (!page.canEdit || !shown.project || shown.mine) return;
   // Another tab can be in front by the time the typing ends.
   const tab = shown, { sheets, board } = shown.project, { refs, ids } = together([...sheets, ...(board ? [board] : [])], ref);
   invoke<[name: string, value: string][]>("part_fields", { project: tab.path, ids }).then(

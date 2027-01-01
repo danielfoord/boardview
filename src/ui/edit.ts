@@ -1,13 +1,15 @@
-// Edits of the project in front. Rust makes them and says what has changed, and the drawings follow.
+// Edits of the project in front, and saving them. Rust makes them and says what has changed, and the drawings follow.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listed } from "../parts.ts";
 import { openProject, type Patch } from "../project.ts";
+import { ask } from "./ask.ts";
 import { log } from "./dom.ts";
 import { onFieldChange } from "./fields.ts";
 import { showProject } from "./load.ts";
 import { notice } from "./notice.ts";
 import { inTurn, shown, type Status, type Tab } from "./shown.ts";
-import { showStatus } from "./status.ts";
+import { fileName, showStatus } from "./status.ts";
 
 interface Done {
   edits: Patch[];
@@ -15,17 +17,37 @@ interface Done {
   status: Status;
 }
 
+/** Edits, and asks first if somebody else has a file open. Null if the user would rather not. */
+async function edit(tab: Tab, command: string, args: Record<string, unknown>): Promise<Done | null> {
+  const run = () => invoke<Done>(command, { project: tab.path, ...args });
+  try {
+    return await run();
+  } catch (e) {
+    const held = (e as { held?: string }).held;
+    if (!held) throw e;
+    log(`asked: ${held}`);
+    const text = `${held}.\n\nWho saves last undoes the work of the other, so close it there first. If nobody has it open any more, KiCad has left its mark behind, and you can go on.`;
+    if (!(await ask("Edit a file that is open elsewhere?", text, { anyway: "Edit Anyway" }))) return null;
+    await invoke("edit_anyway", { project: tab.path });
+    return run();
+  }
+}
+
 function run(tab: Tab, command: string, args: Record<string, unknown> = {}): Promise<void> {
   return inTurn(tab, async () => {
     if (!tab.files) return notice("Nothing can be edited until every file of the project can be read.", tab);
+    // The changes are to the user's version.
+    if (tab.mine) [tab.project, tab.mine] = [tab.mine, null];
     try {
-      const { edits, pieces, status } = await invoke<Done>(command, { project: tab.path, ...args });
-      tab.status = status;
-      if (edits.length) {
-        await tab.files.patch(edits, pieces);
-        tab.project = await openProject(tab.path, tab.files);
+      const done = await edit(tab, command, args);
+      if (done) {
+        tab.status = done.status;
+        if (done.edits.length) {
+          await tab.files.patch(done.edits, done.pieces);
+          tab.project = await openProject(tab.path, tab.files);
+        }
+        log(`${command}: ${done.edits.length} ${done.edits.length === 1 ? "edit" : "edits"}, ${done.status.unsaved.length} unsaved`);
       }
-      log(`${command}: ${edits.length} ${edits.length === 1 ? "edit" : "edits"}, ${status.unsaved.length} unsaved`);
     } catch (e) {
       notice(String(e), tab);
     }
@@ -38,3 +60,24 @@ onFieldChange((tab, change) => void run(tab, "set_part_field", { ...change }));
 
 export const undo = () => void run(shown, "undo");
 export const redo = () => void run(shown, "redo");
+
+/** Whether everything is saved now. If not, the tab says why. */
+export async function save(tab = shown): Promise<boolean> {
+  // What is still being typed belongs to it.
+  if (tab === shown) (document.activeElement as HTMLElement | null)?.blur();
+  await inTurn(tab, async () => {
+    const { unsaved } = tab.status;
+    if (!unsaved.length) return;
+    try {
+      const { status, why } = await invoke<{ status: Status; why: string | null }>("save_project", { project: tab.path });
+      tab.status = status;
+      notice([...(tab.project?.problems ?? []), ...(why ? [why] : [])].join("\n"), tab);
+      if (!why && !status.changed.length) log(`saved ${listed(unsaved.map(fileName))}`);
+      else log(`not saved: ${why ?? `${listed(status.changed.map(fileName))} changed meanwhile`}`);
+    } catch (e) {
+      notice(String(e), tab);
+    }
+    showStatus(tab);
+  });
+  return !tab.status.unsaved.length;
+}

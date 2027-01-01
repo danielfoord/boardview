@@ -43,6 +43,11 @@ pub fn dir(app: &AppHandle) -> Option<PathBuf> {
     std::env::var_os("BOARDVIEW_DATA").map(PathBuf::from).or_else(|| app.path().app_config_dir().ok())
 }
 
+/// Where the app keeps what is large or only for this computer, such as the versions before a save.
+pub fn store(app: &AppHandle) -> Option<PathBuf> {
+    std::env::var_os("BOARDVIEW_DATA").map(PathBuf::from).or_else(|| app.path().app_local_data_dir().ok())
+}
+
 impl Settings {
     pub fn remember(&mut self, folder: &Path) {
         self.recent.retain(|f| f != folder);

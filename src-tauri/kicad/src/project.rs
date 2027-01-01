@@ -55,8 +55,8 @@ impl std::error::Error for Refused {}
 
 struct Open {
     now: File,
-    /// As it is on the disk.
-    disk: File,
+    /// As it is on the disk. None if that is something else, which is to be written over.
+    disk: Option<File>,
 }
 
 #[derive(Default)]
@@ -78,6 +78,11 @@ impl Work<'_> {
         self.files.iter().map(|(path, open)| (path.as_path(), &open.now))
     }
 
+    /// The files that this has changed so far.
+    pub fn changed(&self) -> impl Iterator<Item = &Path> {
+        self.edits.iter().map(|e| e.file.as_path())
+    }
+
     /// Puts other pieces in the place of those in the range.
     pub fn replace(&mut self, file: &Path, at: Range<usize>, with: Vec<Text>) -> Result<(), Refused> {
         let open = self.files.get_mut(file).ok_or_else(|| Refused::NotOpen(file.into()))?;
@@ -97,14 +102,20 @@ impl Project {
     /// Takes in a file as it is on the disk. If it was open with another text and there are changes to it, nothing can
     /// be undone any more: they are about pieces that may no longer be there.
     pub fn open(&mut self, path: &Path, file: File) {
-        if self.files.get(path).is_some_and(|open| open.disk.same(&file)) {
-            return;
+        if let Some(open) = self.files.get_mut(path) {
+            if open.disk.as_ref().is_some_and(|disk| disk.same(&file)) {
+                return;
+            }
+            if open.now.same(&file) {
+                open.disk = Some(file);
+                return;
+            }
         }
         if self.changes.iter().any(|c| c.edits.iter().any(|e| e.file == path)) {
             self.changes.clear();
             self.done = 0;
         }
-        self.files.insert(path.into(), Open { now: file.clone(), disk: file });
+        self.files.insert(path.into(), Open { now: file.clone(), disk: Some(file) });
     }
 
     pub fn file(&self, path: &Path) -> Option<&File> {
@@ -161,8 +172,28 @@ impl Project {
         (name(self.done.checked_sub(1)), name(Some(self.done)))
     }
 
+    /// The files that undo, or redo, would change.
+    pub fn about(&self, redo: bool) -> Vec<&Path> {
+        let change = if redo { self.changes.get(self.done) } else { self.done.checked_sub(1).and_then(|n| self.changes.get(n)) };
+        change.map(|c| c.edits.iter().map(|e| e.file.as_path()).collect()).unwrap_or_default()
+    }
+
     /// The files that aren't on the disk as they are here.
     pub fn unsaved(&self) -> Vec<&Path> {
-        self.files.iter().filter(|(_, open)| !open.now.same(&open.disk)).map(|(path, _)| path.as_path()).collect()
+        self.files.iter().filter(|(_, open)| open.disk.as_ref().is_none_or(|disk| !open.now.same(disk))).map(|(path, _)| path.as_path()).collect()
+    }
+
+    /// Call when a file was written with this text. What was done before can still be undone.
+    pub fn saved(&mut self, path: &Path, file: File) {
+        if let Some(open) = self.files.get_mut(path) {
+            open.disk = Some(file);
+        }
+    }
+
+    /// The disk has another version by now, and the one here is to take its place. It isn't saved until that is done.
+    pub fn keep(&mut self, path: &Path) {
+        if let Some(open) = self.files.get_mut(path) {
+            open.disk = None;
+        }
     }
 }

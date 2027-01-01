@@ -21,6 +21,8 @@ export interface Status {
   undo: string | null;
   redo: string | null;
   unsaved: string[];
+  /** Those of them that another program has changed meanwhile. */
+  changed: string[];
 }
 
 /** A new tab starts with those in use. */
@@ -39,6 +41,8 @@ export interface Tab extends Settings {
   path: string;
   /** Once it is loaded. */
   project: Project | null;
+  /** The project with the user's changes, while `project` is the one on the disk to compare it with. */
+  mine: Project | null;
   /** What it was drawn from. None while a file can't be read. */
   files: Files | null;
   status: Status;
@@ -61,7 +65,7 @@ export interface Tab extends Settings {
 
 export const newTab = (folder: Folder | null, path: string, { flipped, layout, turned }: Settings): Tab => ({
   folder, path, flipped, layout, turned: new Map(turned),
-  project: null, files: null, status: { undo: null, redo: null, unsaved: [] }, work: Promise.resolve(), link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
+  project: null, mine: null, files: null, status: { undo: null, redo: null, unsaved: [], changed: [] }, work: Promise.resolve(), link: null, selection: null, views: new Map(), sheet: "", notice: "", turn: 0, el: el("div", { class: "tab", role: "tab" }),
 });
 
 /** In the order of the row. */
