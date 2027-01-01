@@ -106,6 +106,7 @@ pub fn run(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save;
 
     fn at(secs: u64, len: u64) -> Option<Stamp> {
         Some(Stamp { modified: SystemTime::UNIX_EPOCH + Duration::from_secs(secs), len })
@@ -178,5 +179,24 @@ mod tests {
         std::fs::write(&file, "and eleven at last").unwrap();
         assert!(changes(&watch).is_empty() && changes(&watch).is_empty());
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn what_boardview_saves_itself_is_not_reported() {
+        let dir = std::env::temp_dir().join(format!("boardview-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (project, board) = (dir.join("lamp.kicad_pro"), dir.join("lamp.kicad_pcb"));
+        std::fs::write(&board, "(kicad_pcb)").unwrap();
+        let watch = Watch::default();
+        watch.open(&project);
+        watch.read(&project, &board);
+        let file = kicad::File::read(kicad::Kind::Board, "(kicad_pcb (general))".into()).unwrap();
+        let changed = save::Changed { path: board.clone(), file, expected: Some(save::digest(b"(kicad_pcb)")) };
+        let (_, result) = save::save(&project, &[changed], &dir.join("backups"), SystemTime::now(), |path, new| watch.wrote(&project, path, new));
+        assert_eq!(result, Ok(()));
+        assert!(watch.changes().is_empty() && watch.changes().is_empty());
+        std::fs::write(&board, "(kicad_pcb (theirs))").unwrap();
+        assert_eq!([watch.changes(), watch.changes()], [vec![], vec![project]]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
