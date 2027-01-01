@@ -187,6 +187,10 @@ pub fn run() {
             edit::close_anyway,
             #[cfg(target_os = "macos")]
             menu::show_editing,
+            #[cfg(target_os = "macos")]
+            menu::show_keys,
+            settings::keys,
+            settings::set_keys,
             settings::recent_folders,
             settings::clear_recent_folders
         ]);

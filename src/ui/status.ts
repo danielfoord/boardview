@@ -3,10 +3,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listed } from "../parts.ts";
 import { $, mac } from "./dom.ts";
+import { hint } from "./keys.ts";
 import { type Offer, page, shown } from "./shown.ts";
 
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1)!;
-const keysOf = (keys: string) => (mac ? keys : keys.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+"));
 
 const MOST = 3;
 
@@ -36,11 +36,11 @@ export function showStatus(tab = shown): void {
   if (offer) $("#left span").textContent = lost(offer);
   const save = $<HTMLButtonElement>("#save");
   save.disabled = !unsaved.length || !!changed.length;
-  save.title = `Save (${keysOf("⌘S")})`;
-  for (const [id, label, name, keys] of [["undo", "Undo", undo, "⌘Z"], ["redo", "Redo", redo, "⇧⌘Z"]] as const) {
+  save.title = `Save${hint("save")}`;
+  for (const [id, label, name] of [["undo", "Undo", undo], ["redo", "Redo", redo]] as const) {
     const b = $<HTMLButtonElement>(`#${id}`), about = name ? `${label} ${name}` : label;
     b.disabled = !name;
-    b.title = `${about} (${keysOf(keys)})`;
+    b.title = about + hint(id);
     b.setAttribute("aria-label", about);
   }
   if (mac) void invoke("show_editing", { undo, redo, onlyLook: !page.canEdit });

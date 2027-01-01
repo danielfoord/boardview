@@ -12,6 +12,7 @@ import { Loose } from "../scene.ts";
 import { piecesOf, thing } from "../select.ts";
 import { type Step, through, tidy } from "../steps.ts";
 import type { Doc, Piece, Point } from "../types.ts";
+import { begin as doing } from "./doing.ts";
 import { act, onOtherEdit } from "./edit.ts";
 import { gridOf, showPoint } from "./grid.ts";
 import { hiddenOf } from "./layers.ts";
@@ -104,6 +105,7 @@ function drop(): void {
   clearTimeout(resting);
   now.pane.take(new Set());
   now = null;
+  doing();
   document.body.classList.remove("carries");
 }
 
@@ -198,6 +200,7 @@ export async function hold(pane: Pane, copies: Copy[], at: Pointer | null): Prom
   const m = (now = { ...begin(pane, pieces, false, null), copies, grip, off: [0, 0] });
   m.loose = looseOf(m, pieces);
   onPasting(m.pieces);
+  doing(`Paste ${called(pieces)}`, "Click or Enter puts it down, Esc lets go of it");
   if (at) return carry(m, at);
   m.by = minus(onGrid([x, y], gridOf(m.doc)), grip);
   show(m);
@@ -233,6 +236,7 @@ export function take(wires: boolean, at: (pane: Pane) => Pointer | null): void {
   if (!all.length) return;
   const p = at(pane);
   show(begin(pane, all, wires, p));
+  doing(`Move ${called(all)}`, "Click or Enter puts it down, Esc leaves it where it was");
   // Without a pointer it is held where it is, for the arrow keys.
   if (!p) now!.off = [0, 0];
 }
@@ -243,6 +247,7 @@ export function dragging(pane: Pane, pieces: Piece[], from: Pointer): Drag | nul
   const all = free(pieces);
   if (!all.length) return { move: () => {}, end: () => {}, cancel: () => {} };
   const m = begin(pane, all, true, from);
+  doing(`Move ${called(all)}`, "Let go to put it down, Esc leaves it where it was");
   return { move: (p) => m === now && carry(m, p), end: (p) => m === now && !m.done && (carry(m, p), void put(m)), cancel: () => void (m === now && drop()) };
 }
 
@@ -263,6 +268,13 @@ export const putHere = (): void => void (now && !now.done && put(now));
 export function letGo(): boolean {
   if (!now || now.done) return false;
   drop();
+  return true;
+}
+
+/** For Escape. What the arrow keys moved is there already, so that stays, and can be undone. */
+export function stepBack(): boolean {
+  if (!now?.later || now.done) return letGo();
+  void put(now);
   return true;
 }
 
