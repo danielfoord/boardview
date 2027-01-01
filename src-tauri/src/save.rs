@@ -160,8 +160,8 @@ fn put<'a, T>(project: &Path, files: impl Iterator<Item = (&'a Path, T)>, backup
         }
         fs::create_dir_all(to.parent().unwrap_or(&dir))?;
         write(from, &to)?;
-        // It could have come from a file that is only for reading.
-        fs::File::open(&to)?.sync_all().or_else(|e| if cfg!(windows) { Ok(()) } else { Err(e) })?;
+        // Windows only does this for a file that is open for writing.
+        fs::OpenOptions::new().read(true).write(cfg!(windows)).open(&to)?.sync_all()?;
     }
     clean(&of, now);
     Ok(())
@@ -205,6 +205,7 @@ fn moment(at: SystemTime) -> String {
 mod tests {
     use super::*;
     use kicad::Kind;
+    use std::process::{Command, Stdio};
 
     fn text(value: &str) -> String {
         format!("(kicad_pcb (version 20260206)\n\t(title \"{value}\")\n)\n")
@@ -301,6 +302,22 @@ mod tests {
         end(&project);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_only_for_reading_stays_as_it_is() {
+        let (project, board, backups) = lamp("reading");
+        let writing = fs::metadata(&board).unwrap().permissions();
+        let mut reading = writing.clone();
+        reading.set_readonly(true);
+        fs::set_permissions(&board, reading).unwrap();
+        let (written, result) = run(&project, &[changed(&board, &text("one"), &text("two"))], &backups);
+        fs::set_permissions(&board, writing).unwrap();
+        assert!(matches!(&result, Err(Stopped::Failed(why)) if why.contains("Your changes are still here")), "{result:?}");
+        assert_eq!((written, fs::read_to_string(&board).unwrap()), (vec![], text("one")));
+        assert_eq!(all(project.parent().unwrap()), [board]);
+        end(&project);
+    }
+
     #[test]
     fn without_a_place_for_the_version_before_nothing_is_saved() {
         let (project, board, backups) = lamp("place");
@@ -326,21 +343,17 @@ mod tests {
         end(&project);
     }
 
-    /// Runs `saves_again_and_again` in a process of its own.
-    #[cfg(unix)]
-    fn start(shell: &str, board: &Path, backups: &Path) -> std::process::Child {
-        let mut command = std::process::Command::new("sh");
-        command.args(["-c", &format!("{shell} exec \"$0\" --exact save::tests::saves_again_and_again --ignored --nocapture")]).arg(std::env::current_exe().unwrap());
-        command.env("SAVE_BOARD", board).env("SAVE_BACKUPS", backups).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap()
+    /// Runs `saves_again_and_again` in a process of its own. `command` starts these tests.
+    fn start(mut command: Command, board: &Path, backups: &Path) -> std::process::Child {
+        command.args(["--exact", "save::tests::saves_again_and_again", "--ignored", "--nocapture"]);
+        command.env("SAVE_BOARD", board).env("SAVE_BACKUPS", backups).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap()
     }
 
     /// Large enough that writing it takes a while.
-    #[cfg(unix)]
     fn large(n: usize) -> String {
         text(&format!("{n} {}", "x".repeat(4_000_000)))
     }
 
-    #[cfg(unix)]
     #[test]
     #[ignore = "the other tests run it"]
     fn saves_again_and_again() {
@@ -362,7 +375,9 @@ mod tests {
     #[test]
     fn a_disk_that_fills_up_while_writing_leaves_the_old_file() {
         let (project, board, backups) = lamp("full");
-        let out = start("trap '' XFSZ; ulimit -f 2000;", &board, &backups).wait_with_output().unwrap();
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "trap '' XFSZ; ulimit -f 2000; exec \"$0\" \"$@\""]).arg(std::env::current_exe().unwrap());
+        let out = start(shell, &board, &backups).wait_with_output().unwrap();
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(said.contains("saved 1: Err(Failed(") && said.contains("File too large"), "{said}");
         assert_eq!(fs::read_to_string(&board).unwrap(), text("one"));
@@ -370,7 +385,6 @@ mod tests {
         end(&project);
     }
 
-    #[cfg(unix)]
     #[test]
     fn whenever_the_app_is_ended_one_whole_version_is_there() {
         let (project, board, backups) = lamp("ended");
@@ -381,7 +395,7 @@ mod tests {
                 break;
             }
             assert!(round < 200, "{last} saved, {left} ended in the middle");
-            let mut child = start("", &board, &backups);
+            let mut child = start(Command::new(std::env::current_exe().unwrap()), &board, &backups);
             std::thread::sleep(Duration::from_millis(30 + round % 100 * 7));
             child.kill().unwrap();
             child.wait().unwrap();

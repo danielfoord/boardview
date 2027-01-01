@@ -22,24 +22,25 @@ test("the units, the footprint and the other use of a sheet belong together", as
 const pieces = (text: string) => text.slice(0, text.lastIndexOf(")")).split(/\n(?=\t\()/).slice(1);
 
 test("an edit gives the same drawing as reading the changed file", async () => {
-  const path = `${folder}channel.kicad_sch`, text = await readFile(path, "utf8"), was = pieces(text);
+  // Files are known here by names with slashes. An edit can also have the system's, which has backslashes on Windows.
+  const path = `${folder}channel.kicad_sch`.replaceAll("\\", "/"), named = path.replaceAll("/", "\\"), text = await readFile(path, "utf8"), was = pieces(text);
   const reads: string[] = [];
   const read = async (p: string) => (reads.push(p), readFile(p));
   const files = new Files(read), before = await openProject(file, files);
   const at = was.findIndex((p) => p.includes('"330"') && p.startsWith("\t(symbol")), now = was[at]!.replace('"330"', '"470"');
-  const edit: Patch = { file: path, at, remove: 1, insert: [`\n${now}`] };
-  await files.patch([edit], [[path, was.length]]);
+  const edit: Patch = { file: named, at, remove: 1, insert: [`\n${now}`] };
+  await files.patch([edit], [[named, was.length]]);
   const after = await openProject(file, files);
   const expected = await openProject(file, async (p) => (p === path ? new TextEncoder().encode(text.replace(was[at]!, now)) : readFile(p)));
   assert.deepEqual(after, expected);
   assert.notDeepEqual(after.sheets, before.sheets);
   assert.equal(reads.length, 4, "nothing is read again");
   // Taken out and put back.
-  await files.patch([{ ...edit, insert: [] }], [[path, was.length - 1]]);
-  await files.patch([{ ...edit, remove: 0, insert: [was[at]!] }], [[path, was.length]]);
+  await files.patch([{ ...edit, insert: [] }], [[named, was.length - 1]]);
+  await files.patch([{ ...edit, remove: 0, insert: [was[at]!] }], [[named, was.length]]);
   assert.deepEqual(await openProject(file, files), before);
   // It lost count, so it reads the file again.
-  await files.patch([{ ...edit, insert: [] }], [[path, was.length]]);
+  await files.patch([{ ...edit, insert: [] }], [[named, was.length]]);
   assert.deepEqual(await openProject(file, files), before);
   assert.equal(reads.length, 5);
 });

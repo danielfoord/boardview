@@ -49,14 +49,18 @@ export class Files {
     return this.trees.get(file)!;
   }
 
-  /** Makes the edits here too. `pieces` says how many each file has then. One with another number is read again. */
+  /**
+   * Makes the edits here too. `pieces` says how many each file has then. One with another number is read again.
+   * A file can also have the system's name for it, which has backslashes on Windows.
+   */
   async patch(edits: Patch[], pieces: [file: string, count: number][]): Promise<void> {
     for (const { file, at, remove, insert } of edits) {
-      const tree = await this.trees.get(file)?.catch(() => null);
+      const tree = await this.trees.get(slashes(file))?.catch(() => null);
       // The first is the file's own name.
       tree?.splice(at + 1, remove, ...insert.map((t) => parse(t.trim())));
     }
-    for (const [file, count] of pieces) {
+    for (const [named, count] of pieces) {
+      const file = slashes(named);
       // The tree is what counts from now on. Settings are text, and have none.
       this.texts.delete(file);
       const tree = await this.trees.get(file)?.catch(() => null);
