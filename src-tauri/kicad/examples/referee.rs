@@ -7,8 +7,12 @@
 //! Everything else is laid out anew, so that KiCad judges that too.
 //!
 //! `referee --symbols <from.kicad_sym> <to.kicad_sym> <every>` changes some symbols of a library as the editor does, and adds a chip.
+//! `referee --footprints <from.pretty> <to.pretty> <every>` does the same with footprints, and `referee --packages <to.pretty>` makes
+//! some from measurements.
 
-use kicad::{Act, Draft, File, Item, Kind, List, Other, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_fields, set_reference, tidy};
+use kicad::{
+    Act, Draft, File, Item, Kind, List, Mark, Measures, Other, Pattern, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_fields, set_reference, tidy,
+};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -264,10 +268,149 @@ fn symbols(from: &str, to: &str, every: usize) {
     std::fs::write(to, project.file(path).unwrap().to_string()).unwrap();
 }
 
+fn new_mark(kind: &str, points: &[[f64; 2]], layers: &[&str]) -> Mark {
+    Mark {
+        kind: kind.into(),
+        points: points.to_vec(),
+        width: 0.12,
+        dash: "solid".into(),
+        fill: if matches!(kind, "circle" | "polygon" | "rectangle") { "yes" } else { "" }.into(),
+        layers: layers.iter().map(|l| l.to_string()).collect(),
+        ..Mark::default()
+    }
+}
+
+/// Changes of every kind, each to other footprints.
+fn edited_footprint(draft: &mut Pattern, n: usize) {
+    for (i, field) in draft.fields.iter_mut().filter(|f| !f.hidden).enumerate() {
+        match (n + i) % 5 {
+            0 => (field.bold, field.thick) = (!field.bold, 0.2),
+            1 => (field.italic, field.size, field.wide) = (!field.italic, 1.2, 1.1),
+            2 => field.justify = ["left", "right top", "bottom", "left mirror"][n % 4].into(),
+            3 => (field.points, field.angle, field.layers) = (vec![[1.5, -7.25]], 90.0, vec!["F.Fab".into()]),
+            _ => field.hidden = true,
+        }
+    }
+    for (i, item) in draft.items.iter_mut().enumerate() {
+        match (&*item.kind, (n + i) % 7) {
+            ("pad", 0) if item.shape != "custom" => {
+                (item.shape, item.round, item.chamfer, item.cut) = ("roundrect".into(), 0.2, 0.3, vec!["top_left".into(), "bottom_right".into()])
+            }
+            ("pad", 1) => (item.mask, item.paste, item.clearance, item.zone, item.spoke) = (Some(0.05), Some(-0.02), Some(0.15), Some(1), Some(0.4)),
+            ("pad", 2) if item.does == "smd" && item.shape != "custom" && item.property.is_empty() => {
+                (item.does, item.hole, item.beside, item.layers) = ("thru_hole".into(), [0.4, 0.7], [0.1, 0.0], vec!["*.Cu".into(), "*.Mask".into()])
+            }
+            ("pad", 3) if item.shape != "custom" && item.does == "smd" => {
+                (item.shape, item.anchor) = ("custom".into(), "rect".into());
+                let polygon = new_mark("polygon", &[[0.0, 0.0], [1.5, 0.0], [1.5, 1.0]], &[]);
+                let arc = new_mark("arc", &[[0.0, 0.0], [0.5, 0.5], [1.0, 0.0]], &[]);
+                item.parts = vec![polygon, arc, new_mark("circle", &[[0.5, 0.5]], &[])];
+                item.parts[2].radius = 0.75;
+            }
+            ("pad", 4) => (item.number, item.angle) = ("Z\"9".into(), 45.0),
+            ("polygon", _) if item.points.is_empty() => {}
+            ("line" | "rectangle" | "polygon" | "arc", 0) => (item.width, item.dash) = (0.2, "dash".into()),
+            ("line" | "rectangle" | "polygon" | "arc" | "circle", 1) => item.points.iter_mut().for_each(|p| *p = [p[0] + 0.5, p[1] - 0.25]),
+            ("circle", 2) => item.radius = 0.3,
+            ("circle" | "polygon" | "rectangle", 3) => item.fill = if item.fill == "yes" { "no" } else { "yes" }.into(),
+            ("text", 0) => (item.said, item.layers, item.justify) = ("two\nlines".into(), vec!["B.SilkS".into()], "mirror".into()),
+            _ => {}
+        }
+    }
+    draft.items.push(match n % 7 {
+        0 => new_mark("line", &[[10.0, 10.0], [12.0, 11.5]], &["F.SilkS"]),
+        1 => new_mark("rectangle", &[[10.0, 10.0], [12.0, 11.5]], &["Dwgs.User"]),
+        2 => Mark { radius: 1.25, ..new_mark("circle", &[[10.0, 10.0]], &["F.Fab"]) },
+        3 => new_mark("arc", &[[10.0, 10.0], [11.0, 9.0], [12.0, 10.0]], &["F.CrtYd"]),
+        4 => new_mark("polygon", &[[10.0, 10.0], [12.0, 10.0], [11.0, 12.0]], &["F.Cu"]),
+        5 => new_mark("bezier", &[[10.0, 10.0], [11.0, 9.0], [12.0, 11.0], [13.0, 10.0]], &["F.SilkS"]),
+        _ => Mark { name: "user".into(), said: "NEW".into(), size: 1.0, wide: 1.0, thick: 0.15, ..new_mark("text", &[[10.0, 10.0]], &["F.Fab"]) },
+    });
+    draft.items.push(Mark {
+        number: "NEW".into(),
+        does: "smd".into(),
+        shape: "trapezoid".into(),
+        sizes: [1.0, 2.0],
+        slant: [0.4, 0.0],
+        property: "pad_prop_testpoint".into(),
+        ..new_mark("pad", &[[20.0, 20.0]], &["F.Cu", "F.Mask", "F.Paste"])
+    });
+    match n % 6 {
+        0 => draft.mount = "through_hole".into(),
+        1 => draft.flags = vec!["board_only".into(), "exclude_from_pos_files".into(), "exclude_from_bom".into()],
+        2 => (draft.about, draft.tags) = ("About \"it\"".into(), "one two".into()),
+        3 => (draft.mask, draft.clearance, draft.zone) = (Some(0.05), Some(0.2), Some(2)),
+        4 => draft.jumpers = Some(true),
+        _ => {}
+    }
+    match draft.models.first_mut() {
+        Some(model) => (model.offset, model.rotate[2], model.hidden) = ([0.5, -1.0, 0.25], 90.0, n.is_multiple_of(2)),
+        None => draft.models.push(kicad::Model { path: "${KIPRJMOD}/it.step".into(), ..Default::default() }),
+    }
+}
+
+/// Puts footprints into a library, and writes their files.
+fn put(to: &str, drafts: &[Pattern]) {
+    let (folder, mut project, mut count) = (Path::new(to), Project::default(), 0u64);
+    let mut new_id = || {
+        count += 1;
+        format!("b0a2d71e-0000-4000-b000-{count:012x}")
+    };
+    for draft in drafts {
+        project.open(&kicad::footprint_file(folder, &draft.name), kicad::nothing(Kind::Footprint));
+    }
+    let all = |w: &mut Work| drafts.iter().try_for_each(|d| kicad::put_footprint(w, folder, None, d, &mut new_id));
+    project.change("the referee's", all).unwrap_or_else(|e| panic!("{to}: {e}"));
+    std::fs::create_dir_all(folder).unwrap();
+    for path in project.unsaved() {
+        std::fs::write(path, project.file(path).unwrap().to_string()).unwrap();
+    }
+}
+
+fn footprints(from: &str, to: &str, every: usize) {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(from).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "kicad_mod")).collect();
+    all.sort();
+    let edited = |(n, path): (usize, &PathBuf)| {
+        let mut draft = Pattern::read(&path.file_stem().unwrap().to_string_lossy(), &std::fs::read_to_string(path).unwrap()).unwrap();
+        edited_footprint(&mut draft, n);
+        draft
+    };
+    put(to, &all.iter().step_by(every).enumerate().map(edited).collect::<Vec<_>>());
+}
+
+fn packages(to: &str) {
+    let base = Measures { pitch: 0.5, ..Measures::default() };
+    let all = [
+        Measures { kind: "sides".into(), pins: 16, body: [[2.9, 3.1]; 2], lead: [[0.18, 0.3], [0.3, 0.5]], thermal: [1.7, 1.7], vias: [3, 3], ..base.clone() },
+        Measures { kind: "sides".into(), pins: 48, body: [[6.9, 7.1]; 2], span: [[8.8, 9.2]; 2], lead: [[0.17, 0.27], [0.45, 0.75]], ..base.clone() },
+        Measures { kind: "rows".into(), pins: 8, pitch: 1.27, body: [[3.8, 4.0], [4.8, 5.0]], span: [[5.8, 6.2], [0.0; 2]], lead: [[0.31, 0.51], [0.4, 1.27]], ..base.clone() },
+        Measures { kind: "rows".into(), pins: 10, body: [[2.9, 3.1]; 2], lead: [[0.18, 0.3], [0.3, 0.5]], thermal: [1.65, 2.38], ..base.clone() },
+        Measures { kind: "two".into(), body: [[1.5, 1.7], [0.7, 0.9]], lead: [[0.7, 0.9], [0.2, 0.5]], ..base.clone() },
+        Measures { kind: "two".into(), body: [[2.5, 2.9], [1.5, 1.8]], span: [[3.55, 3.95], [0.0; 2]], lead: [[1.0, 1.2], [0.2, 0.5]], marked: true, ..base.clone() },
+        Measures {
+            kind: "holes".into(),
+            pins: 4,
+            across: 2,
+            pitch: 2.54,
+            between: 7.62,
+            body: [[6.35, 6.35], [9.27, 9.27]],
+            lead: [[0.36, 0.56], [0.0; 2]],
+            count: "around".into(),
+            ..base.clone()
+        },
+        Measures { kind: "holes".into(), pins: 5, across: 2, pitch: 2.54, body: [[5.08, 5.08], [12.7, 12.7]], lead: [[0.64, 0.91], [0.0; 2]], ..base.clone() },
+        Measures { kind: "balls".into(), pins: 8, across: 8, pitch: 0.8, body: [[8.9, 9.1]; 2], lead: [[0.4, 0.5], [0.0; 2]], empty: [2, 2], ..base },
+    ];
+    put(to, &all.iter().map(|m| kicad::package(&Pattern::new(&kicad::proposed_name(m)), m)).collect::<Vec<_>>());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args[1] == "--symbols" {
-        return symbols(&args[2], &args[3], args[4].parse().unwrap());
+    match &*args[1] {
+        "--symbols" => return symbols(&args[2], &args[3], args[4].parse().unwrap()),
+        "--footprints" => return footprints(&args[2], &args[3], args[4].parse().unwrap()),
+        "--packages" => return packages(&args[2]),
+        _ => {}
     }
     let edits: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();
     let mut project = Project::default();

@@ -2,6 +2,7 @@
 //! it was read from, and only what was changed is put in there, so that nothing is lost that BoardView doesn't know.
 //! Here y goes down, as on a sheet. In the file it goes up.
 
+use crate::item::{self, amount, plain, says, within, word, wrong, yes};
 use crate::layout::{number, quote, tidy};
 use crate::pins::natural;
 use crate::place::{Changes, value};
@@ -141,18 +142,6 @@ impl Default for Draft {
     }
 }
 
-fn wrong(why: impl Into<String>) -> Refused {
-    Refused::Missing(why.into())
-}
-fn word(list: &List, n: usize) -> String {
-    list.atom(n).map(|a| a.value().into_owned()).unwrap_or_default()
-}
-fn says(list: &List, name: &str) -> String {
-    list.get(name).map(|l| word(l, 1)).unwrap_or_default()
-}
-fn yes(list: &List, name: &str) -> bool {
-    list.get(name).is_some_and(|l| l.atom(1).is_none_or(|a| a.text == "yes"))
-}
 fn says_yes(list: &List, name: &str) -> Option<bool> {
     list.get(name).map(|_| yes(list, name))
 }
@@ -160,14 +149,8 @@ fn says_yes(list: &List, name: &str) -> Option<bool> {
 fn spot(list: &List) -> [f64; 2] {
     [value(list, 1).unwrap_or(0.0), -value(list, 2).unwrap_or(0.0) + 0.0]
 }
-fn amount(list: &List, name: &str) -> f64 {
-    list.get(name).and_then(|l| value(l, 1)).unwrap_or(0.0)
-}
-fn lists<'l, 'a>(list: &'l List<'a>, path: &[&str]) -> Option<&'l List<'a>> {
-    path.iter().try_fold(list, |l, name| l.get(name))
-}
 fn height(list: &List) -> f64 {
-    lists(list, &["effects", "font", "size"]).and_then(|l| value(l, 1)).unwrap_or(TEXT)
+    within(list, &["effects", "font", "size"]).and_then(|l| value(l, 1)).unwrap_or(TEXT)
 }
 
 /// A text in a symbol has its angle in tenths of a degree. Nothing else has.
@@ -254,16 +237,11 @@ const ORDER: [(&str, &[&str]); 10] = [
     ("stroke", &["width", "type", "color"]),
 ];
 
-/// Puts a list in the place of the one with its name, or where KiCad has it. Of two in the same place the last one comes first.
 fn put(new: &mut Changes, into: &List, name: &str, text: &str) {
-    if let Some(old) = into.get(name) {
-        return new.set(old.at.clone(), text);
-    }
-    let order = ORDER.iter().find(|(n, _)| *n == into.name()).map_or(&[][..], |(_, o)| o);
-    let before = order.iter().position(|o| *o == name).map_or(order, |n| &order[..n]);
-    let words = (0..).map_while(|n| into.atom(n)).last().map_or(into.at.start + 1, |a| a.range().end);
-    let at = into.lists().filter(|l| before.contains(&l.name())).map(|l| l.at.end).max().unwrap_or(words.max(into.at.start + 1 + into.name().len()));
-    new.set(at..at, format!(" {text}"));
+    item::put(new, &ORDER, into, name, text);
+}
+fn font(new: &mut Changes, list: &List, name: &str, text: &str) {
+    item::font(new, &ORDER, list, name, text);
 }
 
 fn write_item(it: &Item) -> Result<String, Refused> {
@@ -380,17 +358,6 @@ fn write_item(it: &Item) -> Result<String, Refused> {
         _ => {}
     }
     Ok(new.done(&Text::from(text.clone())).to_string())
-}
-
-/// A word of KiCad's, which goes into the file without quotes.
-fn plain(word: &str) -> Result<&str, Refused> {
-    if !word.is_empty() && word.chars().all(|c| c.is_ascii_lowercase() || c == '_') { Ok(word) } else { Err(wrong(format!("KiCad has no {word}."))) }
-}
-
-fn font(new: &mut Changes, list: &List, name: &str, text: &str) {
-    if let Some(font) = lists(list, &["effects", "font"]) {
-        put(new, font, name, text);
-    }
 }
 
 /// KiCad has what is drawn by where it is, then texts, and then the pins by their numbers.
@@ -589,7 +556,7 @@ pub struct Complaint {
 }
 
 /// "3, 4 and 5", and not more than a few.
-fn listed(all: &[String]) -> String {
+pub(crate) fn listed(all: &[String]) -> String {
     match all {
         [] => String::new(),
         [one] => one.clone(),

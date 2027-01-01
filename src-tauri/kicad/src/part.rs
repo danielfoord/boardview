@@ -260,7 +260,10 @@ pub fn footprint_to_place(text: &str, library: &str, name: &str) -> Result<Strin
 }
 
 /// What a footprint has, in the order in which KiCad writes it. What is drawn comes where nothing else is said.
-const ORDER: [&str; 20] = [
+const ORDER: [&str; 23] = [
+    "version",
+    "generator",
+    "generator_version",
     "layer",
     "uuid",
     "at",
@@ -284,7 +287,7 @@ const ORDER: [&str; 20] = [
 ];
 const LAST: [&str; 7] = ["point", "pad", "zone", "group", "embedded_fonts", "embedded_files", "model"];
 
-fn in_order(footprint: &str) -> Result<String, crate::Fault> {
+pub(crate) fn in_order(footprint: &str) -> Result<String, crate::Fault> {
     let list = parse(footprint)?;
     let drawn = ORDER.iter().position(|n| n.is_empty()).expect("it is there");
     let rank = |l: &&List| ORDER.iter().position(|n| *n == l.name()).or(LAST.iter().position(|n| *n == l.name()).map(|n| ORDER.len() + n)).unwrap_or(drawn);
@@ -292,6 +295,19 @@ fn in_order(footprint: &str) -> Result<String, crate::Fault> {
     all.sort_by_key(rank);
     let words: String = (1..).map_while(|n| list.atom(n)).map(|a| format!(" {}", a.text)).collect();
     Ok(format!("(footprint{words} {})", all.iter().map(|l| &footprint[l.at.clone()]).collect::<Vec<_>>().join(" ")))
+}
+
+/// The text of a footprint's file, with an id for everything that has none.
+pub(crate) fn with_ids(text: &str, new_id: &mut impl FnMut() -> String) -> Result<String, crate::Fault> {
+    let list = parse(text.trim())?;
+    let mut new = Changes::default();
+    for l in list.lists().filter(|l| l.get("uuid").is_none()) {
+        if matches!(l.name(), "property" | "pad" | "zone" | "group" | "point" | "dimension" | "table" | "image" | "barcode") || l.name().starts_with("fp_") {
+            new.set(id_goes(l)..id_goes(l), format!(" (uuid {})", quote(&new_id())));
+        }
+    }
+    let done = new.done(&Text::from(text.trim().to_string()));
+    Ok(tidy(&done, 0)? + "\n")
 }
 
 /// Where KiCad has the id of something in a footprint.

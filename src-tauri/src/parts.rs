@@ -49,7 +49,7 @@ pub struct Drawn {
     base: Option<Draft>,
 }
 
-fn said(e: Refused) -> String {
+pub fn said(e: Refused) -> String {
     e.to_string()
 }
 
@@ -101,7 +101,8 @@ fn file_for(library: &Listed, name: &str, open: &OpenFiles) -> Result<PathBuf, S
     Ok(all.into_iter().map(|(f, ..)| f).chain(new).find(has).unwrap_or_else(|| path.join(format!("{name}.kicad_sym"))))
 }
 
-fn own(places: &Places, project: &Path, what: What, open: &OpenFiles, library: &str) -> Result<Listed, String> {
+/// A library in the list of a project.
+pub fn own(places: &Places, project: &Path, what: What, open: &OpenFiles, library: &str) -> Result<Listed, String> {
     listed(places, project, what, open).into_iter().find(|l| l.name == library).ok_or_else(|| format!("There is no library {library} in this project's list."))
 }
 

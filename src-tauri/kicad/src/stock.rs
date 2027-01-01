@@ -3,8 +3,9 @@
 use crate::act::name as kind_of;
 use crate::clip::{called, symbol_of};
 use crate::file::{File, Kind};
+use crate::footprint::Pattern;
 use crate::layout::{quote, tidy};
-use crate::part::can_use;
+use crate::part::{can_use, with_ids};
 use crate::place::Changes;
 use crate::project::{Project, Refused, Work};
 use crate::sexpr::{List, parse};
@@ -85,6 +86,42 @@ pub fn put_symbol(work: &mut Work, path: &Path, was: Option<&str>, draft: &Draft
     let own = (deep(&all, draft.like.as_deref()), name);
     let n = all.iter().rfind(|(_, n, l)| (deep(&all, l.as_deref()), n) < own).map_or_else(|| all.first().map_or(file.pieces().len(), |(n, ..)| *n), |(n, ..)| n + 1);
     work.replace(path, n..n, vec![text])
+}
+
+/// Puts a footprint into the folder of its library, where it has a file of its own. Those of its name and of `was`, what it was
+/// called there, have to be open.
+pub fn put_footprint(work: &mut Work, library: &Path, was: Option<&str>, draft: &Pattern, new_id: &mut impl FnMut() -> String) -> Result<(), Refused> {
+    let name = &draft.name;
+    if let Some(why) = wrong_part_name(name).filter(|_| was != Some(name)) {
+        return Err(wrong(why));
+    }
+    let path = footprint_file(library, name);
+    if was != Some(name) && !open(work, &path)?.pieces().is_empty() {
+        return Err(wrong(format!("There is a footprint called {name} in that library already.")));
+    }
+    // KiCad has these on every footprint.
+    let mut draft = draft.clone();
+    for name in ["Datasheet", "Description"] {
+        if !draft.fields.iter().any(|f| f.name == name) {
+            draft.fields.extend(Pattern::new("").fields.into_iter().filter(|f| f.name == name));
+        }
+    }
+    let text = with_ids(&draft.text()?, new_id).map_err(broken)?;
+    let pieces = File::read(Kind::Footprint, text).map_err(broken)?.pieces().to_vec();
+    let all = open(work, &path)?.pieces().len();
+    work.replace(&path, 0..all, pieces)?;
+    was.filter(|was| was != name).map_or(Ok(()), |was| remove_footprint(work, library, was))
+}
+
+pub fn footprint_file(library: &Path, name: &str) -> PathBuf {
+    library.join(format!("{name}.kicad_mod"))
+}
+
+/// A file with nothing in it is taken away when it is saved.
+pub fn remove_footprint(work: &mut Work, library: &Path, name: &str) -> Result<(), Refused> {
+    let path = footprint_file(library, name);
+    let all = open(work, &path)?.pieces().len();
+    work.replace(&path, 0..all, vec![])
 }
 
 /// Takes a symbol out of its library, unless another one is drawn as it.

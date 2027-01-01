@@ -23,7 +23,7 @@ export interface Tool<S extends Shape> {
   icon: string;
   /** How many clicks it takes. 0 is as many as the user wants. */
   clicks: number;
-  make: (points: Point[]) => S | null;
+  make: (points: Point[]) => S | S[] | null;
   hint: string;
   /** Only one, and then it is to be filled in beside the drawing. */
   once?: boolean;
@@ -35,8 +35,8 @@ export interface Complaint {
 export interface Editor<D, S extends Shape> {
   readonly draft: D;
   readonly selection: ReadonlySet<string>;
-  /** Puts another draft in its place, to undo by itself. */
-  change(draft: D, select?: Iterable<string>): void;
+  /** Puts another draft in its place, to undo by itself, or together with the last one if both are `same`. */
+  change(draft: D, select?: Iterable<string>, same?: object): void;
   /** Changes each thing that is selected. */
   changeSelected(how: (s: S) => S): void;
   select(keys: Iterable<string>): void;
@@ -57,6 +57,12 @@ export interface Kit<D, S extends Shape> {
   put: (d: D, set: ReadonlyMap<string, S | null>, add?: readonly S[]) => [D, string[]];
   /** Copies of some, moved by so much. */
   copy: (d: D, things: readonly S[], by: Point) => S[];
+  /** Where that takes more than it does for lines. */
+  mirror?: (s: S, about: Point, down: boolean) => S;
+  /** Is no matter when all of it is to show. */
+  aside?: (s: S) => boolean;
+  /** The layers that don't show. */
+  hidden?: () => ReadonlySet<string>;
   /** `more`: what is beside it has more to say now. */
   draw: (d: D) => Promise<{ doc: Doc; complaints: Complaint[]; more?: boolean }>;
   tools: readonly Tool<S>[];
@@ -91,13 +97,13 @@ const SELECT = { id: "select", name: "Select", icon: "M5 3l6.5 16 2.2-6.3L20 10.
 const TYPED = "input:not([type=checkbox]), select, textarea";
 
 export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void = () => {}): void {
-  const box = el("dialog", { class: "dialog editor", "aria-labelledby": "editor-title" }) as HTMLDialogElement, lines = kit.lines ?? shapes.lines;
+  const box = el("dialog", { class: "dialog editor", "aria-labelledby": "editor-title" }) as HTMLDialogElement, lines = kit.lines ?? shapes.lines, mirror = kit.mirror ?? shapes.mirrored<S>;
   const head = el("div", { class: "head" }), bar = el("div", { class: "tools", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" }), side = el("div", { class: "props" }), other = el("div", { class: "other" });
   const where = el("span", { class: "muted where" }), hint = el("span", { class: "muted grow" }), why = el("p", { class: "why", role: "alert" }), foot = el("div", { class: "foot" }), checks = el("div", { class: "checks" });
   const view = (pane ??= new Pane(canvas)), stage = el("div", { class: "stage" }, canvas);
   /** Every draft since it was opened, and which one shows. */
   const all: D[] = [kit.start];
-  let now = 0, saved = false, selection = new Set<string>(), tool: Tool<S> | null = null, points: Point[] = [], hover: Point | null = null, turn = 0, fits = true, size = kit.grid, shows = "";
+  let last: object | undefined, now = 0, saved = false, selection = new Set<string>(), tool: Tool<S> | null = null, points: Point[] = [], hover: Point | null = null, turn = 0, fits = true, size = kit.grid, shows = "";
   /** Those that are being moved or pulled, as they are at the moment. */
   let held: Map<string, S> | null = null, frame: [Point, Point] | null = null;
 
@@ -112,9 +118,12 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
     get selection() {
       return selection;
     },
-    change(draft, select = selection) {
-      all.splice(now + 1, all.length, draft);
-      now++;
+    change(draft, select = selection, same) {
+      if (same && same === last) all[now] = draft;
+      else all.splice(++now, all.length, draft);
+      last = same;
+      // What is made from numbers shows as a whole while they change.
+      if (same) fits = true;
       selection = new Set(select);
       why.textContent = "";
       show();
@@ -130,6 +139,7 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
     },
     again(fit = false) {
       if (fit) fits = true;
+      colour();
       show();
     },
     say: (text) => void (why.textContent = text),
@@ -145,7 +155,7 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
       if (!box.open) return;
       const there = things();
       selection = new Set([...selection].filter((k) => there.has(k)));
-      refill(side, [...kit.panel(e), checks]);
+      refill(side, kit.panel(e));
       refill(head, [el("h2", { id: "editor-title" }, kit.title), ...(kit.views ? [views()] : []), ...(kit.head?.(e) ?? []), el("span", { class: "grow" }), undo, redo]);
       refill(foot, kit.foot(e));
       undo.disabled = now === 0;
@@ -171,7 +181,7 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
   };
   /** With room for what isn't there yet. */
   const around = (doc: Doc): Doc["box"] => {
-    const [a, b, c, d] = shapes.boxOf(things().values(), lines) ?? [-10, -10, 10, 10], far = 4 * kit.grids[kit.grid]![0];
+    const [a, b, c, d] = shapes.boxOf([...things().values()].filter((s) => !kit.aside?.(s)), lines) ?? [-10, -10, 10, 10], far = 4 * kit.grids[kit.grid]![0];
     return { ...doc.box, x: (a + c) / 2, y: (b + d) / 2, w: c - a + 2 * far, h: d - b + 2 * far };
   };
 
@@ -195,10 +205,10 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
     view.draw();
   };
   const finish = (given = points) => {
-    const made = tool?.make(given);
+    const made = [tool?.make(given) ?? []].flat() as S[];
     points = [];
-    if (!made) return view.draw();
-    const [draft, keys] = kit.put(e.draft, new Map(), [made]);
+    if (!made.length) return view.draw();
+    const [draft, keys] = kit.put(e.draft, new Map(), made);
     e.change(draft, keys);
     if (!tool?.once) return;
     use(null);
@@ -289,13 +299,13 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
       ctx.lineWidth = 1.5 * pixel;
       if (frame) stroke([{ points: [frame[0], [frame[1][0], frame[0][1]], frame[1], [frame[0][0], frame[1][1]]], closed: true }]);
       if (!tool || !hover) return;
-      const made = tool.make([...points, hover]);
-      if (made) stroke(lines(made));
+      const made = [tool.make([...points, hover]) ?? []].flat() as S[];
+      stroke(made.flatMap(lines));
       stroke([{ points: [[hover[0] - 5 * pixel, hover[1]], [hover[0] + 5 * pixel, hover[1]]], closed: false }, { points: [[hover[0], hover[1] - 5 * pixel], [hover[0], hover[1] + 5 * pixel]], closed: false }]);
     },
   };
 
-  colour = () => view.set({ hidden: new Set(), selection: [], dim: false, theme: page.theme, grid: grid() });
+  colour = () => view.set({ hidden: new Set(kit.hidden?.()), selection: [], dim: false, theme: page.theme, grid: grid() });
   const sizes = Object.assign(el("select", { "aria-label": "Grid", title: "The grid" }, ...kit.grids.map(([, name], n) => el("option", { value: String(n) }, name))) as HTMLSelectElement, { value: String(size) });
   const resize = (next: number) => {
     size = Math.max(0, Math.min(kit.grids.length - 1, next));
@@ -307,7 +317,7 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
   const step = (by: number) => {
     const next = now + by;
     if (next < 0 || next >= all.length) return;
-    now = next;
+    [now, last] = [next, undefined];
     show();
   };
   const undo = button("", { class: "icon", title: `Undo (${written("Mod+Z", mac)})`, "aria-label": "Undo" }, () => step(-1)), redo = button("", { class: "icon", title: `Redo (${written("Shift+Mod+Z", mac)})`, "aria-label": "Redo" }, () => step(1));
@@ -347,7 +357,7 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
       if (keys.length) e.change(draft, keys);
     },
     turn: selected((s, about) => shapes.turned(s, about, 90)), "turn-back": selected((s, about) => shapes.turned(s, about, -90)),
-    "mirror-across": selected((s, about) => shapes.mirrored(s, about, false)), "mirror-down": selected((s, about) => shapes.mirrored(s, about, true)),
+    "mirror-across": selected((s, about) => mirror(s, about, false)), "mirror-down": selected((s, about) => mirror(s, about, true)),
     delete: () => void (selection.size && e.change(kit.put(e.draft, new Map([...selection].map((k) => [k, null])))[0], [])),
     fit: () => view.fit(), "zoom-in": () => view.zoom(1.4), "zoom-out": () => view.zoom(1 / 1.4), "grid-finer": () => resize(size + 1), "grid-coarser": () => resize(size - 1),
   };
@@ -390,7 +400,7 @@ export function openEditor<D, S extends Shape>(kit: Kit<D, S>, done: () => void 
     if (!saved) done();
   });
 
-  box.append(head, el("div", { class: "middle" }, bar, stage, other, side), el("div", { class: "line" }, where, hint, sizes), why, el("div", { class: "actions" }, foot, button("Cancel", {}, () => void close()), ok));
+  box.append(head, el("div", { class: "middle" }, bar, stage, other, el("div", { class: "beside" }, side, checks)), el("div", { class: "line" }, where, hint, sizes), why, el("div", { class: "actions" }, foot, button("Cancel", {}, () => void close()), ok));
   $("body").append(box);
   box.showModal();
   box.focus();

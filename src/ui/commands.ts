@@ -31,6 +31,7 @@ import { askForSet, openShortcuts } from "./shortcuts.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
+import { editSelectedFootprint } from "./footprint-editor.ts";
 import { editSelected } from "./symbol-editor.ts";
 import { selectRows } from "./table.ts";
 import { closeTab, cycle } from "./tabs.ts";
@@ -127,7 +128,7 @@ const commands: Record<string, () => void> = {
   "edit-value": change("Value"),
   "edit-reference": change("Reference"),
   "edit-footprint": change("Footprint"),
-  "edit-part": edits(editSelected),
+  "edit-part": edits(() => (current() === panes.schematic ? editSelected() : editSelectedFootprint())),
   delete: edits(() => void remove()),
   place: edits(openChooser),
   duplicate: edits(() => void duplicate()),

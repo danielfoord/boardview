@@ -53,8 +53,7 @@ struct Inner {
 impl Inner {
     fn home(&mut self, all: &Path) -> io::Result<&Path> {
         if self.home.is_none() {
-            let home = all.join(format!("{}-{}", std::process::id(), millis(SystemTime::now())));
-            fs::create_dir_all(&home)?;
+            let home = new_folder(all, millis(SystemTime::now()))?;
             let alive = fs::File::create(home.join(ALIVE))?;
             alive.lock()?;
             self.home = Some((home, alive));
@@ -66,6 +65,19 @@ impl Inner {
         self.kept.remove(project);
         if let Some((home, _)) = &self.home {
             let _ = fs::remove_file(home.join(name(project)));
+        }
+    }
+}
+
+/// A folder that nobody has yet, also if two begin in the same millisecond.
+fn new_folder(all: &Path, now: u64) -> io::Result<PathBuf> {
+    fs::create_dir_all(all)?;
+    let mut at = now;
+    loop {
+        let home = all.join(format!("{}-{at}", std::process::id()));
+        match fs::create_dir(&home) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => at += 1,
+            made => return made.map(|()| home),
         }
     }
 }
@@ -216,6 +228,14 @@ mod tests {
         }
         assert!(three.left(&all).is_empty());
         assert!(gone(&all), "the empty folders go too");
+        fs::remove_dir_all(all).unwrap();
+    }
+
+    #[test]
+    fn two_that_begin_in_the_same_millisecond_have_a_folder_each() {
+        let all = all("same");
+        let [one, two] = [(); 2].map(|()| new_folder(&all, 7).unwrap());
+        assert!(one != two && one.is_dir() && two.is_dir());
         fs::remove_dir_all(all).unwrap();
     }
 
