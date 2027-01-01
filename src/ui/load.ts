@@ -2,7 +2,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { readyToSnap } from "../grid.ts";
 import { chosen } from "../link.ts";
+import { readyToPick } from "../pick.ts";
 import { Files, openProject, type Project } from "../project.ts";
 import { $, el, log } from "./dom.ts";
 import { look, showLayers } from "./layers.ts";
@@ -43,6 +45,19 @@ export function showProject(): void {
   drawDetail();
   $("#about").textContent = project ? about(project) : "";
   if (project && shown.link) follow();
+  getReady();
+}
+
+let idle = 0;
+/** Before somebody takes hold of something, when there is nothing else to do. */
+function getReady(): void {
+  clearTimeout(idle);
+  const docs = Object.values(panes).flatMap(({ doc }) => doc ?? []), tasks = docs.flatMap((d) => [() => readyToPick(d), () => readyToSnap(d)]);
+  const next = () => {
+    tasks.shift()?.();
+    if (tasks.length) idle = window.setTimeout(next, 50);
+  };
+  idle = window.setTimeout(next, 400);
 }
 
 /** A tab that isn't in front is loaded too, and shows it when it is its turn. Changes that aren't saved stay. */

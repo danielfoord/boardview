@@ -154,6 +154,8 @@ export interface Doc {
   grid?: Point;
   /** What could not be shown. */
   problems: string[];
+  /** A board has the same one after an edit. Pieces that the edit didn't touch are the same objects then. */
+  origin?: object;
 }
 
 /** A part by its reference, a net by its name, or any other piece by its id. */

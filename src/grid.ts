@@ -1,6 +1,6 @@
 // The grid, and the places that the pointer is drawn to.
-import { Near } from "./near.ts";
 import type { Doc, Item, Piece, Point } from "./types.ts";
+import { Where } from "./where.ts";
 
 export type Kind = "board" | "schematic";
 type Size = readonly [size: number, unit: "mm" | "mil"];
@@ -48,20 +48,18 @@ function places(i: Item, schematic: boolean): Point[] {
   return [...points, ...points.slice(1).map((p, n) => middle(points[n]!, p))];
 }
 
-const known = new WeakMap<Doc, Near<Anchor & { item: Item | null }>>();
+const anchors = new Where<Anchor & { item: Item | null }>(function* (from, { schematic }) {
+  if (from.at) yield [[...from.at, ...from.at], { at: from.at, from, item: null }];
+  for (const item of from.items) for (const at of places(item, schematic)) yield [[...at, ...at], { at, from, item }];
+});
+
+/** On a large board that takes a moment the first time. */
+export const readyToSnap = (doc: Doc): void => void anchors.in(doc);
 
 /** The closest one that isn't farther than `reach`. Things that are being moved are passed over. */
 export function anchorAt(doc: Doc, [x, y]: Point, reach: number, can: (i: Item | null, from: Piece) => boolean = () => true): Anchor | null {
-  let near = known.get(doc);
-  if (!near) {
-    known.set(doc, (near = new Near()));
-    for (const from of doc.pieces.values()) {
-      if (from.at) near.add([...from.at, ...from.at], { at: from.at, from, item: null });
-      for (const item of from.items) for (const at of places(item, doc.schematic)) near.add([...at, ...at], { at, from, item });
-    }
-  }
   let best: Anchor | null = null, least = reach;
-  for (const a of near.at([x - reach, y - reach, x + reach, y + reach])) {
+  for (const a of anchors.in(doc).near.at([x - reach, y - reach, x + reach, y + reach])) {
     const far = Math.hypot(a.at[0] - x, a.at[1] - y);
     if (far < least && can(a.item, a.from)) [best, least] = [{ at: [tidy(a.at[0]), tidy(a.at[1])], from: a.from }, far];
   }

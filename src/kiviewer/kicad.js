@@ -314,7 +314,7 @@ function thick(a, b, r) {
 // Every number in a drill, which can say "oval" and have an offset too.
 const drillSizes = (drill) =>
   drill.slice(1).flatMap((v) => (Number.isFinite(+v) ? [+v] : []));
-function pcb(root, name) {
+function pcb(root, name, made) {
   let doc = sheet(name),
     items = doc.items;
   // What boards and footprints have alike, beside lines and text.
@@ -528,12 +528,12 @@ function pcb(root, name) {
       properties: propertyList(n),
       side: l,
     });
-  });
+  }, made);
   return finish(doc);
 }
-// `root` is a parsed file.
-export function readDesign(root, name, rules, sheetPath) {
-  if (root[0] === "kicad_pcb") return pcb(root, name);
+// `root` is a parsed file. `made` is what came of the lists of a board before.
+export function readDesign(root, name, rules, sheetPath, made) {
+  if (root[0] === "kicad_pcb") return pcb(root, name, made);
   if (root[0] === "kicad_sch") return schematic(root, name, rules, sheetPath);
   throw Error("Expected a modern KiCad board or schematic.");
 }
