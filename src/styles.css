@@ -133,6 +133,7 @@ input[type="checkbox"] { width: 15px; height: 15px; flex: none; margin: 1px 0 0;
 .brand b { font-weight: 800; }
 .brand svg { width: 26px; height: 26px; }
 .spacer { flex: 1; }
+#editing[aria-pressed="true"] .off { display: none; }
 .columns { flex: 1; display: flex; min-height: 0; }
 .columns > * { min-height: 0; overflow: auto; overscroll-behavior: none; }
 main { position: relative; flex: 1; min-width: 0; display: flex; overflow: hidden !important; background: var(--bg); }

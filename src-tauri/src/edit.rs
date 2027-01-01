@@ -1,7 +1,6 @@
 //! Changes to the open projects, as the page asks for them, and saving them. The changes are made by the library `kicad`.
 //!
-//! Until all of https://github.com/danielfoord/boardview/issues/24 is done, only a start with BOARDVIEW_EDIT set can
-//! edit. Without it nothing here does anything, and BoardView only reads.
+//! With the switch to only look, no project is opened here, and nothing here does anything.
 
 use crate::save::{self, Changed, Digest, Stopped};
 use crate::unsaved::{self, Record, Unsaved};
@@ -12,6 +11,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -34,11 +34,22 @@ struct Open {
 }
 
 #[derive(Default)]
-pub struct Projects(Mutex<HashMap<PathBuf, Open>>);
+pub struct Projects {
+    open: Mutex<HashMap<PathBuf, Open>>,
+    only_look: AtomicBool,
+}
 
 #[tauri::command]
-pub fn can_edit() -> bool {
-    std::env::var_os("BOARDVIEW_EDIT").is_some()
+pub fn only_look(projects: State<Projects>) -> bool {
+    projects.only_look.load(Ordering::Relaxed)
+}
+
+/// Turns editing off or on, also for the next start. The page reads its projects again after that.
+#[tauri::command(async)]
+pub fn set_only_look(app: AppHandle, projects: State<Projects>, only_look: bool) -> Result<(), String> {
+    projects.set_only_look(only_look)?;
+    let Some(dir) = settings::dir(&app) else { return Ok(()) };
+    settings::Settings::change(&dir, |s| s.only_look = only_look).map_err(|e| format!("Can't remember that for the next time: {e}"))
 }
 
 /// Why something wasn't done, for the page.
@@ -186,40 +197,61 @@ const RESTORED: &str = "Restored Changes";
 
 impl Projects {
     pub fn open(&self, project: &Path) {
-        if can_edit() {
-            self.0.lock().unwrap().entry(project.into()).or_default();
+        let mut open = self.open.lock().unwrap();
+        if !self.only_look.load(Ordering::Relaxed) {
+            open.entry(project.into()).or_default();
         }
     }
 
     pub fn close(&self, project: &Path) {
-        if let Some(open) = self.0.lock().unwrap().remove(project) {
+        if let Some(open) = self.open.lock().unwrap().remove(project) {
             open.locks.iter().for_each(|f| lock::release(f));
         }
     }
 
     /// Call before the app ends: nobody has the files open then.
     pub fn close_all(&self) {
-        self.0.lock().unwrap().drain().for_each(|(_, open)| open.locks.iter().for_each(|f| lock::release(f)));
+        self.open.lock().unwrap().drain().for_each(|(_, open)| open.locks.iter().for_each(|f| lock::release(f)));
     }
 
     /// Takes in a file that the page reads, or that it is gone. Gives the text with the changes that aren't saved, if there are any.
     pub fn read(&self, project: &Path, path: &Path, bytes: Option<&[u8]>) -> Option<String> {
-        self.0.lock().unwrap().get_mut(project)?.read(path, bytes)
+        let mut projects = self.open.lock().unwrap();
+        let open = projects.get_mut(project)?;
+        let unsaved = open.unsaved(path);
+        let text = open.read(path, bytes);
+        if open.unsaved(path) != unsaved {
+            open.settle(project);
+        }
+        text
     }
 
     fn with<T, E: From<String>>(&self, project: &Path, work: impl FnOnce(&mut Open) -> Result<T, E>) -> Result<T, E> {
-        let mut projects = self.0.lock().unwrap();
+        let mut projects = self.open.lock().unwrap();
         work(projects.get_mut(project).ok_or_else(|| "The project isn't open for editing.".to_string())?)
     }
 
     /// Of the projects whose state isn't one of those in `kept`.
     fn records(&self, kept: &HashMap<PathBuf, u64>) -> Vec<(PathBuf, u64, Option<Record>)> {
-        let projects = self.0.lock().unwrap();
+        let projects = self.open.lock().unwrap();
         projects.iter().filter(|(path, p)| kept.get(*path).copied().unwrap_or(0) != p.state).map(|(path, p)| (path.clone(), p.state, p.record(path))).collect()
     }
 
     pub fn any_unsaved(&self) -> bool {
-        self.0.lock().unwrap().values().any(|p| !p.project.unsaved().is_empty())
+        self.open.lock().unwrap().values().any(|p| !p.project.unsaved().is_empty())
+    }
+
+    /// Fails if there is something to save.
+    fn set_only_look(&self, only_look: bool) -> Result<(), String> {
+        let mut open = self.open.lock().unwrap();
+        if only_look {
+            if open.values().any(|p| !p.project.unsaved().is_empty()) {
+                return Err("There are changes that aren't saved. Save or undo them first.".into());
+            }
+            open.clear();
+        }
+        self.only_look.store(only_look, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -279,7 +311,7 @@ impl Done {
 
 #[tauri::command(async)]
 pub fn edit_status(projects: State<Projects>, project: PathBuf) -> Status {
-    projects.0.lock().unwrap().get(&project).map(Status::of).unwrap_or_default()
+    projects.open.lock().unwrap().get(&project).map(Status::of).unwrap_or_default()
 }
 
 /// The fields of a part as they are in the files: what the page shows has variables filled in.
@@ -336,14 +368,14 @@ fn keep_unsaved(app: &AppHandle) {
 
 /// Keeps what isn't saved every few seconds.
 pub fn run(app: AppHandle) {
-    if can_edit() {
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(unsaved::EVERY);
-                keep_unsaved(&app);
-            }
-        });
-    }
+    let only_look = settings::dir(&app).is_some_and(|d| settings::Settings::read(&d).only_look);
+    app.state::<Projects>().only_look.store(only_look, Ordering::Relaxed);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(unsaved::EVERY);
+            keep_unsaved(&app);
+        }
+    });
 }
 
 /// Changes that BoardView couldn't save before it ended.
@@ -360,7 +392,7 @@ pub struct Offer {
 #[tauri::command(async)]
 pub fn unsaved_before(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: PathBuf) -> Option<Offer> {
     let left = unsaved.left(&unsaved_in(&app)?).into_iter().filter(|(_, r)| r.project == project);
-    let mut projects = projects.0.lock().unwrap();
+    let mut projects = projects.open.lock().unwrap();
     let open = projects.get_mut(&project)?;
     for (path, r) in left {
         // It crashed just after it was saved.
@@ -374,8 +406,8 @@ pub fn unsaved_before(app: AppHandle, projects: State<Projects>, unsaved: State<
 
 /// The other projects that have some, for the page to say so.
 #[tauri::command(async)]
-pub fn unsaved_elsewhere(app: AppHandle, unsaved: State<Unsaved>, project: Option<PathBuf>) -> Vec<PathBuf> {
-    let left = unsaved_in(&app).filter(|_| can_edit()).map(|all| unsaved.left(&all)).unwrap_or_default();
+pub fn unsaved_elsewhere(app: AppHandle, projects: State<Projects>, unsaved: State<Unsaved>, project: Option<PathBuf>) -> Vec<PathBuf> {
+    let left = unsaved_in(&app).filter(|_| !projects.only_look.load(Ordering::Relaxed)).map(|all| unsaved.left(&all)).unwrap_or_default();
     let others: BTreeSet<_> = left.into_iter().map(|(_, r)| r.project).filter(|p| Some(p) != project.as_ref() && p.exists()).collect();
     others.into_iter().collect()
 }
@@ -494,7 +526,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (projects, project, board) = (Projects::default(), dir.join("lamp.kicad_pro"), dir.join("lamp.kicad_pcb"));
-        projects.0.lock().unwrap().insert(project.clone(), Open::default());
+        projects.open.lock().unwrap().insert(project.clone(), Open::default());
         std::fs::write(&board, BOARD).unwrap();
         assert_eq!(projects.read(&project, &board, Some(BOARD.as_bytes())), None);
         (projects, project, board)
@@ -548,7 +580,7 @@ mod tests {
         let held = serde_json::to_value(set(&projects, &project, "22k").unwrap_err()).unwrap();
         assert_eq!(held, serde_json::json!({"held": "lamp.kicad_pcb is open: ann on desk"}));
         assert_eq!(status(&projects, &project), Status::default());
-        projects.0.lock().unwrap().get_mut(&project).unwrap().anyway = true;
+        projects.open.lock().unwrap().get_mut(&project).unwrap().anyway = true;
         set(&projects, &project, "22k").unwrap();
         // Undone, saved in between or not, it doesn't ask again, and the lock stays KiCad's.
         projects.with(&project, |p| p.step(&project, false)).unwrap();
@@ -594,7 +626,7 @@ mod tests {
         projects.close(&project);
         assert_eq!(projects.read(&project, Path::new("/lamp/lamp.kicad_sch"), Some(b"(kicad_sch)")), None);
         assert_eq!(projects.with(&project, |_| Ok::<_, String>(())).unwrap_err(), "The project isn't open for editing.");
-        assert!(projects.0.lock().unwrap().is_empty());
+        assert!(projects.open.lock().unwrap().is_empty());
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
@@ -607,7 +639,7 @@ mod tests {
         let (_, state, record) = records.remove(0);
         assert!(projects.records(&HashMap::from([(project.clone(), state)])).is_empty(), "it is kept once");
         let next = Projects::default();
-        next.0.lock().unwrap().insert(project.clone(), Open::default());
+        next.open.lock().unwrap().insert(project.clone(), Open::default());
         next.read(&project, &board, Some(now.as_bytes()));
         (next, project, board, record.unwrap())
     }
@@ -633,7 +665,7 @@ mod tests {
     #[test]
     fn if_the_file_has_changed_since_the_crash_the_user_chooses() {
         let (projects, project, board, record) = after_a_crash("since", &BOARD.replace("10k", "47k"));
-        assert_eq!(projects.0.lock().unwrap()[&project].moved_on(&record), std::slice::from_ref(&board));
+        assert_eq!(projects.open.lock().unwrap()[&project].moved_on(&record), std::slice::from_ref(&board));
         let done = projects.with(&project, |p| p.restore(&project, &record)).unwrap();
         assert_eq!((done.status.unsaved, done.status.changed), (vec![board.clone()], vec![board]));
         projects.close_all();
@@ -643,7 +675,44 @@ mod tests {
     #[test]
     fn what_was_saved_just_before_the_crash_isnt_offered() {
         let (projects, project, _, record) = after_a_crash("saved", &BOARD.replace("10k", "33k"));
-        assert!(projects.0.lock().unwrap()[&project].has(&record));
+        assert!(projects.open.lock().unwrap()[&project].has(&record));
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn with_the_switch_to_only_look_nothing_can_be_edited() {
+        let (projects, project, board) = lamp("look");
+        set(&projects, &project, "22k").unwrap();
+        assert!(projects.set_only_look(true).unwrap_err().starts_with("There are changes that aren't saved."));
+        projects.with(&project, |p| p.step(&project, false)).unwrap();
+        projects.set_only_look(true).unwrap();
+        for _ in 0..2 {
+            assert_eq!(set(&projects, &project, "22k").unwrap_err(), Not::Why("The project isn't open for editing.".into()));
+            assert_eq!(std::fs::read_dir(project.parent().unwrap()).unwrap().count(), 1, "there is no lock");
+            // Opening it again changes nothing.
+            projects.open(&project);
+            projects.read(&project, &board, Some(BOARD.as_bytes()));
+        }
+        projects.set_only_look(false).unwrap();
+        projects.open(&project);
+        projects.read(&project, &board, Some(BOARD.as_bytes()));
+        set(&projects, &project, "22k").unwrap();
+        projects.close_all();
+        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_lock_goes_when_somebody_else_has_made_the_same_change() {
+        let (projects, project, board) = lamp("same-change");
+        let files = || std::fs::read_dir(project.parent().unwrap()).unwrap().count();
+        let without = files();
+        set(&projects, &project, "22k").unwrap();
+        assert_eq!(files(), without + 1, "there is a lock");
+        let mine = projects.with(&project, |p| Ok::<_, String>(p.project.file(&board).unwrap().to_string())).unwrap();
+        assert_eq!(projects.read(&project, &board, Some(mine.as_bytes())), None);
+        assert!(!projects.any_unsaved());
+        assert_eq!(files(), without, "the lock is gone");
+        projects.close_all();
         std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

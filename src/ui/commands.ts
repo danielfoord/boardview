@@ -6,14 +6,16 @@ import type { Pane } from "../pane.ts";
 import { themeButton } from "../theme.ts";
 import { offerUpdates } from "../updates.ts";
 import { dialogOpen } from "./ask.ts";
-import { $, mac } from "./dom.ts";
+import { $, log, mac } from "./dom.ts";
 import { redo, save, undo } from "./edit.ts";
 import { field } from "./finder.ts";
 import { choose, openFolder } from "./folder.ts";
 import { look, showLayers } from "./layers.ts";
 import { flip, showLayout } from "./layout.ts";
-import { select } from "./selection.ts";
-import { type Layout, page, panes, shown } from "./shown.ts";
+import { load } from "./load.ts";
+import { notice } from "./notice.ts";
+import { drawDetail, select } from "./selection.ts";
+import { type Layout, page, panes, shown, tabs } from "./shown.ts";
 import { showStatus } from "./status.ts";
 import { closeTab, cycle } from "./tabs.ts";
 import "./versions.ts";
@@ -37,9 +39,23 @@ const inField = (command: "undo" | "redo", other: () => void) => () => {
   if (typing()) document.execCommand(command);
   else if (page.canEdit && !dialogOpen()) other();
 };
-void invoke<boolean>("can_edit").then((can) => {
+function setEditing(can: boolean): void {
   page.canEdit = can;
   showStatus();
+  drawDetail();
+}
+void invoke<boolean>("only_look").then((only) => setEditing(!only));
+$("#editing").addEventListener("click", async () => {
+  const onlyLook = page.canEdit;
+  try {
+    await invoke("set_only_look", { onlyLook });
+  } catch (e) {
+    return notice(String(e));
+  }
+  setEditing(!onlyLook);
+  log(onlyLook ? "only looks" : "can edit");
+  // Rust takes in the files while they are read.
+  for (const tab of tabs) void load(tab);
 });
 
 const commands: Record<string, () => void> = {

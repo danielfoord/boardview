@@ -2,13 +2,16 @@
 
 # BoardView
 
-Shows KiCad boards and schematics, side by side. Click a part in one and it is found in the other.
+Shows KiCad boards and schematics, side by side. Click a part in one and it is found in the other. Change its value,
+and it changes in both.
 It is the third of a set: [StepView](https://github.com/danielfoord/stepview) shows 3D parts and
 [JobView](https://github.com/danielfoord/jobview) keeps works orders.
 
 ![A board and its schematic, with one part selected](docs/dark.png)
 
-It only reads. Your KiCad files are never changed, nothing of them leaves the computer, and KiCad doesn't have to be installed.
+Your KiCad files stay as they are until you save. Then only what you edited is different in them, and a copy of the
+version before is kept. Nothing of them leaves the computer, and KiCad doesn't have to be installed. The pencil in the
+toolbar turns editing off, for those who only want to look.
 
 ## Install
 
@@ -62,6 +65,29 @@ devbox run dev                      # the last folder
 devbox run dev /path/to/a/folder    # a folder
 ```
 
+### Edit
+
+Click a value in the details of a part to change it: its value, or any other field. It changes in the schematic and on the
+board at once. The reference and the footprint can't be changed yet, and neither can what is drawn:
+[the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+
+- `⌘Z` undoes, `⇧⌘Z` does it again, also after saving. `⌘S` saves. A dot on the tab says that something isn't saved.
+- Only files that KiCad 10 has saved can be edited. Older ones show, and the details say why they can't be edited.
+- If KiCad has the file open, BoardView asks before the first change. As long as you have changes that aren't saved,
+  KiCad warns too when it opens them, because BoardView puts the same kind of lock file beside the board or the first sheet.
+- If another program has changed a file that you have changed too, nothing is written over. You look at both versions and
+  choose.
+- If BoardView ends before you could save, it offers the changes the next time, all but the last few seconds.
+
+The versions before each save are in the folder `backups`, by project and time (in UTC). They stay for 30 days, at most 50 of each
+project, and the last five for longer. If you choose the other version, or save without restoring what was offered, yours goes there too:
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/io.github.danielfoord.boardview/backups` |
+| Windows | `%LOCALAPPDATA%\io.github.danielfoord.boardview\backups` |
+| Linux | `~/.local/share/io.github.danielfoord.boardview/backups` |
+
 ### Parts and works orders
 
 If the board belongs to a [JobView](https://github.com/danielfoord/jobview) project, the details of a component say which part
@@ -81,7 +107,7 @@ file, and what it names but isn't there is said. macOS only, and only once the a
 
 ## What isn't there
 
-- Rule checks, 3D and measuring. KiCad does those.
+- Drawing, placing and routing, rule checks, 3D and measuring. KiCad does those.
 - MCP.
 - Pictures other than PNG and JPEG, and very large ones. It says so where there is one.
 - Sums in cells of tables (`@{…}`), and tables and boxes with text inside a symbol.
@@ -99,12 +125,14 @@ devbox run test         # what CI runs, and the linter
 devbox run dev          # the app, following changes to the source
 devbox run build        # an app to install
 npm run smoke           # starts the real app with the example
+npm run referee         # has KiCad judge what BoardView writes, if it is installed
 devbox run changelog    # what the next release will say
 ```
 
 - `src-tauri/` finds the projects, reads files and looks for changes. It refuses anything that is not a KiCad file.
-- `src-tauri/kicad/` reads KiCad's files and writes them back, keeping every byte that wasn't edited. It is for the
-  [editor to come](https://github.com/danielfoord/boardview/issues/23): the app doesn't use it yet.
+- `src-tauri/kicad/` is the library that edits KiCad's files, with undo, keeping every byte that wasn't edited. It knows no disk and no window.
+- `src-tauri/src/edit.rs` has the open projects with their changes, and `save.rs` is the only place that writes them.
+  `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked.
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,

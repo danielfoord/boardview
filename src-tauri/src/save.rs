@@ -450,4 +450,18 @@ mod tests {
         assert_eq!(found, [text("a"), text("b"), text("one")]);
         end(&project);
     }
+
+    #[test]
+    fn nothing_else_in_the_app_writes_files() {
+        // The app's own settings, KiCad's locks, and what is kept in case of a crash.
+        let may = ["save.rs", "settings.rs", "lock.rs", "unsaved.rs", "theme.rs", "updates.rs"];
+        let writes = ["fs::write", "fs::rename", "fs::copy", "fs::remove", "File::create", "OpenOptions"];
+        let files: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap()).collect();
+        assert!(files.len() > 10);
+        for file in files.iter().filter(|f| !may.iter().any(|m| f.file_name() == *m)) {
+            let text = fs::read_to_string(file.path()).unwrap();
+            let app = text.split("#[cfg(test)]").next().unwrap();
+            assert!(!writes.iter().any(|w| app.contains(w)), "{} writes", file.path().display());
+        }
+    }
 }

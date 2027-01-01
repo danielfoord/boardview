@@ -21,8 +21,12 @@ function lost({ when, names, changed }: Offer): string {
 export function showStatus(tab = shown): void {
   const { undo, redo, unsaved, changed } = tab.status;
   tab.el.querySelector<HTMLElement>(".unsaved")?.toggleAttribute("hidden", !unsaved.length);
-  if (tab !== shown || !page.canEdit) return;
-  $("#history").hidden = false;
+  if (tab !== shown) return;
+  const switched = $("#editing");
+  switched.setAttribute("aria-pressed", String(page.canEdit));
+  switched.setAttribute("aria-label", "Editing");
+  switched.title = page.canEdit ? "Editing is on. Click to only look." : "You can only look. Click to edit.";
+  $("#history").hidden = !page.canEdit;
   $("#changed").hidden = !changed.length;
   $("#changed span").textContent = `Another program has changed ${listed(changed.map(fileName))}, and you have changes that aren't saved. Look at both, and choose the one to go on with.`;
   for (const b of document.querySelectorAll<HTMLElement>("[data-version]")) b.setAttribute("aria-pressed", String((b.dataset.version === "theirs") === !!tab.mine));
@@ -38,5 +42,5 @@ export function showStatus(tab = shown): void {
     b.title = `${about} (${keysOf(keys)})`;
     b.setAttribute("aria-label", about);
   }
-  if (mac) void invoke("show_undo", { undo, redo });
+  if (mac) void invoke("show_editing", { undo, redo, onlyLook: !page.canEdit });
 }
