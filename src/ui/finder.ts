@@ -2,6 +2,7 @@
 
 import { search } from "../search.ts";
 import { $, el } from "./dom.ts";
+import { showLayout } from "./layout.ts";
 import { select } from "./selection.ts";
 import { shown } from "./shown.ts";
 
@@ -44,6 +45,8 @@ function take(n: number): void {
   if (!f) return;
   closeResults();
   field.blur();
+  // A net isn't in the table of parts.
+  if (shown.layout === "parts" && f.of.type === "net") showLayout("both");
   select([f.of]);
 }
 field.addEventListener("input", find);

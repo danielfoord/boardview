@@ -7,6 +7,7 @@ import type { Piece, Point } from "./types.ts";
 export type Act =
   | { place: { ids: string[]; steps: Step[] } }
   | { points: { id: string; points: readonly Point[] } }
+  | { width: { ids: string[]; width: number } }
   | { remove: { ids: string[] } }
   /** Each as KiCad's text. */
   | { add: { pieces: string[] } }

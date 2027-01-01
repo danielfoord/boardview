@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { listed, together } from "./parts.ts";
+import { groups, listed, renamed } from "./parts.ts";
 import { Files, openProject, type Patch } from "./project.ts";
 
 const file = fileURLToPath(new URL("../examples/night-light/night-light.kicad_pro", import.meta.url));
@@ -10,12 +10,21 @@ const folder = file.replace("night-light.kicad_pro", "");
 
 test("the units, the footprint and the other use of a sheet belong together", async () => {
   const { board, sheets } = await openProject(file, readFile), docs = [...sheets, board!];
-  const { refs, ids } = together(docs, "R2");
-  assert.deepEqual([refs, ids.length], [["R1", "R2"], 3]); // one symbol and two footprints
-  const buffer = together(docs, "U1");
+  const all = groups(docs), r2 = all.get("R2")!, buffer = all.get("U1")!;
+  assert.deepEqual([r2.refs, r2.ids.length], [["R1", "R2"], 3]); // one symbol and two footprints
   assert.deepEqual([buffer.refs, buffer.ids.length], [["U1"], 4]); // three units and a footprint
-  assert.deepEqual(together(docs, "X9"), { refs: ["X9"], ids: [] });
+  assert.equal(all.get("R1"), r2);
   assert.deepEqual([listed(["R1"]), listed(["R1", "R2"]), listed(["R1", "R2", "R3"])], ["R1", "R1 and R2", "R1, R2 and R3"]);
+});
+
+test("a part with another reference is still selected", async () => {
+  const { board, sheets } = await openProject(file, readFile), before = [...sheets, board!];
+  const after = before.map((d) => ({ ...d, parts: d.parts.map((p) => (p.ref === "R2" ? { ...p, ref: "R12" } : p)) }));
+  const selection = ["R1", "R2"].map((key) => ({ type: "ref", key }) as const);
+  // Both are the same symbol, on two sheets.
+  assert.deepEqual(renamed(before, after, selection).map((s) => s.key), ["R1", "R12"]);
+  assert.deepEqual(renamed(after, before, [{ type: "ref", key: "R12", id: "x" }]), [{ type: "ref", key: "R2", id: "x" }]);
+  assert.deepEqual(renamed(before, [], selection), selection);
 });
 
 /** KiCad puts each piece on lines of its own, with one tab. */

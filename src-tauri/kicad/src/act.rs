@@ -23,6 +23,11 @@ pub enum Act {
         id: String,
         points: Vec<[f64; 2]>,
     },
+    /// Of tracks, wires and other lines, in millimetres. Nothing is as wide as the project says, on a sheet.
+    Width {
+        ids: Vec<String>,
+        width: f64,
+    },
     Remove {
         ids: Vec<String>,
     },
@@ -36,6 +41,9 @@ pub enum Act {
         steps: Vec<Step>,
     },
 }
+
+/// In millimetres.
+const WIDEST: f64 = 100.0;
 
 /// The id of a piece. That of a rule area is with its outline.
 pub(crate) fn id_of(piece: &str) -> Option<String> {
@@ -95,6 +103,24 @@ pub fn act(work: &mut Work, path: &Path, acts: &[Act]) -> Result<(), Refused> {
                 let all = points.iter().map(|p| nanometres(*p).map(millimetres)).map(|[x, y]| format!("(xy {x} {y})"));
                 new.set(pts.at.clone(), format!("(pts {})", all.collect::<Vec<_>>().join(" ")));
                 work.replace(path, at..at + 1, vec![new.done(piece)])?;
+            }
+            Act::Width { ids, width } => {
+                let found = find(&file, ids)?;
+                free(&file, &found)?;
+                for at in found {
+                    let piece = &file.pieces()[at];
+                    let list = parse(piece).map_err(|e| Refused::Missing(e.to_string()))?;
+                    let track = list.get("width");
+                    let old = track.or_else(|| list.get("stroke")?.get("width")).and_then(|w| w.atom(1)).ok_or_else(|| Refused::Missing("It has no width.".into()))?;
+                    if !(*width >= 0.0 && *width <= WIDEST) || (track.is_some() && *width == 0.0) {
+                        return Err(Refused::Missing("It can't be that wide.".into()));
+                    }
+                    let [new, _] = nanometres([*width, 0.0]).map(millimetres);
+                    if old.text != new {
+                        let of = old.range();
+                        work.replace(path, at..at + 1, vec![Text::from([&piece[..of.start], &new, &piece[of.end..]].concat())])?;
+                    }
+                }
             }
             Act::Remove { ids } => remove(work, path, &file, ids)?,
             Act::Add { pieces } => add(work, path, &file, pieces)?,

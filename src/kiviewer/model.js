@@ -119,6 +119,7 @@ export function eachPiece(root, doc, read) {
         at: list("at").slice(1, 3).map(Number),
         angle: Number(list("at")[3] ?? 0) || 0,
       }),
+      ...(list("mirror") && { mirrored: true }),
       ...(doc.parts.length > parts && { ref: doc.parts.at(-1).ref }),
     };
     for (const i of items) i.from = piece;

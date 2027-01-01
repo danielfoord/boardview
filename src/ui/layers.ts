@@ -20,7 +20,7 @@ export function layersOf(board: Doc): string[] {
 }
 
 export function showLayers(): void {
-  const board = shown.layout === "schematic" ? null : shown.project?.board;
+  const board = shown.layout === "schematic" || shown.layout === "parts" ? null : shown.project?.board;
   $("#layers-head").hidden = !board;
   $("#layers").replaceChildren(
     ...(board ? layersOf(board) : []).map((layer) => {

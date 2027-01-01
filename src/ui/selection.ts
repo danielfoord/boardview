@@ -52,7 +52,13 @@ export function select(next: Selection, from?: Pane): void {
   drawDetail();
 }
 
-export const drawDetail = () => showDetail({ select, showSheet });
+const followers: (() => void)[] = [];
+/** Called when something else is selected, and when what there is to say about it has changed. */
+export const onDetail = (follow: () => void): void => void followers.push(follow);
+export function drawDetail(): void {
+  showDetail({ select, showSheet });
+  for (const f of followers) f();
+}
 onJobviewChange(drawDetail);
 
 /** Remembers where a drawing is left. */

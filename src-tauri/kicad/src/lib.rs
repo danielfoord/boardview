@@ -19,12 +19,13 @@ mod place;
 mod place_sheet;
 mod project;
 mod sexpr;
+mod sheets;
 mod text;
 
 pub use act::{Act, act};
 pub use clip::{Target, copy, prepare};
-pub use edit::{part_fields, set_file, set_part_field};
-pub use field::{fields, set_field};
+pub use edit::{Fields, Set, fields_of, set_fields, set_file, set_reference};
+pub use field::{add_field, fields, set_field};
 pub use file::{File, Kind, LookOnly};
 pub use fills::out_of_date;
 pub use layout::{number, quote, tidy};

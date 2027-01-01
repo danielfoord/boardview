@@ -152,8 +152,8 @@ keep.addEventListener("change", () => {
 });
 $("#pasting-array").addEventListener("click", () => void arrangePasted());
 
-/** In a text field, and with text selected on the page, they are about that. */
-const elsewhere = () => (document.activeElement?.matches("input:not([type=checkbox]), select") ?? false) || dialogOpen() || !!getSelection()?.toString();
+/** In a text field, and with text selected on the page, they are about that. The table of parts has nothing to copy yet. */
+const elsewhere = () => shown.layout === "parts" || (document.activeElement?.matches("input:not([type=checkbox]), select") ?? false) || dialogOpen() || !!getSelection()?.toString();
 // The menu has them on only if the page says so beforehand.
 for (const name of ["beforecopy", "beforecut", "beforepaste"]) addEventListener(name, (e) => elsewhere() || (name !== "beforepaste" && !chosen().pieces.length) || e.preventDefault());
 for (const name of ["copy", "cut"] as const)

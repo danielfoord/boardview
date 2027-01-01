@@ -70,14 +70,13 @@ const mm = (v: number) => `${Number(v.toFixed(3))} mm`;
 
 /** What there is to say about one that isn't a part. Its net is said elsewhere. */
 export function factsAbout(p: Piece, doc: Doc): [string, string | undefined][] {
-  const [first] = p.items, { layer, points, width, str } = first!;
+  const [first] = p.items, { layer, points, str } = first!;
   const layers = [...new Set(p.items.map((i) => i.layer))].map((l) => doc.names?.[l] ?? l);
-  const line = ["track", "shape"].includes(groupOf(p)), open = points && !first!.fill;
+  const open = points && !first!.fill && groupOf(p) === "track";
   return [
     ["Text", str],
     ["Layer", doc.schematic || layer === "Vias" ? undefined : layers.join(", ")],
-    ["Width", line && open && width ? mm(width) : undefined],
-    ["Length", line && open && groupOf(p) === "track" ? mm(points.slice(1).reduce((sum, q, n) => sum + dist(points[n], q), 0)) : undefined],
+    ["Length", open ? mm(points.slice(1).reduce((sum, q, n) => sum + dist(points[n], q), 0)) : undefined],
     ["Size", p.kind === "via" ? mm(first!.w!) : str !== undefined && first!.size ? mm(first!.size) : undefined],
     ["Hole", p.kind === "via" ? mm(first!.hole!) : undefined],
     ["Locked", p.locked ? "Yes" : undefined],

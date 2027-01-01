@@ -5,10 +5,10 @@ import type { Pane } from "../pane.ts";
 import { piecesOf } from "../select.ts";
 import type { Doc, Part, Piece, Selected, Selection } from "../types.ts";
 import { $, el } from "./dom.ts";
-import { editable } from "./fields.ts";
-import { placeOf } from "./place.ts";
+import { fieldsOf } from "./fields.ts";
+import { placeOf, sideOf } from "./place.ts";
 import { jobviewFacts } from "./jobview.ts";
-import { page, panes, shown } from "./shown.ts";
+import { panes, shown } from "./shown.ts";
 
 /** More parts than anybody reads through. */
 const MOST = 200;
@@ -42,6 +42,14 @@ export function showDetail(to: Ways): void {
   const refs = [...new Set(selection.filter((s) => s.type === "ref").map((s) => s.key))].sort(byNumber);
   const where = Object.values(panes).filter((p) => p.doc), home = shown.selectedIn ?? where.find((p) => p.doc!.pieces.has(key)) ?? null;
   const pieces = home?.doc ? piecesOf(home.doc, selection.filter((s) => s.type === "item")) : [];
+  const docs = [...project.sheets, ...(project.board ? [project.board] : [])];
+  /** The symbols or footprints that are meant: those that were clicked, or else the footprints. */
+  const mainly = home ?? panes.board, meant = mainly.doc ? piecesOf(mainly.doc, selection) : [];
+  /** The side of the board that parts are on. */
+  const sideFact = (of: (p: Part) => boolean): [string, string | HTMLElement | undefined] => {
+    const all = (project.board?.parts ?? []).filter(of), on = panes.board.doc, placed = all.map((p) => on?.pieces.get(p.uuid ?? ""));
+    return ["Side", all.length && placed.every((p) => p) ? sideOf(panes.board, placed as Piece[], all.map((p) => p.side === "B.Cu")) : undefined];
+  };
   if (selection.length > 1 && !(refs.length === 1 && selection.every((s) => s.type === "ref"))) {
     const nets = selection.filter((s) => s.type === "net").map((s) => s.key), kinds = new Map<string, Piece[]>();
     for (const p of pieces) kinds.set(nameOf(p), [...(kinds.get(nameOf(p)) ?? []), p]);
@@ -49,8 +57,10 @@ export function showDetail(to: Ways): void {
     // Choosing one of them narrows it down.
     const rows = [...kinds].map(([name, all]) => el("li", {}, link(all.map((p): Selected => ({ type: "item", key: p.id })), count(all.length, name), home!)));
     const list = (title: string, all: HTMLElement[]) => (all.length ? [el("h3", { class: "head" }, title), el("ul", { class: "pins plain" }, ...all)] : []);
+    const only = refs.length && !nets.length && !pieces.length, set = new Set(refs), place = nets.length ? [] : placeOf(mainly, meant);
     side.replaceChildren(
       head(`${(refs.length + nets.length + pieces.length).toLocaleString("en-GB")} selected`, [...(refs.length ? [count(refs.length, "Part")] : []), ...(nets.length ? [count(nets.length, "Net")] : []), ...[...kinds].map(([name, all]) => count(all.length, name))].join(", ")),
+      ...(only ? fieldsOf(refs, [sideFact((p) => set.has(p.ref)), ...place]) : place.length ? [facts(place)] : []),
       ...list("Parts", refs.slice(0, MOST).map((r) => el("li", {}, ref(r)))),
       ...(refs.length > MOST ? [el("p", { class: "pins muted" }, `And ${refs.length - MOST} more`)] : []),
       ...list("Nets", nets.map((n) => el("li", {}, net(n)))),
@@ -63,7 +73,7 @@ export function showDetail(to: Ways): void {
   if (type === "item" && piece?.kind !== "sheet") {
     if (!piece || !doc) return side.replaceChildren(head("No longer there", ""));
     const on = piece.items.find((i) => i.net)?.net;
-    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, piece), ...factsAbout(piece, doc)]));
+    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...factsAbout(piece, doc)]));
     return;
   }
   if (type === "item") {
@@ -73,7 +83,6 @@ export function showDetail(to: Ways): void {
     side.replaceChildren(head(block?.title ?? "", "Sheet"), facts([["File", block?.file], ["Page", inside?.pageNumber]]), el("div", { class: "pins" }, ...(inside ? [go] : [])));
     return;
   }
-  const docs = [...project.sheets, ...(project.board ? [project.board] : [])];
   if (type === "net") {
     const ends = new Map<string, string>();
     for (const d of docs) for (const p of d.parts) for (const pad of p.pads) if (pad.net === key && pad.num) ends.set(`${p.ref} ${pad.num}`, p.ref);
@@ -85,27 +94,23 @@ export function showDetail(to: Ways): void {
   const drawn = project.sheets.flatMap(mine), placed = project.board ? mine(project.board) : [];
   const part: Part = drawn[0] ?? placed[0]!;
   if (!part) return side.replaceChildren(head(key, "No longer there"));
-  const fields = new Map<string, string>();
-  for (const p of [...drawn, ...placed]) for (const [k, v] of p.properties) if (!["Reference", "Value", "Footprint"].includes(k) && !fields.has(k)) fields.set(k, v);
   const pins = new Map<string, string>();
   for (const p of [...drawn, ...placed]) for (const pad of p.pads) if (pad.num && !pins.get(pad.num)) pins.set(pad.num, pad.net ?? "");
   const on = [...new Set(project.sheets.filter((s) => mine(s).length).map((s) => s.title))].join(", ");
   // Where the one is that was clicked, or else the footprint.
-  const own = (home ?? panes.board).doc?.pieces.get(first.id ?? placed[0]?.uuid ?? "");
-  const known = facts([
-    ...(page.canEdit ? [["Value", part.value] as [string, string | undefined]] : []),
-    ["Footprint", placed[0]?.footprint ?? part.footprint],
-    ["Board", placed.length ? (placed[0]!.side === "B.Cu" ? "Back" : "Front") : project.board ? "Not on the board" : undefined],
+  const own = meant.filter((p) => p.ref === key).slice(0, 1), onBoard = placed[0]?.footprint;
+  const known = fieldsOf([key], [
+    ["On the board", onBoard && drawn.length && drawn[0]!.footprint !== onBoard ? onBoard : undefined],
+    ["Board", !placed.length && project.board ? "Not on the board" : undefined],
+    placed.length === 1 ? sideFact((p) => p.ref === key) : sideFact((p) => p.uuid === first.id),
     ["Sheet", drawn.length ? on : project.sheets.length ? "Not in the schematic" : undefined],
-    ...(own?.ref === key ? placeOf(home ?? panes.board, own) : []),
-    ...fields,
-  ]);
+    ...placeOf(mainly, own),
+  ], first.id);
   side.replaceChildren(
     head(key, part.value ?? ""),
-    known,
+    ...known,
     ...(placed.length ? [jobviewFacts(project.board!.path, key, facts)] : []),
     el("h3", { class: "head" }, "Pins"),
     el("ul", { class: "pins" }, ...[...pins].sort((a, b) => byNumber(a[0], b[0])).map(([n, on]) => el("li", {}, el("span", {}, n), on ? net(on) : el("span", { class: "muted" }, "–")))),
   );
-  editable(known, key);
 }

@@ -199,6 +199,33 @@ fn a_wire_gets_other_points() {
 }
 
 #[test]
+fn a_line_gets_another_width_and_a_track_always_has_one() {
+    let wide = |id: &str, width: f64| [Act::Width { ids: vec![id.into()], width }];
+    let (mut project, path) = made(
+        "a.kicad_pcb",
+        "\n\t(segment\n\t\t(start 0 0)\n\t\t(end 1 0)\n\t\t(width 0.2)\n\t\t(layer \"F.Cu\")\n\t\t(uuid \"a\")\n\t)\n\t(via\n\t\t(at 0 0)\n\t\t(uuid \"b\")\n\t)",
+    );
+    let before = text(&project, &path);
+    go(&mut project, &path, &wide("a", 0.25)).unwrap();
+    assert_eq!(text(&project, &path), before.replace("0.2)", "0.25)"));
+    assert_eq!(go(&mut project, &path, &wide("a", 0.25)), Ok(0));
+    for (id, width, why) in [("a", 0.0, "It can't be that wide."), ("a", -1.0, "It can't be that wide."), ("a", f64::NAN, "It can't be that wide."), ("b", 1.0, "It has no width.")]
+    {
+        assert_eq!(go(&mut project, &path, &wide(id, width)).unwrap_err().to_string(), why);
+    }
+    // A wire without one is as wide as the project says.
+    let (mut project, path) = read("night-light/channel.kicad_sch");
+    let wires = ids(&project, &path, &["wire"]);
+    go(&mut project, &path, &[Act::Width { ids: wires.clone(), width: 0.5 }]).unwrap();
+    assert_eq!(text(&project, &path).matches("(width 0.5)").count(), wires.len());
+    go(&mut project, &path, &[Act::Width { ids: wires, width: 0.0 }]).unwrap();
+    assert_eq!(text(&project, &path), before_all(&path));
+}
+fn before_all(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+#[test]
 fn what_cant_be_done_yet_is_refused_and_nothing_changes() {
     let (mut project, path) = read("test-card/test-card.kicad_pcb");
     let before = text(&project, &path);
@@ -219,7 +246,7 @@ fn fills_are_out_of_date_once_copper_has_moved_and_no_longer_when_it_is_back() {
     assert!(!stale(&project));
     let parts = ids(&project, &path, &["footprint"]);
     // A value is no copper.
-    project.change("Value", |w| kicad::set_part_field(w, &parts[..1], "Value", "other")).unwrap();
+    project.change("Value", |w| kicad::set_fields(w, &[kicad::Set { ids: parts[..1].into(), field: "Value".into(), value: "other".into() }], &mut String::new)).unwrap();
     assert!(!stale(&project));
     go(&mut project, &path, &place(&parts[..1], &[Step::Move([1.0, 0.0])])).unwrap();
     assert!(stale(&project));

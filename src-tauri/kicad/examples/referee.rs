@@ -1,11 +1,11 @@
 //! Makes edits to the files of a folder with this library, for `scripts/referee.py` to compare with what KiCad makes of
 //! the same edits: `referee <folder> <edits.json> [--mistake]`.
 //!
-//! An edit is `{"ids": [...], "field": "Value", "value": "10k"}`, or `{"file": "a.kicad_pcb", "acts": [...]}` with what
+//! An edit is `{"ids": [...], "field": "Value", "value": "10k"}`, `{"was": "R1", "reference": "R99"}`, or `{"file": "a.kicad_pcb", "acts": [...]}` with what
 //! the page sends. `{"file": "a.kicad_pcb", "project": "a", "again": "clipboard.txt"}` cuts everything but the sheets, and pastes it.
 //! Everything else is laid out anew, so that KiCad judges that too.
 
-use kicad::{Act, File, Kind, List, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_part_field, tidy};
+use kicad::{Act, File, Kind, List, Project, Refused, Step, Target, Text, Work, act, copy, parse, prepare, set_fields, set_reference, tidy};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +25,16 @@ fn walk(dir: &Path, project: &mut Project) {
 
 fn all(work: &mut Work, edits: &[Value], mistake: bool) -> Result<(), Refused> {
     let files: Vec<PathBuf> = work.files().map(|(p, _)| p.into()).collect();
+    let mut count = 0u64;
+    let mut new_id = || {
+        count += 1;
+        format!("b0a2d71e-0000-4000-8000-{count:012x}")
+    };
     for edit in edits {
+        if let Some(was) = edit["was"].as_str() {
+            set_reference(work, was, edit["reference"].as_str().unwrap(), None)?;
+            continue;
+        }
         if let Some(file) = edit["file"].as_str() {
             let path = files.iter().find(|f| f.ends_with(file)).unwrap_or_else(|| panic!("there is no {file} that can be edited"));
             let mut acts: Vec<Act> = serde_json::from_value(edit["acts"].clone()).unwrap();
@@ -40,8 +49,7 @@ fn all(work: &mut Work, edits: &[Value], mistake: bool) -> Result<(), Refused> {
             act(work, path, &acts)?;
             continue;
         }
-        let ids: Vec<String> = edit["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().into()).collect();
-        set_part_field(work, &ids, edit["field"].as_str().unwrap(), edit["value"].as_str().unwrap())?;
+        set_fields(work, &[serde_json::from_value(edit.clone()).unwrap()], &mut new_id)?;
     }
     for path in files {
         let pieces = work.files().find(|(p, _)| *p == path).unwrap().1.pieces().to_vec();

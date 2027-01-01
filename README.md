@@ -100,7 +100,8 @@ With editing turned off, a drag moves the drawing, and a click on a track select
   in one go.
 - `R` turns to the left and `⇧R` to the right. `F` has a part go to the other side of the board. `X` and `Y` mirror on a sheet.
   All of them also work while you hold something.
-- Click **X**, **Y** or **Angle** in the details to type a place: `12.7`, `500 mil`, `0.5 in`. On a board any angle will do.
+- Click **X**, **Y** or **Angle** in the details to type a place: `12.7`, `500 mil`, `0.5 in`. On a board any angle will do, and on
+  a sheet 0, 90, 180 and 270.
 - `⌫` deletes.
 - What is locked stays where it is, and BoardView says so.
 
@@ -128,9 +129,19 @@ A footprint that gets another reference is no longer tied to a symbol in the sch
 
 ### Edit
 
-Click a value in the details of a part to change it: its value, or any other field. It changes in the schematic and on the
-board at once. The reference and the footprint can't be changed yet, and nothing can be drawn:
-[the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+Click a value in the details to change it: the reference, the value, the footprint or any other field of a part, its side of the
+board, where things are and how far they are turned, and the width of tracks and lines. It changes in the schematic and on the
+board at once. **Add a Field…** gives a part a new one.
+
+- With several things selected, what you type is for all of them. **Different** says that they don't have the same now.
+- A reference that is taken, or can't be one, is said beside the field. Nets that KiCad named after a pin, such as `Net-(R1-Pad1)`,
+  get their new name on the board when you update it from the schematic in KiCad.
+- Another footprint is only set in the schematic. The board keeps its own until it is updated from there, for now in KiCad.
+- Nothing can be drawn yet: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+
+**Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
+`⇧`, type, and press `Enter`. `⌘` adds one or takes it out. Click a name of a column to sort by it, and type into **Filter** to only
+see the parts with those words. The rows stay where they are while you fill them in.
 
 - `⌘Z` undoes, `⇧⌘Z` does it again, also after saving. `⌘S` saves. A dot on the tab says that something isn't saved.
 - Only files that KiCad 10 has saved can be edited. Older ones show, and the details say why they can't be edited.

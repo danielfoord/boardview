@@ -29,7 +29,10 @@ export function showProject(): void {
     ...(sheets.length < 2 ? [] : sheets).map((s) => {
       const b = el("button", { "data-sheet": s.path, title: s.name }, el("span", { class: "name" }, s.title), el("span", { class: "muted" }, s.pageNumber));
       b.style.paddingLeft = `${12 + 12 * s.depth}px`;
-      b.addEventListener("click", () => showSheet(s));
+      b.addEventListener("click", () => {
+        if (shown.layout === "parts") showLayout("schematic");
+        showSheet(s);
+      });
       return b;
     }),
   );
@@ -82,7 +85,7 @@ async function read(tab: Tab, mine: number): Promise<void> {
 function follow(): void {
   const link = shown.link!, tab = shown, project = shown.project!, file = link.file.split(/[\\/]/).at(-1)!;
   shown.link = null;
-  if (file.endsWith(".kicad_pcb") && shown.layout === "schematic") showLayout("both");
+  if (shown.layout === "parts" || (file.endsWith(".kicad_pcb") && shown.layout === "schematic")) showLayout("both");
   if (file.endsWith(".kicad_sch")) {
     if (shown.layout === "board") showLayout("both");
     const named = project.sheets.find((s) => s.name === file);
