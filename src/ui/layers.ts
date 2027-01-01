@@ -3,6 +3,7 @@
 import { layerColour } from "../colours.ts";
 import type { Doc } from "../types.ts";
 import { $, el } from "./dom.ts";
+import { gridOf, measure } from "./grid.ts";
 import { page, panes, shown } from "./shown.ts";
 
 const usually = (layer: string) => {
@@ -43,5 +44,5 @@ export const hiddenOf = (doc: Doc | null): Set<string> => new Set(!doc || doc.sc
 export function look(): void {
   const { selection, selectedIn } = shown, net = selection.some((s) => s.type === "net");
   // Where something was clicked to edit it, what is around it has to be seen as well.
-  for (const pane of Object.values(panes)) pane.set({ hidden: hiddenOf(pane.doc), selection, dim: net || !page.canEdit || pane !== selectedIn, theme: page.theme });
+  for (const pane of Object.values(panes)) pane.set({ hidden: hiddenOf(pane.doc), selection, dim: net || !page.canEdit || pane !== selectedIn, theme: page.theme, grid: pane.doc && page.canEdit && measure.shows ? gridOf(pane.doc) : null });
 }

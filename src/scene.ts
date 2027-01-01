@@ -2,6 +2,7 @@
 // for a large board in the app's window. Here the items that look the same are put together once, by area, and a frame
 // draws those that are in view.
 import { INK, layerColour, type Theme } from "./colours.ts";
+import { type Grid, spacing } from "./grid.ts";
 import { lettering, writeText } from "./kiviewer/draw.js";
 import { contours, rad } from "./kiviewer/model.js";
 import type { Box4 } from "./outline.ts";
@@ -43,7 +44,12 @@ export interface Look {
   /** Has everything else go back behind what is selected. */
   dim: boolean;
   theme: Theme;
+  /** Dots for it, if it shows. */
+  grid: Grid | null;
 }
+
+/** Points of the screen between two dots of the grid, at least. */
+const APART = 11;
 
 /** Areas across the longer side. */
 const AREAS = 5;
@@ -230,7 +236,7 @@ export class Scene {
   }
 
   /** `width` and `height` are the picture's, in pixels. `pixel` is the size of a point of the screen in them. */
-  paint(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, { hidden, selection, dim, theme }: Look): void {
+  paint(ctx: CanvasRenderingContext2D, width: number, height: number, pixel: number, view: View, { hidden, selection, dim, theme, grid }: Look): void {
     const { doc } = this, ink = INK[theme], { x, y, scale, flipped } = view;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
@@ -244,6 +250,18 @@ export class Scene {
       ctx.fill(this.board, "evenodd");
     }
     const w = width / 2 / scale, h = height / 2 / scale, seen: Box4 = [x - w, y - h, x + w, y + h];
+    if (grid) {
+      const size = spacing(grid.size, (APART * pixel) / scale), [u, v] = grid.origin;
+      const first = (at: number, from: number) => from + Math.ceil((at - from) / size) * size;
+      const rows = new Path2D(), left = first(seen[0], u);
+      for (let down = first(seen[1], v); down <= seen[3]; down += size) rows.moveTo(left, down), rows.lineTo(seen[2], down);
+      ctx.strokeStyle = ink.grid;
+      ctx.lineWidth = (1.5 * pixel) / scale;
+      // A dash without a length is a dot, with the round ends that lines have here.
+      ctx.setLineDash([0, size]);
+      ctx.stroke(rows);
+      ctx.setLineDash([]);
+    }
     const found = this.selected(selection, flipped), picked = new Set(selection.length ? piecesOf(doc, selection).map((p) => p.id) : []);
     const colour = (name: string) => (name in ink ? String(ink[name as keyof typeof ink]) : name.startsWith("#") ? name : layerColour(name, theme));
     const draw = (batches: Batch[], dim: number) => {

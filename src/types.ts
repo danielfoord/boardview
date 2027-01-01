@@ -26,6 +26,8 @@ export interface Piece {
   /** KiCad's name for it: "footprint", "segment", "wire". */
   kind: string;
   locked: boolean;
+  /** Where KiCad says it is. */
+  at?: Point;
   items: Item[];
   /** Of a part its reference. */
   ref?: string;
@@ -41,6 +43,11 @@ export interface Item {
   y: number;
   /** A line or an area. */
   points?: Point[];
+  /** A curve, of which the points between the ends aren't corners, and what it goes around. */
+  smooth?: boolean;
+  centre?: Point;
+  /** On a sheet, where a wire joins it. */
+  joint?: Point;
   width?: number;
   fill?: boolean;
   /** Filled, without an outline. */
@@ -137,6 +144,8 @@ export interface Doc {
   nets: string[];
   /** Names that the user gave to layers. */
   names?: Record<string, string>;
+  /** Where the grid of a board begins. */
+  grid?: Point;
   /** What could not be shown. */
   problems: string[];
 }

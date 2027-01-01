@@ -7,6 +7,8 @@ export interface Pointer {
   at: Point;
   /** How far beside a thing still counts as on it. */
   tolerance: number;
+  /** From how far it is drawn to a pad, a pin or an end. */
+  reach: number;
   shift: boolean;
   /** ⌘ or Ctrl. */
   free: boolean;
@@ -25,6 +27,8 @@ export interface Tool {
   hover?: (p: Pointer | null) => void;
   /** Null if the drawing is to move instead. */
   drag?: (from: Pointer) => Drag | null;
+  /** Goes back by one step. Whether there was one. */
+  cancel?: () => boolean;
   /** Draws over the drawing, in millimetres. `pixel` is how long a point of the screen is. */
   paint?: (ctx: CanvasRenderingContext2D, pixel: number) => void;
 }
@@ -33,6 +37,7 @@ export interface Tool {
 const MARGIN = 1.5;
 /** Pixels that the pointer may move in a click. */
 const STILL = 4;
+const REACH = 10;
 
 export class Pane {
   doc: Doc | null = null;
@@ -46,7 +51,7 @@ export class Pane {
   private scene: Scene | null = null;
   /** Those that were shown before, as long as their documents are open: a large board takes half a second to put together. */
   private scenes = new WeakMap<Doc, Scene>();
-  private look: Look = { hidden: new Set(), selection: [], dim: true, theme: "dark" };
+  private look: Look = { hidden: new Set(), selection: [], dim: true, theme: "dark", grid: null };
   private stopDrag: () => boolean = () => false;
   private picture = document.createElement("canvas");
   private pictureOf: { view: View; look: Look; scene: Scene; pixel: number } | null = null;
@@ -194,7 +199,7 @@ export class Pane {
   }
 
   private pointer(e: PointerEvent | MouseEvent): Pointer {
-    return { at: this.place(e), tolerance: this.tolerance, shift: e.shiftKey, free: e.metaKey || e.ctrlKey };
+    return { at: this.place(e), tolerance: this.tolerance, reach: REACH / this.view.scale, shift: e.shiftKey, free: e.metaKey || e.ctrlKey };
   }
 
   get tolerance(): number {

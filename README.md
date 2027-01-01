@@ -79,6 +79,16 @@ devbox run dev /path/to/a/folder    # a folder
 
 With editing turned off, a drag moves the drawing, and a click on a track selects its whole net.
 
+### Grid, units and measuring
+
+- The grid's size is in the status bar, and each drawing has its own: a schematic starts with 50 mil (1.27 mm), where the
+  pins of KiCad's symbols are. `N` takes the next finer one and `⇧N` the next coarser. When zoomed out, only every second,
+  fifth or tenth dot shows, and so on.
+- What is placed or measured goes to the nearest pad, pin, end, middle or centre, and else to the grid. Hold `⌘` (`Ctrl`) to
+  put it anywhere.
+- `⌘U` or a click on the unit in the status bar goes from millimetres to mils and inches.
+- `⇧⌘M` measures: click two points, or drag from one to the other. `Esc` ends it.
+
 ### Edit
 
 Click a value in the details of a part to change it: its value, or any other field. It changes in the schematic and on the
@@ -149,7 +159,7 @@ devbox run changelog    # what the next release will say
   `lock.rs` has KiCad's lock files, and `unsaved.rs` what is kept in case of a crash.
 - `src-tauri/src/jobview.rs`, `src/jobview.ts` and `src/ui/jobview.ts` show which part a component is in JobView.
 - `src/project.ts` puts a project together, `src/scene.ts` draws it, `src/pick.ts` knows what was clicked or is in
-  a box, and `src/joined.ts` what is connected.
+  a box, and `src/joined.ts` what is connected. `src/grid.ts` has the grid and the places to snap to.
 - `src/ui/` has what is on the page: the drawings' layout, layers, the details of what is selected, the search box, tabs,
   folders and links, and the commands. They go by `src/ui/shown.ts`, and the files beside `ui/` don't know about them.
 - `src/kiviewer/` reads KiCad's files. It comes from KiViewer: see its [README](src/kiviewer/README.md).
