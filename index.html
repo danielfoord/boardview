@@ -78,6 +78,11 @@
         <section id="board" class="pane" aria-label="Board"><canvas tabindex="0" role="application" aria-label="Board"></canvas><p class="none">This project has no board.</p></section>
         <div class="split" id="split"></div>
         <section id="schematic" class="pane" aria-label="Schematic"><canvas tabindex="0" role="application" aria-label="Schematic"></canvas><p class="none">This project has no schematic.</p></section>
+        <div id="pasting" class="floating" role="group" aria-label="What is pasted" hidden>
+          <span id="pasting-what"></span>
+          <label title="Otherwise one that is taken gets the next free number"><input type="checkbox" id="pasting-keep" />Keep the references</label>
+          <button id="pasting-array" class="small">As an Array…</button>
+        </div>
         <div id="empty" class="empty" hidden>
           <div class="card">
             <header><svg viewBox="30 22 140 156" aria-hidden="true"><use href="#mark"/></svg><div><h1>Open a KiCad folder</h1>Your files stay as they are until you save</div></header>

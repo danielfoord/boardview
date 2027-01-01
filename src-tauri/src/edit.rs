@@ -7,7 +7,7 @@ use crate::save::{self, Changed, Digest, Stopped};
 use crate::unsaved::{self, Record, Unsaved};
 use crate::watch::Watch;
 use crate::{lock, settings};
-use kicad::{Act, Edit, File, Kind, Project, Refused, Work};
+use kicad::{Act, Edit, File, Kind, Project, Refused, Target, Work};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 
 /// A project with what is known of its files on the disk.
 #[derive(Default)]
@@ -345,6 +346,30 @@ pub fn set_part_field(projects: State<Projects>, project: PathBuf, name: String,
 #[tauri::command(async)]
 pub fn act(projects: State<Projects>, project: PathBuf, name: String, file: PathBuf, acts: Vec<Act>) -> Result<Done, Not> {
     projects.with(&project, |p| p.change(&project, &name, |work| kicad::act(work, &file, &acts)))
+}
+
+/// Things in a file as text for the clipboard. `sheet` are the ids down to the sheet that shows.
+#[tauri::command(async)]
+pub fn copy(projects: State<Projects>, project: PathBuf, file: PathBuf, ids: Vec<String>, sheet: String) -> Result<String, String> {
+    projects.with(&project, |p| kicad::copy(&p.project, &file, &ids, &sheet).map_err(|e| e.to_string()))
+}
+
+#[tauri::command(async)]
+pub fn set_clipboard(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| format!("It could not be put on the clipboard: {e}"))
+}
+
+/// More than this is a slip of the finger.
+const MOST_COPIES: usize = 1000;
+
+/// What is on the clipboard, with new ids and free references for each of several copies. `sheets` are the places where
+/// the sheet is used, the one that shows first.
+#[tauri::command(async)]
+pub fn prepare_paste(projects: State<Projects>, project: PathBuf, file: PathBuf, text: String, sheets: Vec<String>, keep: bool, times: usize) -> Result<Vec<String>, String> {
+    let name = project.file_stem().unwrap_or_default().to_string_lossy();
+    let to = Target { file: &file, project: &name, sheets: &sheets, keep };
+    let new_id = &mut || uuid::Uuid::new_v4().to_string();
+    projects.with(&project, |p| kicad::prepare(&p.project, &text, &to, times.min(MOST_COPIES), new_id).map_err(|e| e.to_string()))
 }
 
 #[tauri::command(async)]

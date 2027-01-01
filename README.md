@@ -110,10 +110,26 @@ own place in the file that goes to the grid.
 Once something of copper has moved, the zones no longer fit what is around them. The status bar says so until they are filled
 again, for now in KiCad. Tracks don't follow a part yet.
 
+### Copy and paste
+
+- `⌘C`, `⌘X` and `⌘V` work on a drawing and between projects in different tabs. What is on the clipboard is KiCad's own text,
+  so it also goes to KiCad and comes from there. A part that is copied takes its symbol along.
+- What you paste hangs on the pointer until you click. Turn, flip or mirror it on the way, or let go of it with `Esc`.
+- A reference that is taken gets the next free number, also where else the sheet is used. Tick **Keep the references** to have
+  them stay as they are.
+- `⌘D` duplicates what is selected, and leaves the clipboard alone.
+- **As an Array…** makes several at once, in rows and columns or around a circle. **Edit ▸ Duplicate as Array…** does the same
+  with what is selected as the first one.
+- Wires get a dot where they end on another wire.
+- A sheet can be pasted within its project. Everything on it gets new references. Into another project it can't be taken yet: that
+  doesn't have its file.
+
+A footprint that gets another reference is no longer tied to a symbol in the schematic.
+
 ### Edit
 
 Click a value in the details of a part to change it: its value, or any other field. It changes in the schematic and on the
-board at once. The reference and the footprint can't be changed yet, and nothing new can be drawn:
+board at once. The reference and the footprint can't be changed yet, and nothing can be drawn:
 [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 - `⌘Z` undoes, `⇧⌘Z` does it again, also after saving. `⌘S` saves. A dot on the tab says that something isn't saved.

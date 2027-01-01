@@ -367,6 +367,25 @@ function dotAt(all: Wiring, p: Point): { needed: boolean; dots: Spot[] } {
   return { needed, dots };
 }
 
+/** The dots that are needed once other things are on a sheet too. `to` says where they go. */
+export function dotsFor(before: Wiring, others: { pieces: Iterable<Piece>; to: (p: Point) => Point }[]): Point[] {
+  const after = new Wiring(), added: Thing[] = [], found = new Map<string, Point>();
+  for (const t of before.things) after.add(t);
+  for (const { pieces, to } of others) {
+    const place = (p: Point): Point => to(p).map(tidy) as Point;
+    for (const p of pieces) for (const t of thingsOf(p)) added.push(isLine(t) ? { ...t, ends: [place(t.ends[0]), place(t.ends[1])] as [Point, Point] } : { ...t, at: place(t.at) });
+  }
+  for (const t of added) after.add(t);
+  for (const t of added) {
+    const others = [...after.touching(t)].flatMap((o) => (isLine(o) ? o.ends.filter((e) => isLine(t) && inside(e, t.ends)) : [o.at]));
+    for (const p of [...(isLine(t) ? t.ends : [t.at]), ...others]) {
+      const { needed, dots } = dotAt(after, p);
+      if (needed && !dots.length) found.set(key(p), p);
+    }
+  }
+  return [...found.values()];
+}
+
 /** The dots that there is no use for once some things are gone. */
 export function spare(before: Wiring, gone: ReadonlySet<Piece>): Piece[] {
   const after = new Wiring(), found = new Set<Piece>();

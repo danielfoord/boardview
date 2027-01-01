@@ -1,5 +1,6 @@
 //! What can be done with the pieces of a board or a sheet.
 
+use crate::clip::paste;
 use crate::file::{File, Kind};
 use crate::layout::tidy;
 use crate::place::{Changes, On, Step, atoms, is_locked, millimetres, nanometres, place};
@@ -29,6 +30,11 @@ pub enum Act {
     Add {
         pieces: Vec<String>,
     },
+    /// What `prepare` made of what is on the clipboard.
+    Paste {
+        text: String,
+        steps: Vec<Step>,
+    },
 }
 
 /// The id of a piece. That of a rule area is with its outline.
@@ -38,13 +44,13 @@ pub(crate) fn id_of(piece: &str) -> Option<String> {
     own.or_else(|| Some(list.get("polyline")?.get("uuid")?.atom(1)?.value().into_owned()))
 }
 
-fn name(piece: &str) -> &str {
+pub(crate) fn name(piece: &str) -> &str {
     let list = piece.trim_start().trim_start_matches('(');
     &list[..list.find(|c: char| c.is_whitespace() || c == '(' || c == ')').unwrap_or(list.len())]
 }
 
 /// Where the pieces with the ids are. Only those whose text has one of them are read.
-fn find(file: &File, ids: &[String]) -> Result<Vec<usize>, Refused> {
+pub(crate) fn find(file: &File, ids: &[String]) -> Result<Vec<usize>, Refused> {
     let mut wanted: HashMap<&str, Option<usize>> = ids.iter().map(|id| (id.as_str(), None)).collect();
     // Most pieces are short. Their own id is the last thing in them, or in the third line of a footprint.
     for (at, piece) in file.pieces().iter().enumerate() {
@@ -92,6 +98,7 @@ pub fn act(work: &mut Work, path: &Path, acts: &[Act]) -> Result<(), Refused> {
             }
             Act::Remove { ids } => remove(work, path, &file, ids)?,
             Act::Add { pieces } => add(work, path, &file, pieces)?,
+            Act::Paste { text, steps } => paste(work, path, text, steps)?,
         }
     }
     Ok(())
@@ -114,7 +121,7 @@ fn free(file: &File, at: &[usize]) -> Result<(), Refused> {
     }
 }
 
-fn on(file: &File) -> On<'_> {
+pub(crate) fn on(file: &File) -> On<'_> {
     let list = |wanted: &str| parse(file.pieces().iter().find(|p| name(p) == wanted)?).ok();
     let copper = list("layers").map_or(2, |l| l.lists().filter(|l| l.atom(1).is_some_and(|a| a.value().ends_with(".Cu"))).count());
     On { kind: file.kind(), copper, library: list("lib_symbols") }
@@ -126,11 +133,12 @@ fn remove(work: &mut Work, path: &Path, file: &File, ids: &[String]) -> Result<(
     let mut gone: HashSet<String> = ids.iter().cloned().collect();
     let mut now: Vec<Option<Text>> = file.pieces().iter().cloned().map(Some).collect();
     found.iter().for_each(|at| now[*at] = None);
-    // A group loses them, and goes when it has nothing left. It can be in another one.
+    // A group loses them, and goes when it has nothing left. It can be in another one. A track with its length tuned is
+    // one too.
     loop {
         let before = gone.len();
         for piece in now.iter_mut() {
-            let Some(group) = piece.as_ref().filter(|p| name(p) == "group" && p.split('"').any(|w| gone.contains(w))) else { continue };
+            let Some(group) = piece.as_ref().filter(|p| matches!(name(p), "group" | "generated") && p.split('"').any(|w| gone.contains(w))) else { continue };
             let Ok(list) = parse(group) else { continue };
             let Some(members) = list.get("members") else { continue };
             let left: Vec<&str> = atoms(members).filter(|a| !gone.contains(&*a.value())).map(|a| a.text).collect();
@@ -210,6 +218,8 @@ const SHEET: [&[&str]; 17] = [
     &["sheet"],
     &["group"],
 ];
+/// What a board has before the things on it that they can't be read without.
+pub(crate) const BOARD_HEAD: [&str; 6] = ["version", "generator", "generator_version", "general", "paper", "layers"];
 /// On a board the order within a kind is by place and layer, which KiCad sorts out itself.
 const BOARD: [&[&str]; 9] = [
     &["footprint"],
@@ -223,12 +233,12 @@ const BOARD: [&[&str]; 9] = [
     &["group", "generated"],
 ];
 
-fn rank(kind: Kind, name: &str) -> Option<usize> {
+pub(crate) fn rank(kind: Kind, name: &str) -> Option<usize> {
     let all: &[&[&str]] = if kind == Kind::Sheet { &SHEET } else { &BOARD };
     all.iter().position(|names| names.contains(&name))
 }
 
-fn add(work: &mut Work, path: &Path, file: &File, pieces: &[String]) -> Result<(), Refused> {
+pub(crate) fn add(work: &mut Work, path: &Path, file: &File, pieces: &[String]) -> Result<(), Refused> {
     let kind = file.kind();
     let wrong = |why: &str| Refused::Missing(format!("What was to be added can't be used: {why}."));
     let mut new = Vec::with_capacity(pieces.len());
