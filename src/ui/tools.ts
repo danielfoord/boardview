@@ -18,13 +18,15 @@ import { drawer, marking, wiring } from "./wiring.ts";
 
 /** One for sheets selects on a board. */
 const onSheets = (tool: (pane: Pane) => Tool) => (pane: Pane) => (pane === panes.schematic ? tool : selecting)(pane);
-const TOOLS = { select: selecting, measure: measuring, wire: onSheets(wiring), "no-connect": onSheets(marking) } satisfies Record<string, (pane: Pane) => Tool>;
+const TOOLS = { select: selecting, measure: measuring, wire: onSheets(wiring), bus: onSheets(wiring), "no-connect": onSheets(marking) } satisfies Record<string, (pane: Pane) => Tool>;
 type Name = keyof typeof TOOLS;
+const drawing = (what: string) => (): [string, string] => [`Draw ${what} ${{ square: "at Right Angles", slanted: "with Slants", free: "at Any Angle" }[drawer.bend]}`, ["Click where one begins, turns and ends", ...[["wire-side", "moves the corner"], ["wire-bend", "turns another way"]].flatMap(([id, does]) => (keyOf(id!) ? [`${keyOf(id!)} ${does}`] : []))].join(" · ")];
 /** What the status bar says about each. */
 const ABOUT: Record<Name, () => [name: string, hint?: string]> = {
   select: () => ["Select"],
   measure: () => ["Measure", "Click two points, or drag from one to the other"],
-  wire: () => [`Draw Wires ${{ square: "at Right Angles", slanted: "with Slants", free: "at Any Angle" }[drawer.bend]}`, ["Click where one begins, turns and ends", ...[["wire-side", "moves the corner"], ["wire-bend", "turns another way"]].flatMap(([id, does]) => (keyOf(id!) ? [`${keyOf(id!)} ${does}`] : []))].join(" · ")],
+  wire: drawing("Wires"),
+  bus: drawing("Buses"),
   "no-connect": () => ["Mark as Not Connected", "Click a pin, or a mark to take it away"],
 };
 let used: Name = "select";
@@ -32,6 +34,7 @@ let used: Name = "select";
 export function use(name: Name): void {
   for (const pane of Object.values(panes)) pane.cancel(), pane.tool.cancel?.();
   stopMeasuring();
+  drawer.bus = name === "bus";
   used = name;
   for (const pane of Object.values(panes)) {
     const tool: Tool = TOOLS[name](pane);

@@ -1,4 +1,4 @@
-// Drawing wires with clicks: where one begins, turns and ends, and what shows of it before. And the marks on pins that stay
+// Drawing wires and buses with clicks: where one begins, turns and ends, and what shows of it before. And the marks on pins that stay
 // open. It knows no page.
 import { type Act, junction, removing, wire } from "./acts.ts";
 import { isLine, type Spot, type Wiring, wiringOf } from "./follow.ts";
@@ -33,6 +33,8 @@ interface Begun<T, P> {
 
 export class Drawer<T, P extends Drawing> {
   bend: Bend = "square";
+  /** It draws buses. */
+  bus = false;
   private desk: WireDesk<T, P>;
   private now: Begun<T, P> | null = null;
   /** Where the pointer is. */
@@ -96,7 +98,7 @@ export class Drawer<T, P extends Drawing> {
     if (leg.length) now.legs.push(leg);
     this.other = false;
     if ((!leg.length || double) && now.legs.length > 1) return this.finish();
-    if (leg.length && arrives(this.wiring(doc), at)) return this.finish();
+    if (leg.length && arrives(this.wiring(doc), at, this.bus)) return this.finish();
     return this.changed(pane), done;
   }
 
@@ -143,9 +145,9 @@ export class Drawer<T, P extends Drawing> {
   finish(): Promise<void> {
     const now = this.begun();
     if (!now) return Promise.resolve();
-    const doc = now.pane.doc!, made = drawn(this.wiring(doc), now.legs.flat());
+    const doc = now.pane.doc!, made = drawn(this.wiring(doc), now.legs.flat(), this.bus);
     this.drop();
-    return made.lines.length ? this.desk.act(now.tab, "Draw a Wire", doc.file, actsOf(made)) : Promise.resolve();
+    return made.lines.length ? this.desk.act(now.tab, `Draw a ${this.bus ? "Bus" : "Wire"}`, doc.file, actsOf(made)) : Promise.resolve();
   }
 
   /** Takes the last corner back, and in the end the beginning. Whether there was something. */
@@ -184,10 +186,10 @@ export class Drawer<T, P extends Drawing> {
     const { doc } = pane, { over } = this;
     if (!doc || over?.pane !== pane) return null;
     if (this.sketched?.doc === doc) return this.sketched.sketch;
-    const now = this.begun(pane), wiring = this.wiring(doc), { to } = over, ends = arrives(wiring, to.at);
+    const now = this.begun(pane), wiring = this.wiring(doc), { to } = over, ends = arrives(wiring, to.at, this.bus);
     let sketch: Sketch = { way: [], to, dots: [], clash: [], ends };
     if (now) {
-      const way = [...now.legs.flat(), ...this.leg(doc, now, to.at)], made = drawn(wiring, way);
+      const way = [...now.legs.flat(), ...this.leg(doc, now, to.at)], made = drawn(wiring, way, this.bus);
       sketch = { way, to, dots: made.dots, clash: clash(wiring, made.after), ends };
     }
     this.sketched = { doc, sketch };

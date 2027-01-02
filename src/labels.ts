@@ -39,12 +39,20 @@ export interface Named {
 export interface Names {
   said: Named[];
   classes: string[];
+  /** What buses call their nets, each with the ids down to the sheet. */
+  members: [place: string, name: string][];
 }
 /** "{slash}" is how a slash in a name is written, so that it isn't one between sheets. */
 export const plain = (name: string): string => name.replaceAll("{slash}", "/");
 
-/** The next name: with the last number in it one higher, and as many digits. Null if it has none. */
+/** The next name: with the last number in it one higher, and as many digits. Null if it has none. Of a group that is before its nets. */
 export function raised(name: string): string | null {
+  const group = /(?<![~_^$])\{(?!slash\})/.exec(name);
+  if (group) {
+    const before = raised(name.slice(0, group.index));
+    return before && before + name.slice(group.index);
+  }
+  if (/\[\d+\.\.\d+\]/.test(name)) return null;
   const found = /^(.*?)(\d+)(\D*)$/s.exec(name);
   if (!found) return null;
   const [, before, number, after] = found;
@@ -56,16 +64,17 @@ export interface Offer {
   text: string;
   about: string;
 }
-const order = new Intl.Collator("en", { numeric: true }).compare;
+export const order = new Intl.Collator("en", { numeric: true }).compare;
 const MOST = 200;
 /** Where a name comes from, those that are more likely first. */
-function sources({ said, classes }: Names, reach: Reach, place: string): [about: string, texts: string[]][] {
+function sources({ said, classes, members }: Names, reach: Reach, place: string): [about: string, texts: string[]][] {
   const of = (is: (n: Named) => boolean) => said.filter(is).map((n) => plain(n.text));
   const all = (n: Named) => n.kind === "power" || n.kind === "global", here = (n: Named) => n.place === place && n.kind !== "sheet-pin";
   if (reach === "class") return [["Net class", classes]];
   const global: [string, string[]][] = [["Supply of the project", of((n) => n.kind === "power")], ["On the whole project", of((n) => n.kind === "global")]];
   if (reach === "all") return [...global, ["On this sheet", of(here)]];
-  if (reach === "sheet") return [["On this sheet", of((n) => here(n) && !all(n))], ["On this sheet, and on the whole project", of((n) => here(n) && all(n))]];
+  const inBus: [string, string[]] = ["In a bus on this sheet", members.filter(([on]) => on === place).map(([, name]) => plain(name))];
+  if (reach === "sheet") return [["On this sheet", of((n) => here(n) && !all(n))], ["On this sheet, and on the whole project", of((n) => here(n) && all(n))], inBus];
   // A sheet is drawn on the one whose ids are all but the last of its own.
   const cut = place.lastIndexOf("/"), pins = said.filter((n) => n.kind === "sheet-pin" && n.place === place.slice(0, cut) && n.id === place.slice(cut + 1)).map((n) => plain(n.text));
   const inside = new Set(of((n) => here(n) && n.kind === "above"));
@@ -105,7 +114,7 @@ export class Labels {
     this.textOf = textOf;
   }
   async first(): Promise<Some> {
-    return { text: await this.textOf(this.label), name: this.label.text, faces: this.label.reach !== "sheet" };
+    return { text: await this.textOf(this.label), name: this.label.text, faces: this.label.reach === "sheet" ? undefined : "away" };
   }
   next(): Promise<Some> {
     this.label = { ...this.label, text: (this.counts && raised(this.label.text)) || this.label.text };

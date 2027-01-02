@@ -66,6 +66,35 @@ test("the strongest name counts, and of two the first one", async () => {
   for (const value of ["PWR_FLAG", "FED"]) assert.equal(await on(pin("P2", [0, 0]), symbol("Flag", "#FLG1", value, [0, 0])), "–: P1 P2", "a flag for the rule check is no name");
 });
 
+test("a wire and a bus that only meet aren't connected, but a pin, a dot or a label there connects both", async () => {
+  const pins = [pin("P1", [0, 0]), pin("P2", [40, 0])], on = [...pins, bus([10, 0], [40, 0])], meet = [...on, wire([0, 0], [10, 0])];
+  assert.equal(await nets(...meet), "–: P1, –: P2");
+  assert.equal(await nets(...meet, dot([10, 0])), "–: P1 P2");
+  assert.equal(await nets(...meet, pin("P3", [10, 0])), "–: P1 P2 P3");
+  assert.equal(await nets(...meet, label("A", [10, 0])), "A: P1 P2");
+  assert.equal(await nets(...pins, bus([0, 0], [40, 0])), "–: P1 P2");
+  // Across each other, and a pin that isn't at an end of the bus.
+  const across = [pin("P1", [20, 9]), pin("P2", [40, 0]), wire([20, 9], [20, -9]), bus([0, 0], [40, 0])];
+  assert.equal(await nets(...across), "–: P1, –: P2");
+  assert.equal(await nets(...across, label("A", [20, 0])), "A: P1 P2");
+  assert.equal(await nets(pin("P1", [20, 0]), pin("P2", [40, 0]), bus([0, 0], [40, 0])), "–: P2");
+});
+
+test("what has no name is called a wire or a bus, with a number", async () => {
+  const doc = await docOf(wire([0, 0], [9, 0]), bus([0, 9], [9, 9]), wire([0, 18], [9, 18]), entry([20, 20]), bus([20, 10], [20, 30]));
+  const names = (kind: string) => [...doc.pieces.values()].filter((p) => p.kind === kind).map((p) => p.items[0]!.net!.split(" ·")[0]);
+  assert.deepEqual([names("wire"), names("bus"), names("bus_entry")], [["Wire 1", "Wire 2"], ["Bus 1", "Bus 2"], ["Wire 3"]]);
+});
+
+test("an entry connects what is at its ends, but not with a bus", async () => {
+  const all = [entry([0, 0]), wire([-9, 0], [0, 0]), pin("P1", [-9, 0]), wire([2.54, 2.54], [9, 2.54]), pin("P2", [9, 2.54])];
+  assert.equal(await nets(...all), "–: P1 P2");
+  assert.equal(await nets(...all, bus([0, -9], [0, 9])), "–: P1, –: P2");
+  const through = [entry([0, 0]), wire([-9, 0], [9, 0]), pin("P1", [-9, 0]), pin("P2", [2.54, 2.54])];
+  assert.match(await nets(...through), /^–: P1$|^–: P1, –: P2$/);
+  assert.equal(await nets(...through, dot([0, 0])), "–: P1 P2");
+});
+
 test("a bus and a wire on top of each other have nothing to do with each other", async () => {
   const all = [bus([0, 0], [0, 20]), label("D[0..3]", [0, 10]), entry([0, 4]), wire([2.54, 6.54], [20, 6.54]), pin("P1", [20, 6.54])];
   assert.equal(await nets(...all, label("D1", [10, 6.54])), "D1: P1");

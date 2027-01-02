@@ -1,8 +1,8 @@
 //! Another name for a net, everywhere it is used. No pin gets on another net by that, or the name isn't changed.
 
-use super::{Drawn, Named, Net, Says, aliases, nets, plain};
+use super::{Bus, Drawn, Named, Net, Says, Symbol, aliases, plain, wired};
 use crate::act::name;
-use crate::bus::{Aliases, members};
+use crate::bus::{Aliases, Key, group_has, members, renamed};
 use crate::field::set_field;
 use crate::file::{File, Kind};
 use crate::layout::quote;
@@ -31,6 +31,8 @@ pub struct Renamed {
     /// How many things on the board get the new name.
     pub on_board: usize,
     pub rules: Vec<Rule>,
+    /// It is the name of a bus that is changed, and with it those of its members.
+    pub is_bus: bool,
 }
 
 /// What the project's settings say about the net by its name.
@@ -51,8 +53,11 @@ fn shown(text: &str) -> String {
     text.replace("{slash}", "/")
 }
 
-/// The name as KiCad writes it in a label, if a net can have it.
-fn checked(to: &str, aliases: &Aliases) -> Result<String, Refused> {
+/// Each old name and its new one.
+type Names = BTreeMap<String, String>;
+
+/// The name as KiCad writes it in a label.
+fn checked(to: &str) -> Result<String, Refused> {
     let to = to.trim();
     if to.is_empty() {
         return no("A net has to have a name.");
@@ -63,14 +68,29 @@ fn checked(to: &str, aliases: &Aliases) -> Result<String, Refused> {
     if to.contains("${") {
         return no("The name of a net can't have a variable in it here.");
     }
-    if members(to, aliases).is_some() {
-        return no(format!("{to} is the name of a bus."));
-    }
     Ok(plain(to))
 }
 
-/// Where a name is to be changed.
-#[derive(Default)]
+/// What a bus and its members are called with another name for it. They are the same ones by their place, or by their name if it
+/// has both.
+fn of_bus(text: &str, to: &str, aliases: &Aliases) -> Result<Names, Refused> {
+    let old = members(text, aliases).expect("it is a bus");
+    let Some(new) = members(to, aliases) else { return no(format!("{} isn't the name of a bus.", shown(to))) };
+    if old.len() != new.len() {
+        return no(format!("{} has {} members, and {} has {}.", shown(text), old.len(), shown(to), new.len()));
+    }
+    let has = |all: &[(Key, String)], key: &Key| all.iter().any(|(k, _)| k == key);
+    let mut rest = new.iter().filter(|(k, _)| !has(&old, k));
+    let mut names = Names::from([(text.into(), to.into())]);
+    for (key, name) in &old {
+        let now = new.iter().find(|(k, _)| k == key).or_else(|| rest.next()).expect("there are as many");
+        names.insert(name.clone(), now.1.clone());
+    }
+    Ok(names)
+}
+
+/// Where names are to be changed.
+#[derive(Default, PartialEq, Clone)]
 struct Where {
     /// The labels and supplies that are connected by their name on a sheet, by its file.
     on: BTreeSet<PathBuf>,
@@ -79,54 +99,54 @@ struct Where {
     everywhere: bool,
 }
 
-/// Gives a net another name. `text` is the one of its names that is changed: that of a label, without the sheets before it.
+/// Gives a net another name. `text` is the one of its names that is changed: that of a label, without the sheets before it, or
+/// that of a bus that it is in. All members of that have others then.
 pub fn rename_net(work: &mut Work, project: &Path, net: &str, text: Option<&str>, to: &str) -> Result<Renamed, Refused> {
-    let before = nets(project, work.files());
-    let Some(own) = before.iter().find(|n| n.name == net) else { return no(format!("There is no net {} any more.", shown(net))) };
+    let (before, buses) = wired(project, work.files());
+    let Some(at) = before.iter().position(|n| n.name == net) else { return no(format!("There is no net {} any more.", shown(net))) };
+    let own = &before[at];
     // A file that no sheet uses has nothing to do with it.
     let used: HashSet<PathBuf> = tree(project, work.files()).into_iter().map(|s| s.file).collect();
     let sheets: Vec<(PathBuf, File)> = work.files().filter(|(p, _)| used.contains(*p)).map(|(p, f)| (p.into(), f.clone())).collect();
     let drawn: HashMap<&Path, Drawn> = sheets.iter().map(|(p, f)| (&**p, Drawn::read(p, f))).collect();
-    let aliases = aliases(work.files().find(|(p, _)| *p == project).map(|(_, f)| f), drawn.values());
+    let all = Sheets { aliases: aliases(work.files().find(|(p, _)| *p == project).map(|(_, f)| f), drawn.values()), files: &sheets, drawn, buses: &buses };
     let text = match text {
         Some(text) => plain(text),
-        None => match own.said.iter().rev().find(|s| s.net == own.name) {
-            Some(said) => said.text.clone(),
-            None if own.said.is_empty() => return no(format!("{} has no name of its own. Put a label on it first.", shown(net))),
-            None => return no(format!("{} has its name from a bus. Change the name of that.", shown(net))),
+        None => match own.said.iter().rev().find(|s| s.net == own.name).map(|s| s.text.clone()).or_else(|| all.in_a_bus(at, &own.name)) {
+            Some(text) => text,
+            None => return no(format!("{} has no name of its own. Put a label on it first.", shown(net))),
         },
     };
-    let to = checked(to, &aliases)?;
-    if !own.said.iter().any(|s| s.text == text) {
+    let to = checked(to)?;
+    let is_bus = all.members(&text).is_some();
+    let mut nets = BTreeSet::from([at]);
+    let mut names = if is_bus {
+        let with = buses.iter().filter(|b| b.members.iter().any(|m| m.net == Some(at)) && b.said.iter().any(|s| s.text == text));
+        nets.extend(with.flat_map(|b| &b.members).filter_map(|m| m.net));
+        of_bus(&text, &to, &all.aliases)?
+    } else if all.members(&to).is_some() {
+        return no(format!("{} is the name of a bus.", shown(&to)));
+    } else {
+        Names::from([(text.clone(), to.clone())])
+    };
+    let places = all.places(&before, &nets, &mut names)?;
+    if places == Where::default() {
         return no(format!("{} isn't called {} any more.", shown(net), shown(&text)));
     }
-    let whereabouts = all_places(own, &text, &sheets, &drawn)?;
-    for (path, sheet) in &drawn {
-        if !whereabouts.everywhere && !whereabouts.on.contains(*path) {
-            continue;
-        }
-        for bus in sheet.labels.iter().map(|l| &l.text).chain(sheet.pins.iter().map(|p| &p.text)) {
-            let Some(all) = members(bus, &aliases) else { continue };
-            for name in [&text, &to] {
-                if all.iter().any(|(_, m)| m == name) {
-                    return no(format!("{} is in the bus {} on {}.", shown(name), shown(bus), file_name(path)));
-                }
-            }
-        }
-    }
-    if text != to {
-        change_all(work, &sheets, &whereabouts, &text, &to)?;
-    }
-    let after = nets(project, work.files());
-    let pairs = same_nets(&before, &after)?;
-    let names: Vec<(String, String)> = pairs.into_iter().filter(|(a, b)| a != b).collect();
-    let on_board = rename_on_board(work, &names)?;
-    let rules = rename_in_settings(work, project, &names)?;
-    let is_changed = |s: &&Named| s.text == text && s.part.is_none() && whereabouts.has(s, &sheets);
-    let changes = before.iter().flat_map(|n| &n.said).filter(is_changed).cloned().collect();
+    all.goes_on(&nets, &names)?;
+    names.retain(|a, b| a != b);
+    change_all(work, &sheets, &places, &names)?;
+    let (after, buses_after) = wired(project, work.files());
+    let mut pairs = same_nets(&before, &after)?;
+    pairs.extend(only_in_buses((&before, &buses), (&after, &buses_after)));
+    let renamed: Vec<(String, String)> = pairs.into_iter().filter(|(a, b)| a != b).collect();
+    let on_board = rename_on_board(work, &renamed)?;
+    let rules = rename_in_settings(work, project, &renamed)?;
+    let is_changed = |s: &&Named| (names.contains_key(&s.text) || s.text == text) && s.part.is_none() && places.has(s, &sheets);
+    let changes = before.iter().flat_map(|n| &n.said).chain(buses.iter().flat_map(|b| &b.said)).filter(is_changed).cloned().collect();
     let stay = own.said.iter().filter(|s| !is_changed(s)).cloned().collect();
-    let now = names.iter().find(|(a, _)| a == net).map_or(net, |(_, b)| b).to_string();
-    Ok(Renamed { was: net.into(), now, changes, stay, nets: names, on_board, rules })
+    let now = renamed.iter().find(|(a, _)| a == net).map_or(net, |(_, b)| b).to_string();
+    Ok(Renamed { was: net.into(), now, changes, stay, nets: renamed, on_board, rules, is_bus })
 }
 
 fn file_name(path: &Path) -> String {
@@ -147,57 +167,140 @@ impl Where {
     }
 }
 
-/// From the names that a net has to all that have to have the same one: a label for the sheet above and the pins of the
-/// sheet belong together, also where the sheet is used once more.
-fn all_places(own: &Net, text: &str, sheets: &[(PathBuf, File)], drawn: &HashMap<&Path, Drawn>) -> Result<Where, Refused> {
-    let mut all = Where::default();
-    for said in own.said.iter().filter(|s| s.text == text) {
-        if let Some(part) = &said.part {
-            return no(format!("{part} has a pin that is always connected to {}, so that this name has to stay.", shown(text)));
-        }
-        match said.kind {
-            Says::Global | Says::Power => all.everywhere = true,
-            Says::Label | Says::Above | Says::Supply => drop(all.on.insert(said.file.clone())),
-            Says::SheetPin => {
-                let (_, file) = sheets.iter().find(|(p, _)| *p == said.file).expect("it was read from there");
-                let piece = file.pieces().iter().find(|p| name(p) == "sheet" && p.contains(&quote(&said.id))).expect("it was read from there");
-                all.pins_of.insert(sheet_file(piece, &said.file, sheets.iter().map(|(p, f)| (&**p, f)))?);
-            }
-        }
+/// All sheets that are used.
+struct Sheets<'a> {
+    files: &'a [(PathBuf, File)],
+    drawn: HashMap<&'a Path, Drawn<'a>>,
+    buses: &'a [Bus],
+    aliases: Aliases,
+}
+
+impl Sheets<'_> {
+    fn members(&self, text: &str) -> Option<Vec<(Key, String)>> {
+        members(text, &self.aliases)
     }
-    loop {
-        let was = (all.on.len(), all.pins_of.len(), all.everywhere);
-        for (path, sheet) in drawn {
-            let has = |is: &dyn Fn(Says) -> bool| {
-                sheet.labels.iter().any(|l| l.text == text && is(l.kind)) || sheet.symbols.iter().any(|s| s.value == text && s.is_supply().is_some_and(is))
-            };
-            if all.on.contains(*path) && has(&|k| k == Says::Above) {
-                all.pins_of.insert(path.to_path_buf());
+    /// What a net is called in a bus that it has its name from.
+    fn in_a_bus(&self, net: usize, name: &str) -> Option<String> {
+        let all = self.buses.iter().flat_map(|b| &b.members).filter(|m| m.net == Some(net)).map(|m| &m.name);
+        all.filter(|m| name.strip_suffix(m.as_str()).is_some_and(|sheets| sheets.is_empty() || sheets.ends_with('/'))).max().cloned()
+    }
+
+    /// Whether a name is to be changed: one of those in `names`, or that of a bus with one of them, which comes to them.
+    fn has(&self, text: &str, path: &Path, names: &mut Names) -> Result<bool, Refused> {
+        if names.contains_key(text) {
+            return Ok(true);
+        }
+        let all = self.members(text).unwrap_or_default();
+        let Some((_, first)) = all.iter().find(|(_, m)| names.get(m).is_some_and(|now| now != m)) else { return Ok(false) };
+        match renamed(text, names, &self.aliases) {
+            Some(now) => names.insert(text.into(), now),
+            None => {
+                let whole = format!("{} is in the bus {} on {}", shown(first), shown(text), file_name(path));
+                return no(match self.aliases.keys().find(|a| group_has(text, a)) {
+                    Some(group) => format!("{whole}, by the group {group}. Change it there."),
+                    None => format!("{whole}. Change the name of that."),
+                });
             }
-            // On one sheet those for the project are connected with the others too.
-            if has(&|k| k >= Says::Power) && (all.everywhere || all.on.contains(*path)) {
-                all.everywhere = true;
-                all.on.insert(path.to_path_buf());
+        };
+        Ok(true)
+    }
+    /// A bus goes on under another name by the names of its members, so that each of its names has to have the same ones.
+    fn goes_on(&self, nets: &BTreeSet<usize>, names: &Names) -> Result<(), Refused> {
+        for bus in self.buses.iter().filter(|b| b.members.iter().any(|m| m.net.is_some_and(|n| nets.contains(&n)))) {
+            let mut keys: HashMap<Key, (Key, &Named)> = HashMap::new();
+            for s in &bus.said {
+                let of = |text: &str| self.members(text).unwrap_or_default().into_iter().map(|(k, _)| k);
+                for (was, now) in of(&s.text).zip(of(names.get(&s.text).unwrap_or(&s.text))) {
+                    let Some((other, at)) = keys.insert(was.clone(), (now.clone(), s)) else { continue };
+                    let stays = if was == now { s } else { at };
+                    if let (Key::Name(name), true) = (was, other != now) {
+                        let file = file_name(&s.file);
+                        return no(format!("The bus goes on as {} on {file}, by the names of its members, so that {} has to stay.", shown(&stays.text), shown(&name)));
+                    }
+                }
             }
         }
-        if was == (all.on.len(), all.pins_of.len(), all.everywhere) {
-            return Ok(all);
+        Ok(())
+    }
+    /// The file of the sheet with a pin.
+    fn below(&self, pin: &Named) -> Result<PathBuf, Refused> {
+        let (_, file) = self.files.iter().find(|(p, _)| *p == pin.file).expect("it was read from there");
+        let piece = file.pieces().iter().find(|p| name(p) == "sheet" && p.contains(&quote(&pin.id))).expect("it was read from there");
+        sheet_file(piece, &pin.file, self.files.iter().map(|(p, f)| (&**p, f)))
+    }
+
+    /// From the names that nets have to all that have to have the same ones: a label for the sheet above and the pins of the
+    /// sheet belong together, also where the sheet is used once more.
+    fn places(&self, before: &[Net], nets: &BTreeSet<usize>, names: &mut Names) -> Result<Where, Refused> {
+        let mut all = Where::default();
+        let buses = self.buses.iter().filter(|b| b.members.iter().any(|m| m.net.is_some_and(|n| nets.contains(&n))));
+        let said: Vec<&Named> = nets.iter().flat_map(|n| &before[*n].said).chain(buses.flat_map(|b| &b.said)).collect();
+        loop {
+            let was = (all.clone(), names.len());
+            for s in &said {
+                if !self.has(&s.text, &s.file, names)? {
+                    continue;
+                }
+                if let Some(part) = &s.part {
+                    return no(format!("{part} has a pin that is always connected to {}, so that this name has to stay.", shown(&s.text)));
+                }
+                match s.kind {
+                    Says::Global | Says::Power => all.everywhere = true,
+                    Says::Label | Says::Above | Says::Supply => drop(all.on.insert(s.file.clone())),
+                    Says::SheetPin => drop(all.pins_of.insert(self.below(s)?)),
+                }
+            }
+            for (path, sheet) in &self.drawn {
+                let on = all.on.contains(*path);
+                for l in &sheet.labels {
+                    let counts = if l.kind == Says::Global { on || all.everywhere } else { on };
+                    if !counts || !self.has(&l.text, path, names)? {
+                        continue;
+                    }
+                    match l.kind {
+                        Says::Above => drop(all.pins_of.insert(path.to_path_buf())),
+                        // On one sheet those for the project are connected with the others too.
+                        Says::Global => (all.everywhere, _) = (true, all.on.insert(path.to_path_buf())),
+                        _ => {}
+                    }
+                }
+                let is_power = |s: &&Symbol| names.contains_key(&s.value) && s.is_supply() == Some(Says::Power);
+                if (on || all.everywhere) && sheet.symbols.iter().any(|s| is_power(&s)) {
+                    all.everywhere = true;
+                    all.on.insert(path.to_path_buf());
+                }
+            }
+            if was == (all.clone(), names.len()) {
+                break;
+            }
         }
+        // A new name can be that of another net, which only a bus has.
+        for (path, sheet) in self.drawn.iter().filter(|(p, _)| all.everywhere || all.on.contains(**p)) {
+            for bus in sheet.labels.iter().map(|l| &l.text).chain(sheet.pins.iter().map(|p| &p.text)) {
+                for (_, member) in self.members(bus).unwrap_or_default() {
+                    if names.iter().any(|(a, b)| a != b && *b == member) && !names.contains_key(&member) {
+                        return no(format!("{} is in the bus {} on {}.", shown(&member), shown(bus), file_name(path)));
+                    }
+                }
+            }
+        }
+        Ok(all)
     }
 }
 
-fn change_all(work: &mut Work, sheets: &[(PathBuf, File)], places: &Where, text: &str, to: &str) -> Result<(), Refused> {
+fn change_all(work: &mut Work, sheets: &[(PathBuf, File)], places: &Where, names: &Names) -> Result<(), Refused> {
     let broken = |e: crate::Fault| Refused::Missing(e.to_string());
     for (path, file) in sheets {
         let on = places.on.contains(path);
         for (at, piece) in file.pieces().iter().enumerate() {
             let kind = name(piece);
             let now: Text = match kind {
-                "label" | "hierarchical_label" if on => with_text(piece, text, to).map_err(broken)?,
-                "global_label" if places.everywhere => with_text(piece, text, to).map_err(broken)?,
+                "label" | "hierarchical_label" if on => with_text(piece, names).map_err(broken)?,
+                "global_label" if places.everywhere => with_text(piece, names).map_err(broken)?,
                 "symbol" if on || places.everywhere => match supply(piece, file) {
-                    Some(says) if (says == Says::Power && places.everywhere || says == Says::Supply && on) && value_of(piece).is_some_and(|v| plain(&v) == text) => {
-                        set_field(piece, "Value", &shown(to)).unwrap_or_else(|| piece.clone())
+                    Some(says) if says == Says::Power && places.everywhere || says == Says::Supply && on => {
+                        let to = value_of(piece).and_then(|v| names.get(&plain(&v)));
+                        to.and_then(|to| set_field(piece, "Value", &shown(to))).unwrap_or_else(|| piece.clone())
                     }
                     _ => continue,
                 },
@@ -208,13 +311,13 @@ fn change_all(work: &mut Work, sheets: &[(PathBuf, File)], places: &Where, text:
                     }
                     let list = parse(piece).map_err(broken)?;
                     let mut changes = Changes::default();
-                    for pin in list.all("pin").filter_map(|p| p.atom(1)) {
-                        if plain(&pin.value()) == to {
+                    let pins: Vec<_> = list.all("pin").filter_map(|p| p.atom(1)).map(|a| (a, plain(&a.value()))).collect();
+                    for (pin, own) in &pins {
+                        let Some(to) = names.get(own) else { continue };
+                        if pins.iter().any(|(_, other)| other != own && names.get(other).unwrap_or(other) == to) {
                             return no(format!("The sheet {} has a pin {} already.", title(piece), shown(to)));
                         }
-                        if plain(&pin.value()) == text {
-                            changes.atom(pin, quote(to));
-                        }
+                        changes.atom(pin, quote(to));
                     }
                     changes.done(piece)
                 }
@@ -228,9 +331,9 @@ fn change_all(work: &mut Work, sheets: &[(PathBuf, File)], places: &Where, text:
     Ok(())
 }
 
-fn with_text(piece: &Text, text: &str, to: &str) -> Result<Text, crate::Fault> {
+fn with_text(piece: &Text, names: &Names) -> Result<Text, crate::Fault> {
     let list = parse(piece)?;
-    let Some(own) = list.atom(1).filter(|a| plain(&a.value()) == text) else { return Ok(piece.clone()) };
+    let Some((own, to)) = list.atom(1).and_then(|a| Some((a, names.get(&plain(&a.value()))?))) else { return Ok(piece.clone()) };
     let mut changes = Changes::default();
     changes.atom(own, quote(to));
     Ok(changes.done(piece))
@@ -270,6 +373,23 @@ fn same_nets(before: &[Net], after: &[Net]) -> Result<Vec<(String, String)>, Ref
         pairs.push((net.name.clone(), after[*to].name.clone()));
     }
     Ok(pairs)
+}
+
+/// The same for those that have neither a pin nor a label by themselves. They are known by their place in a bus.
+fn only_in_buses((nets, buses): (&[Net], &[Bus]), (nets_after, buses_after): (&[Net], &[Bus])) -> BTreeSet<(String, String)> {
+    let is_bare = |n: &usize| nets[*n].pins.is_empty() && nets[*n].said.is_empty();
+    let places = |b: &Bus| -> BTreeSet<(String, String, [i64; 2])> { b.said.iter().map(|s| (s.place.clone(), s.id.clone(), s.at)).collect() };
+    let mut pairs = BTreeSet::new();
+    for bus in buses.iter().filter(|b| b.members.iter().filter_map(|m| m.net).any(|n| is_bare(&n))) {
+        let own = places(bus);
+        let Some(now) = buses_after.iter().find(|b| b.members.len() == bus.members.len() && places(b) == own) else { continue };
+        for (was, now) in bus.members.iter().zip(&now.members) {
+            if let (Some(was), Some(now)) = (was.net.filter(is_bare), now.net) {
+                pairs.insert((nets[was].name.clone(), nets_after[now].name.clone()));
+            }
+        }
+    }
+    pairs
 }
 
 fn rename_on_board(work: &mut Work, names: &[(String, String)]) -> Result<usize, Refused> {

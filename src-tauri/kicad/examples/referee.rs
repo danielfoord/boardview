@@ -139,13 +139,24 @@ fn again(project: &mut Project, path: &Path, name: &str, clipboard: &Path) {
     project.change("paste", |w| act(w, path, &[Act::Paste { text, steps: vec![] }])).unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// A label as it is to be pasted on a sheet, as the app has it hang on the pointer.
-fn label(folder: &str, label: &str, id: &str) -> String {
+/// What is to be placed on a sheet of a project, as the app has it hang on the pointer.
+fn ready(folder: &str, text: &str) -> String {
     let mut project = Project::default();
     walk(Path::new(folder), &mut project);
     let file = project.files().map(|(p, _)| p.to_path_buf()).find(|p| p.extension().is_some_and(|e| e == "kicad_sch")).unwrap();
-    let text = kicad::new_label(&serde_json::from_str(label).unwrap(), 1.27, id).unwrap();
-    prepare(&project, &text, &Target { file: &file, project: "", sheets: &[], keep: false }, 1, &mut || id.to_string()).unwrap_or_else(|e| panic!("{e}")).remove(0)
+    prepare(&project, text, &Target { file: &file, project: "", sheets: &[], keep: false }, 1, &mut new_id).unwrap_or_else(|e| panic!("{e}")).remove(0)
+}
+/// One that no other run has.
+fn new_id() -> String {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
+    format!("{:08x}-{:04x}-4000-8000-{now:012x}", std::process::id(), COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+fn label(label: &str) -> String {
+    kicad::new_label(&serde_json::from_str(label).unwrap(), 1.27, &new_id()).unwrap()
+}
+fn out(names: &str) -> String {
+    kicad::out_of_bus(&serde_json::from_str::<Vec<String>>(names).unwrap(), 1.27, &mut new_id).unwrap()
 }
 
 /// Places parts of libraries as the app does. Each one by itself first, and then all at once: it gets slow with so many.
@@ -678,7 +689,15 @@ fn say_nets(settings: &Path) {
     println!("{}", serde_json::json!(all.iter().filter(|n| !n.pins.is_empty()).map(|n| serde_json::json!([n.name, n.pins])).collect::<Vec<_>>()));
 }
 
-/// Gives up to `most` of the nets other names, one after the other, and writes the files. It says which, and which not and why.
+/// Another name for a bus, with members of other names.
+fn other_bus(text: &str, n: usize) -> String {
+    let group = text.char_indices().find(|(at, c)| *c == '{' && !text[..*at].ends_with(['~', '_', '^']) && !text[*at..].starts_with("{slash}"));
+    let at = group.map(|(at, _)| at).or_else(|| text.rfind('[')).unwrap_or_default();
+    format!("{}B{n}x{}", &text[..at], &text[at..])
+}
+
+/// Gives up to `most` of the nets and as many buses other names, one after the other, and writes the files. It says which, and
+/// which not and why.
 fn rename(settings: &Path, most: usize) {
     let (mut files, mut project) = (Vec::new(), Project::default());
     to_look(settings, &mut files, settings.parent().unwrap());
@@ -697,10 +716,23 @@ fn rename(settings: &Path, most: usize) {
             Err(why) => not.push((name, why.to_string())),
         }
     }
+    let (count, mut buses) = (names.len(), 0);
+    for n in 0..most {
+        // The next one that hasn't got another name yet.
+        let (nets, all) = kicad::wired(settings, project.files());
+        let mut left = all.iter().filter_map(|b| Some((&b.said.first()?.text, &nets[b.members.iter().find_map(|m| m.net)?].name)));
+        let is_done = |text: &str| text.contains('B') && text.contains('x') || not.iter().any(|(name, _): &(String, String)| name == text);
+        let Some((text, net)) = left.find(|(text, _)| !is_done(text)) else { break };
+        let mut done = None;
+        match project.change("Rename a Bus", |work| kicad::rename_net(work, settings, net, Some(text), &other_bus(text, n)).map(|r| done = Some(r))) {
+            Ok(_) => (names.push(done.unwrap().nets), buses += 1).1,
+            Err(why) => not.push((text.clone(), why.to_string())),
+        }
+    }
     for (path, file) in project.files().filter(|(p, f)| was[*p] != f.to_string()) {
         std::fs::write(path, file.to_string()).unwrap();
     }
-    println!("{}", serde_json::json!({"names": names, "not": not}));
+    println!("{}", serde_json::json!({"names": names, "count": [count, buses], "not": not}));
 }
 
 /// Puts labels of every kind, shape and direction on the first sheet, and as many that were of another kind before. All
@@ -757,7 +789,9 @@ fn main() {
         "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
         "--anew" => return anew(Path::new(&args[2]), Path::new(&args[3])),
         "--rename" => return rename(Path::new(&args[2]), args[3].parse().unwrap()),
-        "--label" => return println!("{}", label(&args[2], &args[3], &args[4])),
+        "--label" => return println!("{}", ready(&args[2], &label(&args[3]))),
+        "--out" => return println!("{}", ready(&args[2], &out(&args[3]))),
+        "--ready" => return println!("{}", ready(&args[2], &args[3])),
         "--labels" => return labels(Path::new(&args[2])),
         "--nets" => return say_nets(Path::new(&args[2])),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),

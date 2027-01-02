@@ -47,9 +47,12 @@ export class Wiring {
   readonly things = new Set<Thing>();
   private near = new Near<Thing>();
   private known: Map<Thing, number> | null = null;
+  /** The ends of each entry to a bus. */
+  private entries = new Map<Piece, Spot[]>();
 
   add<T extends Thing>(t: T): T {
     this.known = null;
+    if (!isLine(t) && t.from?.kind === "bus_entry") this.entries.set(t.from, [...(this.entries.get(t.from) ?? []), t]);
     this.things.add(t);
     this.near.add(boxOf(isLine(t) ? t.ends : [t.at]), t);
     return t;
@@ -58,6 +61,7 @@ export class Wiring {
   remove(t: Thing): void {
     this.known = null;
     this.things.delete(t);
+    if (!isLine(t) && t.from) this.entries.set(t.from, (this.entries.get(t.from) ?? []).filter((s) => s !== t));
   }
 
   /** What touches a box. */
@@ -88,6 +92,13 @@ export class Wiring {
   /** Everything that touches a thing, and with `meets` also what only meets it, as a wire and a bus can. */
   *touching(t: Thing, meets = false): Generator<Thing> {
     for (const other of this.around(boxOf(isLine(t) ? t.ends : [t.at]))) if (other !== t && contact(t, other, meets)) yield other;
+    if (!isLine(t) && t.from?.kind === "bus_entry") yield* this.throughEntry(t);
+  }
+
+  /** The other end of an entry, which is connected with this one if neither is on a bus. */
+  private throughEntry(t: Spot): Spot[] {
+    const ends = this.entries.get(t.from!) ?? [];
+    return ends.some((e) => [...this.around(boxOf([e.at]))].some((o) => isLine(o) && o.bus && on(e.at, o))) ? [] : ends.filter((e) => e !== t);
   }
 
   /** Each thing with the number of what it is connected to. */

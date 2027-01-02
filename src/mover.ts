@@ -54,8 +54,10 @@ export interface Copy {
   steps: Step[];
   /** What to call it, if its kind and its reference don't say enough. */
   name?: string;
-  /** It turns away from the wire or the pin that it is put on, until the user turns it. */
-  faces?: boolean;
+  /** It turns away from the wire or the pin that it is put on, or stands across it, until the user turns it. */
+  faces?: "away" | "across";
+  /** Where it is held. */
+  grip?: Point;
 }
 export type Verb = "Paste" | "Place";
 /** What hangs on the pointer next, once something was placed. Null if that was all. */
@@ -294,7 +296,7 @@ export class Mover<T, P extends Drawing> {
   private face(m: Moving<T, P>): void {
     const [only] = m.copies ?? [];
     if (!only?.faces || m.byHand || !m.wiring) return;
-    const to = freeSide(m.wiring, placeOf(m)), [piece] = only.doc.pieces.values();
+    const to = freeSide(m.wiring, placeOf(m), only.faces === "across"), [piece] = only.doc.pieces.values();
     if (to === null) return;
     const by = (to - (piece?.angle ?? 0) + 360) % 360, steps: Step[] = by ? [{ turn: { about: m.grip, by } }] : [];
     if (JSON.stringify(steps) === JSON.stringify(m.steps)) return;
@@ -348,7 +350,7 @@ export class Mover<T, P extends Drawing> {
   /** `last` is the one before, which was turned as this one will be. */
   private hang(pane: P, copies: Copy[], at: Pointer | null, verb: Verb, next: Next | null, last: Moving<T, P> | null = null, placed: Piece[] = []): Moving<T, P> {
     const of = copies[0]!.doc, pieces = [...of.pieces.values()], only = pieces.length === 1 ? pieces[0]!.at : undefined, about = this.middle(of, pieces);
-    const grip = only ?? anchorAt(of, about, Infinity)?.at ?? about;
+    const grip = copies[0]!.grip ?? only ?? anchorAt(of, about, Infinity)?.at ?? about;
     const m: Moving<T, P> = (this.now = { ...this.begin(pane, pieces, false, null), copies, verb, grip, next, placed: placed.map((p) => p.id) });
     // What it turns about is where it is held, and that can be another place than that of the one before.
     if (last) [m.before, m.steps, m.byHand] = [placeOf(last), elsewhere(last.steps, minus(grip, last.grip)), last.byHand];

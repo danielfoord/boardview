@@ -10,6 +10,7 @@ on:
       - scripts/wires.mjs
       # What is drawn on a sheet.
       - src/acts.ts
+      - src/buses.ts
       - src/drawer.ts
       - src/follow.ts
       - src/kiviewer/connectivity.js

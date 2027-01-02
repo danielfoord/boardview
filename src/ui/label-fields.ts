@@ -1,6 +1,7 @@
 // What a label that is selected is called, where that counts, and its shape, in the details.
 
 import { invoke } from "@tauri-apps/api/core";
+import { looksLikeBus } from "../buses.ts";
 import { type Label, type Reach, REACHES, shapeFor, SHAPES } from "../labels.ts";
 import type { Piece } from "../types.ts";
 import { el } from "./dom.ts";
@@ -32,7 +33,7 @@ export function labelFields(tab: Tab, piece: Piece, file: string, said: HTMLElem
       text(label.reach === "class" ? "Net class" : "Name", label.text, (value) => void set({ text: value })),
       pick("Counts for", label.reach, REACHES.map(([value, name]) => [value, name]), (value) => void set({ reach: value as Reach })),
       ...(SHAPES[label.reach].length ? [pick("Shape", label.shape, SHAPES[label.reach], (value) => void set({ shape: value }))] : []),
-      ...(label.reach === "class" ? [] : [button("Rename the Net…", { title: "Everywhere it is used, and not only here" }, rename)]),
+      ...(label.reach === "class" ? [] : [button(`Rename the ${looksLikeBus(label.text) ? "Bus" : "Net"}…`, { title: "Everywhere it is used, and not only here" }, rename)]),
     ]);
   };
   if (page.canEdit && !tab.mine) void fill();

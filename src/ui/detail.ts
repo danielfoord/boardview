@@ -1,9 +1,11 @@
 // The panel about what is selected.
 
+import { busOf, looksLikeBus } from "../buses.ts";
 import { factsAbout, nameOf, plural } from "../kinds.ts";
 import type { Pane } from "../pane.ts";
 import { piecesOf } from "../select.ts";
 import type { Doc, Part, Piece, Selected, Selection } from "../types.ts";
+import { busFields } from "./bus-detail.ts";
 import { libraryFacts } from "./differs.ts";
 import { $, el } from "./dom.ts";
 import { fieldsOf } from "./fields.ts";
@@ -33,10 +35,11 @@ function missing(ref: string): HTMLElement | undefined {
 
 let rename = (): void => {};
 export const onRename = (then: typeof rename): void => void (rename = then);
+const renameIt = (what: "Net" | "Bus") => button(`Rename the ${what}…`, { title: "Everywhere it is used" }, () => rename());
 /** To give the net of what is selected another name. */
 function renames(): HTMLElement[] {
   if (!page.canEdit || shown.mine || !shown.project!.sheets.length) return [];
-  return [el("div", { class: "pins" }, button("Rename the Net…", { title: "Everywhere it is used" }, () => rename()))];
+  return [el("div", { class: "pins" }, renameIt("Net"))];
 }
 
 interface Ways {
@@ -60,7 +63,7 @@ export function showDetail(to: Ways): void {
     b.addEventListener("click", () => to.select(next, from));
     return b;
   };
-  const ref = (key: string) => link([{ type: "ref", key }], key), net = (key: string) => link([{ type: "net", key }], key);
+  const ref = (key: string, text = key) => link([{ type: "ref", key }], text), net = (key: string) => link([{ type: "net", key }], key);
   const head = (title: string, about: string) => el("header", {}, el("div", { class: "grow" }, el("h2", {}, title), el("div", { class: "muted" }, about)), close);
   const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 
@@ -95,13 +98,14 @@ export function showDetail(to: Ways): void {
     return;
   }
 
-  const [piece] = pieces, doc = home?.doc;
+  const [piece] = pieces, doc = home?.doc, onBus = home === panes.board ? null : busOf(panes.schematic.doc, selection);
   if (type === "item" && piece?.kind !== "sheet") {
     if (!piece || !doc) return side.replaceChildren(head("No longer there", ""));
     const on = piece.items.find((i) => i.net)?.net;
     const label = /label$|^netclass_flag$/.test(piece.kind), about = factsAbout(piece, doc), isText = ([name]: (typeof about)[number]) => label && name === "Text";
-    const own = label ? [labelFields(shown, piece, doc.file, facts(about.filter(isText)), () => rename())] : on && doc.schematic ? renames() : [];
-    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...about.filter((a) => !isText(a))]), ...own);
+    const bus = onBus ? [busFields(shown, onBus, ref, label ? [] : [renameIt("Bus")])] : [];
+    const own = onBus && !label ? [] : label ? [labelFields(shown, piece, doc.file, facts(about.filter(isText)), () => rename())] : on && doc.schematic ? renames() : [];
+    side.replaceChildren(head(nameOf(piece), doc.title), facts([[onBus ? "Name" : "Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...about.filter((a) => !isText(a))]), ...own, ...bus);
     return;
   }
   if (type === "item") {
@@ -111,6 +115,7 @@ export function showDetail(to: Ways): void {
     side.replaceChildren(head(block?.title ?? "", "Sheet"), facts([["File", block?.file], ["Page", inside?.pageNumber]]), el("div", { class: "pins" }, ...(inside ? [go] : [])));
     return;
   }
+  if (type === "net" && onBus && looksLikeBus(key)) return side.replaceChildren(head(key, "Bus"), busFields(shown, onBus, ref, [renameIt("Bus")]));
   if (type === "net") {
     const ends = new Map<string, string>();
     for (const d of docs) for (const p of d.parts) for (const pad of p.pads) if (pad.net === key && pad.num) ends.set(`${p.ref} ${pad.num}`, p.ref);

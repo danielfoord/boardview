@@ -55,7 +55,7 @@ class Window implements WireDesk<string, View> {
 }
 function pieceOf(text: string): Piece {
   const points = [...text.matchAll(/\((?:xy|at) (\S+) ([^\s)]+)\)/g)].map((m): Point => [Number(m[1]), Number(m[2])]), kind = /^\((\w+)/.exec(text)![1]!;
-  return { id: text, kind, locked: false, at: kind === "wire" ? undefined : points[0], items: kind === "wire" ? [{ layer: "Wires", x: 0, y: 0, points }] : [] };
+  return { id: text, kind, locked: false, at: /^(wire|bus)$/.test(kind) ? undefined : points[0], items: /^(wire|bus)$/.test(kind) ? [{ layer: kind === "bus" ? "Buses" : "Wires", x: 0, y: 0, points }] : [] };
 }
 function drawing() {
   const window = new Window(), drawer = new Drawer(window), { pane } = window;
@@ -72,6 +72,30 @@ test("a click begins a wire, the next ones give it corners, and a click in the s
   assert.deepEqual([window.did, drawer.isDrawing()], [[], true]);
   await click(x + 12.7, y + 10.16), await click(x + 12.7, y + 10.16);
   assert.deepEqual([made(window), drawer.isDrawing(), window.did[0]!.name], [[["wire 25.4 101.6, 38.1 101.6", "wire 38.1 101.6, 38.1 111.76"]], false, "Draw a Wire"]);
+});
+
+test("a bus is drawn like a wire, and only ends at a bus or a pin", async () => {
+  const { window, drawer, pane, click, move } = drawing(), [x, y] = FREE;
+  drawer.bus = true;
+  await click(x, y), await click(x + 12.7, y), await click(x + 12.7, y);
+  assert.deepEqual([made(window), window.did[0]!.name], [[["bus 25.4 101.6, 38.1 101.6"]], "Draw a Bus"]);
+  // From below to the middle of the first one.
+  await click(x + 5.08, y + 12.7);
+  move(x + 5.08, y);
+  assert.deepEqual([drawer.sketch(pane)!.ends, drawer.sketch(pane)!.dots.map(plain)], [true, [[30.48, 101.6]]]);
+  await click(x + 5.08, y);
+  assert.deepEqual([made(window)[1], drawer.isDrawing()], [["bus 30.48 114.3, 30.48 101.6", "junction 30.48 101.6"], false]);
+  // A wire can't be connected to one like that, and the other way around.
+  drawer.bus = false;
+  await click(x + 2.54, y - 12.7), move(x + 2.54, y);
+  assert.deepEqual([drawer.sketch(pane)!.ends, drawer.sketch(pane)!.dots], [false, []]);
+  drawer.drop();
+  drawer.bus = true;
+  const vin = label("VIN");
+  await click(vin[0], vin[1] - 15.24);
+  const pin = plain(pinsOf("J1")[0]!.at);
+  move(...pin);
+  assert.equal(drawer.sketch(pane)!.ends, true);
 });
 
 test("one click on something to connect to ends it", async () => {
