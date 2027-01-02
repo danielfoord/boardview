@@ -54,8 +54,8 @@ export interface Copy {
   steps: Step[];
   /** What to call it, if its kind and its reference don't say enough. */
   name?: string;
-  /** It turns away from the wire or the pin that it is put on, until the user turns it. */
-  faces?: boolean;
+  /** It turns away from the wire or the pin that it is put on, or stands across it, until the user turns it. */
+  faces?: "away" | "across";
   /** Where it is held. */
   grip?: Point;
 }
@@ -296,7 +296,7 @@ export class Mover<T, P extends Drawing> {
   private face(m: Moving<T, P>): void {
     const [only] = m.copies ?? [];
     if (!only?.faces || m.byHand || !m.wiring) return;
-    const to = freeSide(m.wiring, placeOf(m)), [piece] = only.doc.pieces.values();
+    const to = freeSide(m.wiring, placeOf(m), only.faces === "across"), [piece] = only.doc.pieces.values();
     if (to === null) return;
     const by = (to - (piece?.angle ?? 0) + 360) % 360, steps: Step[] = by ? [{ turn: { about: m.grip, by } }] : [];
     if (JSON.stringify(steps) === JSON.stringify(m.steps)) return;

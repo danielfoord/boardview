@@ -52,7 +52,7 @@ export const left = ({ members }: Inside): string[] => members.filter((m) => !m.
 
 const CORNER: Point = [0, 0];
 /** What hangs on the pointer: `text` has the entries, wires and labels. It is held where the first entry is on the bus. */
-export const bundle = (text: string, names: readonly string[]): Some => ({ text, name: counted(names), faces: true, grip: CORNER });
+export const bundle = (text: string, names: readonly string[]): Some => ({ text, name: counted(names), faces: "across", grip: CORNER });
 
 /** What was typed for groups: a name, and the nets in it with spaces or commas between them. Rows without anything are none. */
 export const groupsFrom = (rows: readonly (readonly [name: string, members: string])[]): Group[] =>

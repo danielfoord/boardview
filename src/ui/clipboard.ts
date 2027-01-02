@@ -69,8 +69,8 @@ function fitting(text: string): Pane {
   return shown.layout === "both" && pane.doc ? pane : current();
 }
 
-/** Has it hang on the pointer. With `next` it is placed, and then the next one. */
-export async function paste(what: string | Some, on?: Pane, next?: (placed: Piece[]) => Promise<Some | null>): Promise<void> {
+/** Has it hang on the pointer. With `next` it is placed, and then the next one, or nothing more if that is null. */
+export async function paste(what: string | Some, on?: Pane, next?: ((placed: Piece[]) => Promise<Some | null>) | null): Promise<void> {
   if (!page.canEdit) return;
   if (shown.mine) return notice("This is the version on the disk. Go back to yours to change something.");
   const some = typeof what === "string" ? { text: what } : what, tab = shown, pane = on ?? fitting(some.text), { doc } = pane;
@@ -80,7 +80,7 @@ export async function paste(what: string | Some, on?: Pane, next?: (placed: Piec
     const mine: Pasting = { ...some, tab, pane, doc: pane.doc ?? doc, keep: false, steps: [[]] }, copies = await ready(mine);
     if (tab !== shown || pane.doc !== mine.doc) return;
     now = mine;
-    await mover.hold(pane, copies, pane.over, next ? "Place" : "Paste", next && (async (placed) => {
+    await mover.hold(pane, copies, pane.over, next === undefined ? "Paste" : "Place", next && (async (placed) => {
       const other = await next(placed);
       if (!other || tab !== shown || !pane.doc) return null;
       const then: Pasting = { ...mine, name: undefined, choices: null, ...other, doc: pane.doc }, copies = await ready(then);

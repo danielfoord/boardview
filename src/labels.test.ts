@@ -26,13 +26,13 @@ test("labels go on with the next number, or stay the same", async () => {
     const asked: Label[] = [], all = new Labels({ reach: "all", text, shape: "input" }, counts, async (l) => (asked.push(l), `(${l.text})`));
     const said = [await all.first(), await all.next(), await all.next()];
     assert.ok(asked.every((l) => l.reach === "all" && l.shape === "input"));
-    assert.ok(said.every((s) => s.faces && s.text === `(${s.name})`));
+    assert.ok(said.every((s) => s.faces === "away" && s.text === `(${s.name})`));
     return said.map((s) => s.name);
   };
   assert.deepEqual(await from("D6", true), ["D6", "D7", "D8"]);
   assert.deepEqual(await from("D6", false), ["D6", "D6", "D6"]);
   assert.deepEqual(await from("VIN", true), ["VIN", "VIN", "VIN"]);
-  assert.equal((await new Labels({ reach: "sheet", text: "A", shape: "" }, false, async () => "").first()).faces, false, "a plain label lies along its wire");
+  assert.equal((await new Labels({ reach: "sheet", text: "A", shape: "" }, false, async () => "").first()).faces, undefined, "a plain label lies along its wire");
 });
 
 test("the names on the sheet are offered for a label of it, by their numbers", () => {

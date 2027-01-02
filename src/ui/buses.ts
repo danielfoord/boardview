@@ -48,7 +48,7 @@ export async function openOut(): Promise<void> {
     try {
       const text = await invoke<string>("out_of_bus", { project: tab.path, names });
       box.close();
-      if (tab === shown && pane.doc === doc) await paste(bundle(text, names), pane, async () => null);
+      if (tab === shown && pane.doc === doc) await paste(bundle(text, names), pane, null);
     } catch (e) {
       why.textContent = String(e);
     }
@@ -58,7 +58,7 @@ onTakeOut(() => void openOut());
 
 /** Entries one after the other. */
 export const placeEntries = (): void => {
-  const next = async () => ({ text: entry([0, 0]), name: "Bus Entry", faces: true, grip: [0, 0] as [number, number] });
+  const next = async () => ({ text: entry([0, 0]), name: "Bus Entry", faces: "across" as const, grip: [0, 0] as [number, number] });
   void next().then((some) => paste(some, panes.schematic, next));
 };
 

@@ -63,8 +63,8 @@ async function labelling(window, label, counts) {
 }
 /** Nets out of a bus, or with none of them an entry by itself. */
 async function takingOut(window, names) {
-  const some = names.length ? bundle(asked("--out", window.home, JSON.stringify(names)), names) : { text: asked("--ready", window.home, entry([0, 0])), faces: true, grip: [0, 0] };
-  await window.mover.hold(window.pane, copies(window, some), null, "Place", async () => null);
+  const some = names.length ? bundle(asked("--out", window.home, JSON.stringify(names)), names) : { text: asked("--ready", window.home, entry([0, 0])), faces: "across", grip: [0, 0] };
+  await window.mover.hold(window.pane, copies(window, some), null, "Place");
 }
 const moment = () => new Promise((done) => setTimeout(done, 1));
 /** Until what was clicked is there, and the next one hangs on the pointer. A second one in the same place isn't put there. */

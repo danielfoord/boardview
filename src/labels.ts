@@ -114,7 +114,7 @@ export class Labels {
     this.textOf = textOf;
   }
   async first(): Promise<Some> {
-    return { text: await this.textOf(this.label), name: this.label.text, faces: this.label.reach !== "sheet" };
+    return { text: await this.textOf(this.label), name: this.label.text, faces: this.label.reach === "sheet" ? undefined : "away" };
   }
   next(): Promise<Some> {
     this.label = { ...this.label, text: (this.counts && raised(this.label.text)) || this.label.text };

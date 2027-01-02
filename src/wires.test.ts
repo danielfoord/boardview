@@ -165,6 +165,10 @@ test("a label turns to the side where nothing is yet", () => {
   assert.equal(free("wire 0,-9 0,9"), 0);
   assert.equal(free("wire -9,0 0,0", "wire 0,0 9,0", "wire 0,-9 0,0"), 270);
   assert.deepEqual([free("wire 5,5 9,9"), free("wire -9,0 9,0", "wire 0,-9 0,9")], [null, null]);
+  // What belongs on a bus stands across it, also at its end.
+  const across = (...all: string[]) => freeSide(sheet(...all), [0, 0], true);
+  assert.deepEqual([across("bus 0,0 0,9"), across("bus 0,-9 0,0"), across("bus 0,-9 0,9"), across("bus -9,0 0,0")], [0, 0, 0, 90]);
+  assert.deepEqual([across("bus 0,0 0,9", "wire 0,0 9,0"), across("bus 5,5 5,9")], [180, null]);
   // A pin points away from its part.
   const wiring = wiringOf(sheets[0]!), pins = [...wiring.things].filter((t): t is Spot => !isLine(t) && t.kind === "pin" && !wiring.at(t.at).ends.length);
   assert.ok(pins.every((p) => freeSide(wiring, p.at) !== null));

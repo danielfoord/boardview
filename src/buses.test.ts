@@ -34,7 +34,7 @@ test("nets are counted, with the first and the last if they are many", () => {
 
 test("those that aren't out yet are taken first, held where they are on the bus", () => {
   assert.deepEqual(left({ said: [], members: [goes("D0", [], true), goes("D1"), goes("D2")] }), ["D1", "D2"]);
-  assert.deepEqual(bundle("(text)", ["D1", "D2"]), { text: "(text)", name: "2 nets, D1 and D2", faces: true, grip: [0, 0] });
+  assert.deepEqual(bundle("(text)", ["D1", "D2"]), { text: "(text)", name: "2 nets, D1 and D2", faces: "across", grip: [0, 0] });
 });
 
 test("groups are typed with spaces or commas, and empty rows are none", () => {

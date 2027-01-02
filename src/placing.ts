@@ -22,8 +22,8 @@ export interface Some {
   text: string;
   name?: string;
   choices?: Choices | null;
-  /** It turns away from the wire that it is put on. */
-  faces?: boolean;
+  /** It turns away from the wire that it is put on, or stands across it. */
+  faces?: "away" | "across" | undefined;
   /** Where it is held, if that is no matter of what is in it. */
   grip?: Point;
 }
