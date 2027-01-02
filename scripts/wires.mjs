@@ -33,12 +33,14 @@ function windowOn(folder, home, project) {
   const pane = { doc: null, view: { x: 101.6, y: 76.2, flipped: false }, over: null, take() {}, draw() {} };
   const window = { pane, home, selection: [], did: "", sheet: 0, read: async () => (pane.doc = (window.project = await openProject(join(home, `${project}.kicad_pro`), (p) => readFile(p))).sheets[window.sheet]) };
   window.act = async (_, what, file, acts) => {
+    window.busy = true;
     const edits = join(folder, "edits.json");
     writeFileSync(edits, JSON.stringify([{ file: file.split(/[\\/]/).pop(), acts }]));
     const done = spawnSync(program, [home, edits], { encoding: "utf8" });
     if (done.status !== 0) throw new Error(`${folder}, ${what}: ${done.stderr}`);
     window.did = what;
     await window.read();
+    window.busy = false;
   };
   const desk = {
     front: () => 1, selected: () => window, select: (s) => (window.selection = s), canEdit: () => true, isOld: () => false, grid: () => ({ size: GRID, origin: [0, 0] }), hidden: () => new Set(),
@@ -56,12 +58,13 @@ async function labelling(window, label, counts) {
   const copies = ({ text, name, faces }) => [{ text, name, faces, steps: [], doc: readPasted(text, window.pane.doc, window.project) }];
   await window.mover.hold(window.pane, copies(await series.first()), null, "Place", async () => copies(await series.next()));
 }
-/** Until what was clicked is there, and the next one hangs on the pointer. */
+const moment = () => new Promise((done) => setTimeout(done, 1));
+/** Until what was clicked is there, and the next one hangs on the pointer. A second one in the same place isn't put there. */
 async function put(window, at) {
-  const before = window.pane.doc;
   window.mover.putDown(window.pane, pointer(at));
-  while (window.pane.doc === before) await new Promise((done) => setTimeout(done, 1));
-  await new Promise((done) => setTimeout(done, 1));
+  do await moment();
+  while (window.busy);
+  await moment();
 }
 const without = (doc, kinds) => [{ remove: { ids: [...doc.pieces.values()].filter((p) => kinds.test(p.kind)).map((p) => p.id) } }];
 
