@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Pane } from "../pane.ts";
 import { commandFor, pressed } from "../commands.ts";
+import type { Reach } from "../labels.ts";
 import { themeButton } from "../theme.ts";
 import type { Point } from "../types.ts";
 import { offerUpdates } from "../updates.ts";
@@ -22,11 +23,13 @@ import { choice, hint, loadKeys, onKeys } from "./keys.ts";
 import { showKinds } from "./kinds.ts";
 import { current, flip, showLayout } from "./layout.ts";
 import { openLibraries } from "./libraries.ts";
+import { openLabel } from "./labels.ts";
 import { load } from "./load.ts";
 import { mover } from "./mover.ts";
 import { openNewProject } from "./new-project.ts";
 import { notice } from "./notice.ts";
 import { openPage } from "./page-settings.ts";
+import { openRename } from "./rename-net.ts";
 import { selectAll, selectJoined, startBox } from "./pointer.ts";
 import { drawDetail, select } from "./selection.ts";
 import { addSheet, newSheet, removeSheet, renameSheet, shiftSheet } from "./sheet-list.ts";
@@ -105,6 +108,8 @@ const pickUp = (wires: boolean) =>
 /** Whether a sheet shows, to draw on. */
 const onSheet = (): boolean => shown.layout !== "board" && panes.schematic.doc !== null;
 
+const label = (reach: Reach) => edits(() => onSheet() && void openLabel(reach));
+
 /** Opens a field of what is selected, to type another value. */
 const change = (name: string) => () => void (page.canEdit && !typing() && !dialogOpen() && openField(name));
 
@@ -149,6 +154,11 @@ const commands: Record<string, () => void> = {
   wire: edits(() => onSheet() && toggle("wire")),
   "wire-side": edits(() => drawer.switchSide()),
   "wire-bend": edits(switchBend),
+  "rename-net": () => void (page.canEdit && !typing() && !dialogOpen() && openRename()),
+  label: label("sheet"),
+  "label-all": label("all"),
+  "label-above": label("above"),
+  "label-class": label("class"),
   "no-connect": edits(() => onSheet() && toggle("no-connect")),
   "no-connect-unused": edits(() => void drawer.markUnused()),
   duplicate: edits(() => void duplicate()),
@@ -187,6 +197,7 @@ $("#tab-add").addEventListener("click", () => commands.open!());
 $("#fit").addEventListener("click", () => commands.fit!());
 $("#save").addEventListener("click", () => commands.save!());
 $("#place").addEventListener("click", () => commands.place!());
+$("#label").addEventListener("click", () => commands.label!());
 for (const b of document.querySelectorAll<HTMLElement>("[data-tool-button]")) b.addEventListener("click", () => commands[b.dataset.toolButton!]!());
 $("#shortcuts").addEventListener("click", () => commands.shortcuts!());
 $("#unit").addEventListener("click", () => commands.unit!());

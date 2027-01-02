@@ -72,6 +72,18 @@ fn only_the_name_on_this_side_of_a_sheets_pin_changes_if_the_other_is_another_on
 }
 
 #[test]
+fn a_label_changes_with_the_pin_of_the_sheet_where_the_same_file_has_one() {
+    // On the right the label is on no pin, and on the left it is.
+    let inside = Draw::used(&[LEFT, RIGHT]).pin("P1/P2", O).above("EN", O);
+    let top = Draw::first().sheet(A, "Left", "side.kicad_sch", O, &["EN"]).sheet(B, "Right", "side.kicad_sch", [50., 0.], &[]).pin("P3", O);
+    let mut all = project("{}", &[("lamp.kicad_sch", top), ("side.kicad_sch", inside)]);
+    assert_eq!(pins(&all), BTreeMap::from([("/Left/EN".into(), "P1 P3".into()), ("/Right/EN".into(), "P2".into())]));
+    let done = rename(&mut all, "/Right/EN", "ON").unwrap();
+    assert_eq!(pins(&all), BTreeMap::from([("/Left/ON".into(), "P1 P3".into()), ("/Right/ON".into(), "P2".into())]));
+    assert_eq!(done.nets.len(), 2);
+}
+
+#[test]
 fn a_file_used_twice_changes_in_both_places() {
     let one = Draw::used(&[LEFT, RIGHT]).pin("P1/P2", O).above("IN", O).pin("P3/P4", [0., 9.]).label("OWN", [0., 9.]);
     let top = Draw::first().sheet(A, "Left", "one.kicad_sch", O, &["IN"]).sheet(B, "Right", "one.kicad_sch", [50., 0.], &["IN"]);

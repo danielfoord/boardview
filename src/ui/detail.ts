@@ -9,6 +9,8 @@ import { $, el } from "./dom.ts";
 import { fieldsOf } from "./fields.ts";
 import { placeOf, sideOf } from "./place.ts";
 import { jobviewFacts } from "./jobview.ts";
+import { labelFields } from "./label-fields.ts";
+import { button } from "./props.ts";
 import { page, panes, shown } from "./shown.ts";
 import { nameOf as unitName, type Unit, unplaced } from "../unplaced.ts";
 
@@ -27,6 +29,14 @@ function missing(ref: string): HTMLElement | undefined {
     b.addEventListener("click", () => place(u));
     return [...(n ? [", "] : []), page.canEdit && !shown.mine && panes.schematic.doc ? b : unitName(u)];
   }));
+}
+
+let rename = (): void => {};
+export const onRename = (then: typeof rename): void => void (rename = then);
+/** To give the net of what is selected another name. */
+function renames(): HTMLElement[] {
+  if (!page.canEdit || shown.mine || !shown.project!.sheets.length) return [];
+  return [el("div", { class: "pins" }, button("Rename the Net…", { title: "Everywhere it is used" }, () => rename()))];
 }
 
 interface Ways {
@@ -89,7 +99,8 @@ export function showDetail(to: Ways): void {
   if (type === "item" && piece?.kind !== "sheet") {
     if (!piece || !doc) return side.replaceChildren(head("No longer there", ""));
     const on = piece.items.find((i) => i.net)?.net;
-    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...factsAbout(piece, doc)]));
+    const label = /label$|^netclass_flag$/.test(piece.kind), own = label ? [labelFields(shown, piece, doc.file, () => rename())] : on && doc.schematic ? renames() : [];
+    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...factsAbout(piece, doc)]), ...own);
     return;
   }
   if (type === "item") {
@@ -103,7 +114,7 @@ export function showDetail(to: Ways): void {
     const ends = new Map<string, string>();
     for (const d of docs) for (const p of d.parts) for (const pad of p.pads) if (pad.net === key && pad.num) ends.set(`${p.ref} ${pad.num}`, p.ref);
     const list = [...ends].sort((a, b) => byNumber(a[0], b[0])).map(([end, on]) => el("li", {}, el("span", {}, end.slice(on.length + 1)), ref(on)));
-    side.replaceChildren(head(key, "Net"), el("h3", { class: "head" }, `${list.length} ${list.length === 1 ? "pin" : "pins"}`), el("ul", { class: "pins" }, ...list));
+    side.replaceChildren(head(key, "Net"), ...renames(), el("h3", { class: "head" }, `${list.length} ${list.length === 1 ? "pin" : "pins"}`), el("ul", { class: "pins" }, ...list));
     return;
   }
   const mine = (d: Doc) => d.parts.filter((p) => p.ref === key);

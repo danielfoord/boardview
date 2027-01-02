@@ -42,6 +42,7 @@ fn what_is_read_is_what_was_written() {
         assert_eq!(now(&with(&label(reach, " A/B ", ""))), label(reach, "A/B", usual));
     }
     assert_eq!(now(&with(&label(Reach::All, "A", "tri_state"))).shape, "tri_state");
+    assert!(piece(&with(&label(Reach::All, "A/B", ""))).contains("\"A{slash}B\""), "a slash alone would be one between two sheets");
 }
 
 #[test]
@@ -85,4 +86,16 @@ fn what_makes_no_sense_is_refused() {
     assert_eq!(set(&mut all, &label(Reach::All, "A", "dot")).unwrap_err(), "There is no such shape.");
     let wire = all.change("Change", |work| set_label(work, &path("lamp.kicad_sch"), "00000002-0049-4000-8000-000000000001", &label(Reach::Sheet, "B", "")));
     assert!(wire.is_err());
+}
+
+#[test]
+fn the_text_is_on_the_side_that_it_was() {
+    for (angle, side) in [(0, "left"), (90, "left"), (180, "right"), (270, "right")] {
+        for (reach, kind, bottom) in [(Reach::Sheet, "global_label", " bottom"), (Reach::All, "label", ""), (Reach::Above, "label", "")] {
+            let was = format!("({kind} \"A\" (at 5 0 {angle}) (effects (font (size 1 1)) (justify {side})) (uuid \"{ID}\"))");
+            let mut all = project("{}", &[("lamp.kicad_sch", Draw::first().put(&was))]);
+            set(&mut all, &label(reach, "B", "")).unwrap();
+            assert!(piece(&all).contains(&format!("(justify {side}{bottom})")), "{angle} {reach:?}: {}", piece(&all));
+        }
+    }
 }

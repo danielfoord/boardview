@@ -12,6 +12,9 @@ on:
       - src/acts.ts
       - src/drawer.ts
       - src/follow.ts
+      - src/kiviewer/connectivity.js
+      - src/kiviewer/schematic.js
+      - src/labels.ts
       - src/mover.ts
       - src/wires.ts
       - .github/workflows/referee.yml

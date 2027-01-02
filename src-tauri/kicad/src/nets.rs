@@ -281,7 +281,7 @@ impl Symbol<'_> {
 
     /// Whether it is drawn in several units.
     fn has_units(&self) -> bool {
-        let unit = |s: &List| s.atom(1)?.value().rsplitn(3, '_').nth(1)?.parse::<u32>().ok();
+        let unit = |s: &List| s.atom(1)?.value().rsplit('_').nth(1)?.parse::<u32>().ok();
         self.library.as_ref().is_some_and(|l| l.all("symbol").filter_map(unit).any(|u| u > 1))
     }
 
@@ -632,4 +632,21 @@ fn inside(p: Point, [a, b]: [Point; 2]) -> bool {
         && between(x, x1, x2)
         && between(y, y1, y2)
         && ((x - x1) * (y2 - y1) - (y - y1) * (x2 - x1)).abs() <= (x2 - x1).abs().max((y2 - y1).abs()) / 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn units_go_on_with_two_letters() {
+        assert_eq!([1, 26, 27, 52, 53].map(letter), ["A", "Z", "AA", "AZ", "BA"]);
+    }
+
+    #[test]
+    fn a_pin_can_stand_for_several() {
+        assert_eq!(numbers("7"), ["7"]);
+        assert_eq!(numbers("[1, 3-5,B9-B10]"), ["1", "3", "4", "5", "B9", "B10"]);
+        assert_eq!(numbers("[A1-B2]"), ["A1-B2"]);
+    }
 }

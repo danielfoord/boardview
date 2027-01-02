@@ -435,8 +435,8 @@ def judge_anew(program, cli, project):
 
 
 def judge_wires(cli, folder):
-    """Wires that scripts/wires.mjs drew, dragged and deleted. After each step KiCad has the same pins connected as the page,
-    and an example with all of its wires drawn again has the nets that it had."""
+    """Wires that scripts/wires.mjs drew, dragged and deleted, and labels that it placed. After each step KiCad has the same
+    pins connected as the page, and an example with all of its wires and labels put there again has the nets that it had."""
     states = sorted(p.parent for p in Path(folder).rglob("connected.json"))
     if not states:
         raise Fault(f"There is nothing to judge in {folder}")
@@ -456,7 +456,7 @@ def judge_wires(cli, folder):
         wrong = [w for w in pool.map(judge, states) if w]
     if wrong:
         raise Fault(f"{len(wrong)} of {len(states)} states are connected in another way:\n  " + "\n  ".join(wrong[:12]))
-    return f"in each of {len(states)} states with wires that were drawn, dragged and deleted, the same pins are connected"
+    return f"in each of {len(states)} states with wires that were drawn, dragged and deleted and labels that were placed, the same pins are connected"
 
 
 # How many nets of a project get another name, at most. Large ones take long.

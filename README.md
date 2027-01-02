@@ -84,6 +84,7 @@ turn, `F` to flip, `X` and `Y` to mirror on a sheet, `G` to move with the wires 
 | Select in a box without a mouse | `B` | |
 | Change the value | `V` | `V` on a sheet |
 | Change the reference, the footprint | | `U`, `F` on a sheet |
+| Label for the whole project | `⇧L` | `⌘L` |
 | Duplicate as an array | | `⌘T` |
 
 **Commands and Shortcuts** (`⇧⌘P`, or the keyboard in the toolbar) lists everything that BoardView can do. Type to find something,
@@ -155,6 +156,28 @@ again, for now in KiCad. Tracks don't follow a part yet.
 
 `Q` marks pins that stay open. Click a pin, or a mark to take it away. **Place ▸ No-Connect Marks on All Unused Pins** marks those of
 the selected parts at once. A pin that gets a wire loses its mark.
+
+### Name nets
+
+`L`, or the label in the toolbar, asks for a name and has a label hang on the pointer. Click where it goes. Choose where its name counts:
+
+| | |
+| --- | --- |
+| This sheet (`L`) | Joins what has this name on the same sheet. |
+| Whole project (`⇧L`, with KiCad's shortcuts `⌘L`) | Joins what has this name on every sheet. |
+| Sheet above (`H`) | Goes with the pin of this name on the sheet above. |
+| Net class | Puts the net into a net class. It gives it no name. |
+
+- While you type, the names that there are show below, those that fit best first. Take one with `↓` or a click. If a name joins less
+  than you may think, it says so.
+- After one is placed the next one hangs on the pointer, until you press `Esc`. With **The next one is D1** the number in the name
+  goes up each time.
+- A label turns away from the wire that you hold it on. `R` turns it another way.
+- Click a label to change its name, where that counts and its shape in the details. That changes this label only.
+
+**Edit ▸ Rename the Net…**, also in the details of a wire, a label or a net, gives a net another name everywhere: its labels, supplies
+and pins of sheets, on the board and in the net classes. It lists what changes before you do it. No pin gets on another net: if one
+would, such as with a name that is taken, it says so and changes nothing. A net that is part of a bus can't be renamed yet.
 
 ### Copy and paste
 
@@ -268,7 +291,7 @@ board at once. **Add a Field…** gives a part a new one.
   get their new name on the board when you update it from the schematic in KiCad.
 - `⌘E` changes [what its symbol looks like](#make-and-change-symbols), or on the board [its footprint](#make-and-change-footprints).
 - Another footprint that you type is only set in the schematic. [Swap it](#update-parts-and-swap-them) on the board to change both.
-- No labels, buses, tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+- No buses, tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 **Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
 `⇧`, type, and press `Enter`. `⌘` adds one or takes it out. Click a name of a column to sort by it, and type into **Filter** to only
@@ -327,7 +350,7 @@ file, and what it names but isn't there is said. macOS only, and only once the a
 
 ## What isn't there
 
-- Labels and buses, routing, rule checks and 3D. KiCad does those.
+- Drawing buses, routing, rule checks and 3D. KiCad does those.
 - MCP.
 - Pictures other than PNG, JPEG and GIF, and very large ones. It says so where there is one.
 - Barcodes on a board. They stay in the file, and move with the part that they are in.

@@ -11,7 +11,7 @@ import { piecesOf, thing } from "./select.ts";
 import { type Snapped, snapped } from "./snap.ts";
 import { elsewhere, type Step, through, tidy } from "./steps.ts";
 import type { Doc, Piece, Point, Selection } from "./types.ts";
-import { clash } from "./wires.ts";
+import { clash, freeSide } from "./wires.ts";
 
 /** A drawing in the window. */
 export interface Drawing {
@@ -54,6 +54,8 @@ export interface Copy {
   steps: Step[];
   /** What to call it, if its kind and its reference don't say enough. */
   name?: string;
+  /** It turns away from the wire or the pin that it is put on, until the user turns it. */
+  faces?: boolean;
 }
 export type Verb = "Paste" | "Place";
 /** What hangs on the pointer next, once something was placed. Null if that was all. */
@@ -79,6 +81,8 @@ interface Moving<T, P> {
   off: Point;
   /** Turns and mirrors, before it is moved. */
   steps: Step[];
+  /** The user has turned it. */
+  byHand: boolean;
   by: Point;
   to: Snapped | null;
   /** The wires come along. */
@@ -253,7 +257,7 @@ export class Mover<T, P extends Drawing> {
     this.desk.carries(true);
     return (this.now = {
       tab: this.desk.front(), pane, doc, pieces: set, grip, off: at ? minus(at.at, grip) : [0, 0], steps: [], by: [0, 0], to: null, wires: wires && doc.schematic,
-      wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: [new Loose(doc, set, [], pane.view.flipped)], copies: null, verb: "Paste", taken: new Set(), later: null, done: null,
+      wiring: doc.schematic ? wiringOf(doc) : null, followed: null, loose: [new Loose(doc, set, [], pane.view.flipped)], byHand: false, copies: null, verb: "Paste", taken: new Set(), later: null, done: null,
       corner: false, clash: [], next: null, placed: [], before: null, meanwhile: { at: null, click: false, over: false }, touching: [],
     });
   }
@@ -283,7 +287,19 @@ export class Mover<T, P extends Drawing> {
   private carry(m: Moving<T, P>, p: Pointer): void {
     m.to = snapped(m.doc, { ...p, at: minus(p.at, m.off) }, this.desk.grid(m.doc), this.desk.hidden(m.doc), (from) => !m.pieces.has(from) && !m.taken.has(from));
     m.by = minus(m.to.at, m.grip);
+    this.face(m);
     this.show(m);
+  }
+  /** Turns what hangs there to where there is room. */
+  private face(m: Moving<T, P>): void {
+    const [only] = m.copies ?? [];
+    if (!only?.faces || m.byHand || !m.wiring) return;
+    const to = freeSide(m.wiring, placeOf(m)), [piece] = only.doc.pieces.values();
+    if (to === null) return;
+    const by = (to - (piece?.angle ?? 0) + 360) % 360, steps: Step[] = by ? [{ turn: { about: m.grip, by } }] : [];
+    if (JSON.stringify(steps) === JSON.stringify(m.steps)) return;
+    m.steps = steps;
+    m.loose = looseOf(m, []);
   }
 
   /** Has the app do it. What is drawn over the picture stays until the drawing has it. */
@@ -335,7 +351,7 @@ export class Mover<T, P extends Drawing> {
     const grip = only ?? anchorAt(of, about, Infinity)?.at ?? about;
     const m: Moving<T, P> = (this.now = { ...this.begin(pane, pieces, false, null), copies, verb, grip, next, placed: placed.map((p) => p.id) });
     // What it turns about is where it is held, and that can be another place than that of the one before.
-    if (last) [m.before, m.steps] = [placeOf(last), elsewhere(last.steps, minus(grip, last.grip))];
+    if (last) [m.before, m.steps, m.byHand] = [placeOf(last), elsewhere(last.steps, minus(grip, last.grip)), last.byHand];
     m.loose = looseOf(m, pieces);
     this.desk.pasting(m.pieces, verb, copies);
     this.sayDoing(m);
@@ -451,6 +467,7 @@ export class Mover<T, P extends Drawing> {
     const held = this.moving();
     if (held) {
       held.steps.push(step(held.grip, held.pane.view.flipped));
+      held.byHand = true;
       held.loose = looseOf(held, held.taken.size ? followed(held).moved : held.pieces);
       return this.show(held);
     }

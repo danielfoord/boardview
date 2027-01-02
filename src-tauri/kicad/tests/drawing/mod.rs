@@ -107,6 +107,7 @@ impl Draw {
 const LIBRARY: &str = r#"
 (symbol "t:Pin" (symbol "Pin_1_1" (pin passive line (at 0 0 0) (name "") (number "1"))))
 (symbol "t:Supply" (power global) (symbol "Supply_1_1" (pin power_in line (at 0 0 0) (name "") (number "1"))))
+(symbol "t:Flag" (power global) (symbol "Flag_1_1" (pin power_out line (at 0 0 0) (name "") (number "1"))))
 (symbol "t:Own" (power local) (symbol "Own_1_1" (pin power_in line (at 0 0 0) (name "") (number "1"))))
 (symbol "t:Chip" (symbol "Chip_1_1"
  (pin input line (at 0 0 0) (name "IN") (number "1")) (pin power_in line (at 0 -5 0) (hide yes) (name "VCC") (number "2"))

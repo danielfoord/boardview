@@ -2,8 +2,26 @@
 const coord = (n) => Math.round(n * 10000);
 const key = ([x, y]) => coord(x) + "," + coord(y);
 
+// Whether a point is on a line, between two of its corners.
+const isOn = (line, [x, y]) =>
+  line.points.some((b, i) => {
+    const a = line.points[i - 1];
+    if (!a) return false;
+    const [u, v, p, q] = [b[0] - a[0], b[1] - a[1], x - a[0], y - a[1]].map(
+      coord,
+    );
+    return (
+      u * q === v * p &&
+      p * u >= 0 &&
+      q * v >= 0 &&
+      p * p + q * q <= u * u + v * v
+    );
+  });
+
 // Construct independent electrical graphs for buses and ordinary wires.
-// A simple crossing has no connection point and therefore never joins two nets.
+// As KiCad does it: a wire is joined at its ends, and in its middle only by a
+// junction, a label or a bus entry. Labels and supplies with one name are one
+// net on a sheet, also if a stronger name is on it.
 export function connectSchematic(doc, wires, anchors) {
   const busEnds = new Set(),
     wireEnds = new Set();
@@ -24,7 +42,12 @@ export function connectSchematic(doc, wires, anchors) {
   }
   for (const a of anchors) {
     const point = key(a.at);
-    a.bus = !a.signal && !a.pin && busEnds.has(point) && !wireEnds.has(point);
+    a.bus =
+      !a.signal &&
+      !a.pin &&
+      !wireEnds.has(point) &&
+      (busEnds.has(point) ||
+        (a.joins && wires.some((l) => l.layer === "Buses" && isOn(l, a.at))));
     if (a.junction && a.bus) a.item.layer = "Buses";
   }
   for (const bus of [false, true]) {
@@ -58,14 +81,15 @@ export function connectSchematic(doc, wires, anchors) {
     function join(p, q) {
       root(q).parent = root(p);
     }
-    for (const a of terminals) point(a.at);
+    for (const a of terminals)
+      if (a.joins || a.signal) point(a.at).joins = true;
+      else point(a.at);
     for (const line of lines) for (const at of line.points) point(at);
     for (const line of lines) {
       for (let i = 1; i < line.points.length; i++) {
         const a = point(line.points[i - 1]),
           b = point(line.points[i]);
         join(a, b);
-        // Include T branches, pins, labels and junctions on unsplit segments.
         const candidates =
           a.x === b.x
             ? byX.get(a.x)
@@ -73,7 +97,7 @@ export function connectSchematic(doc, wires, anchors) {
               ? byY.get(a.y)
               : points.values();
         for (const p of candidates) {
-          if (p === a || p === b) continue;
+          if (!p.joins || p === a || p === b) continue;
           if (
             p.x < Math.min(a.x, b.x) ||
             p.x > Math.max(a.x, b.x) ||
@@ -85,6 +109,13 @@ export function connectSchematic(doc, wires, anchors) {
             join(a, p);
         }
       }
+    }
+    const named = new Map();
+    for (const a of terminals) {
+      if (!a.same) continue;
+      const first = named.get(a.name);
+      if (first) join(first, point(a.at));
+      else named.set(a.name, point(a.at));
     }
     const groups = new Map();
     function group(at) {
@@ -98,7 +129,11 @@ export function connectSchematic(doc, wires, anchors) {
       const g = group(a.at);
       if (a.pin) g.pins.push(a.item);
       if (a.item) g.items.push(a.item);
-      if (a.name && a.rank > g.rank) {
+      // Of two that are as strong the first one in the alphabet counts.
+      if (
+        a.name &&
+        (a.rank > g.rank || (a.rank === g.rank && a.name < g.label))
+      ) {
         g.label = a.name;
         g.rank = a.rank;
       }

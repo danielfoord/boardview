@@ -22,6 +22,8 @@ export interface Some {
   text: string;
   name?: string;
   choices?: Choices | null;
+  /** It turns away from the wire that it is put on. */
+  faces?: boolean;
 }
 export interface Parts {
   /** The units that aren't on a sheet. That changes with each that is placed. */

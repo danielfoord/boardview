@@ -491,12 +491,15 @@ function symbolItems(n, part, anchors) {
           y: tip[1],
         });
         pads.push(line);
+        // Only such a pin names the net, and not that of a flag for the check.
+        const names = !!power && g[1] === "power_in";
         anchors.push({
           at: tip,
           item: line,
           pin: true,
-          name: power ? p.Value : null,
-          rank: 5,
+          name: names ? p.Value : null,
+          rank: get(part, "power")?.[1] === "local" ? 4 : 5,
+          same: names,
         });
         // Hidden pins still connect but are not drawn.
         if (!hidden(g)) {
@@ -759,11 +762,13 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
         at,
         item: text,
         name: net,
-        rank: k === "global_label" ? 4 : k === "hierarchical_label" ? 3 : 2,
+        rank: k === "global_label" ? 6 : k === "hierarchical_label" ? 2 : 3,
+        joins: true,
+        same: true,
       });
       if (outline) {
         items.push(outline);
-        anchors.push({ at, item: outline });
+        anchors.push({ at, item: outline, joins: true });
       }
     } else if (k === "text") {
       const t = plainText(n, n[1], { layer: "Text", y: at[1] - 0.25 });
@@ -799,7 +804,7 @@ export function schematic(root, name, settings = drawingRules(), sheetPath) {
         solid: true,
       });
       items.push(dot);
-      anchors.push({ at, item: dot, junction: true });
+      anchors.push({ at, item: dot, junction: true, joins: true });
     } else if (k === "sheet") {
       items.push(...sheetItems(n, doc, anchors));
     } else if (k === "netclass_flag" || k === "directive_label") {

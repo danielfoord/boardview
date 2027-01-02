@@ -174,9 +174,6 @@ fn all_places(own: &Net, text: &str, sheets: &[(PathBuf, File)], drawn: &HashMap
             if all.on.contains(*path) && has(&|k| k == Says::Above) {
                 all.pins_of.insert(path.to_path_buf());
             }
-            if all.pins_of.contains(*path) && has(&|k| k == Says::Above) {
-                all.on.insert(path.to_path_buf());
-            }
             // On one sheet those for the project are connected with the others too.
             if has(&|k| k >= Says::Power) && (all.everywhere || all.on.contains(*path)) {
                 all.everywhere = true;

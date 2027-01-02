@@ -139,6 +139,15 @@ fn again(project: &mut Project, path: &Path, name: &str, clipboard: &Path) {
     project.change("paste", |w| act(w, path, &[Act::Paste { text, steps: vec![] }])).unwrap_or_else(|e| panic!("{e}"));
 }
 
+/// A label as it is to be pasted on a sheet, as the app has it hang on the pointer.
+fn label(folder: &str, label: &str, id: &str) -> String {
+    let mut project = Project::default();
+    walk(Path::new(folder), &mut project);
+    let file = project.files().map(|(p, _)| p.to_path_buf()).find(|p| p.extension().is_some_and(|e| e == "kicad_sch")).unwrap();
+    let text = kicad::new_label(&serde_json::from_str(label).unwrap(), 1.27, id).unwrap();
+    prepare(&project, &text, &Target { file: &file, project: "", sheets: &[], keep: false }, 1, &mut || id.to_string()).unwrap_or_else(|e| panic!("{e}")).remove(0)
+}
+
 /// Places parts of libraries as the app does. Each one by itself first, and then all at once: it gets slow with so many.
 fn place(project: &mut Project, path: &Path, edit: &Value) {
     let on_sheet = path.extension().is_some_and(|e| e == "kicad_sch");
@@ -629,7 +638,17 @@ fn anew(from: &Path, folder: &Path) {
                 project.change("reference", |w| set_reference(w, from, to, None)).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
             }
         }
-        let rest = ["wire", "bus", "bus_entry", "junction", "no_connect", "label", "global_label", "hierarchical_label", "netclass_flag"];
+        let file = old.file(path).unwrap();
+        for piece in ["label", "global_label", "hierarchical_label", "netclass_flag"].iter().flat_map(|kind| pieces(&old, path, kind)) {
+            let list = parse(&piece).unwrap();
+            let id = value(&list, "uuid").unwrap();
+            let text = kicad::new_label(&kicad::label_of(file, &id).unwrap(), 1.27, &id).unwrap();
+            let before: Vec<Text> = pieces(&project, &to, list.name());
+            put(&mut project, &to, &text, steps_to(&list));
+            let new = pieces(&project, &to, list.name()).into_iter().find(|p| !before.contains(p)).unwrap();
+            assert_eq!(new[parse(&new).unwrap().get("at").unwrap().at.clone()], piece[list.get("at").unwrap().at.clone()], "{id} is somewhere else");
+        }
+        let rest = ["wire", "bus", "bus_entry", "junction", "no_connect"];
         let rest: Vec<String> = rest.iter().flat_map(|kind| pieces(&old, path, kind)).map(|p| p.to_string()).collect();
         if !rest.is_empty() {
             project.change("the rest", |w| act(w, &to, &[Act::Add { pieces: rest }])).unwrap();
@@ -736,6 +755,7 @@ fn main() {
         "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
         "--anew" => return anew(Path::new(&args[2]), Path::new(&args[3])),
         "--rename" => return rename(Path::new(&args[2]), args[3].parse().unwrap()),
+        "--label" => return println!("{}", label(&args[2], &args[3], &args[4])),
         "--labels" => return labels(Path::new(&args[2])),
         "--nets" => return say_nets(Path::new(&args[2])),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),

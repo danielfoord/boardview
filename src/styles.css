@@ -333,6 +333,24 @@ button.update { color: var(--accent); }
 .dialog .cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dialog .cell[hidden] { display: none; }
 .dialog :is(.new-project, .page) .rows input:not([type]), .new-project .rows input:not([type]), .page .rows input:not([type]) { width: 100%; }
+.dialog:is(.label, .rename-net) .rows :is(input:not([type]), select) { width: 100%; }
+.label .choice { flex-wrap: wrap; gap: 6px 16px; }
+.label .rows [hidden] { display: none; }
+.label .mind { min-height: 2.8em; font-size: 12px; }
+.label .check { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.label .why:empty { display: none; }
+.offers { height: 168px; margin: 0; padding: 4px; overflow: auto; overscroll-behavior: contain; list-style: none; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.offers[hidden] { display: block; visibility: hidden; }
+.offers li { display: flex; align-items: baseline; gap: 12px; padding: 3px 7px; border-radius: 5px; white-space: nowrap; }
+.offers li:hover { background: var(--hover-soft); }
+.offers li .name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.offers li .muted { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: 12px; text-align: right; text-overflow: ellipsis; }
+.offers li[aria-selected="true"] { color: var(--on-text); background: var(--on); }
+.offers li[aria-selected="true"] .muted { color: inherit; opacity: .75; }
+.rename-net .told { height: min(300px, 40vh); margin-top: 4px; overflow: auto; overscroll-behavior: contain; }
+.rename-net .told h3 { margin: 12px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.rename-net .told ul { margin: 0; padding: 0; list-style: none; }
+.rename-net .told li { padding: 2px 0; overflow-wrap: anywhere; }
 .new-project .says { min-height: 1.4em; font-size: 12px; }
 .new-project .says:empty { display: none; }
 .page { width: min(560px, calc(100vw - 40px)); }

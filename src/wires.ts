@@ -84,6 +84,18 @@ export function arrives(wiring: Wiring, at: Point, bus = false): boolean {
   return [...ends, ...through].some((l) => l.bus === bus) || spots.some((s) => s.kind !== "cross" && (s.bus === undefined || s.bus === bus));
 }
 
+const SIDES: readonly (readonly [angle: number, x: number, y: number])[] = [[0, 1, 0], [180, -1, 0], [90, 0, -1], [270, 0, 1]];
+/** The direction in which there is nothing yet, in degrees: away from the wire or the pin that ends there. Null if nothing is there. */
+export function freeSide(wiring: Wiring, at: Point): number | null {
+  const { ends, through, spots } = wiring.at(at), to: Point[] = [...ends, ...through].flatMap((l) => l.ends);
+  for (const s of spots) if (s.kind === "pin") for (const { points } of s.from?.items ?? []) if (points?.length === 2 && points.some((p) => meet(p, at))) to.push(...points);
+  const taken = to.map(([x, y]): Point => [x - at[0], y - at[1]]).filter(([x, y]) => Math.hypot(x, y) > UNIT);
+  if (!taken.length) return null;
+  const is = ([, x, y]: (typeof SIDES)[number], [u, v]: Point) => x * u + y * v > Math.abs(x * v - y * u), free = SIDES.filter((s) => !taken.some((t) => is(s, t)));
+  // The one across from it, if that is free.
+  return (free.find((s) => taken.some(([u, v]) => is(s, [-u, -v]))) ?? free[0])?.[0] ?? null;
+}
+
 /** What a label or a supply calls its net. Of others the name only comes from what they are connected to. */
 function nameOf(t: Thing): string | undefined {
   if (isLine(t) || !t.from) return;

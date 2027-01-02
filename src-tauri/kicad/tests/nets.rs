@@ -116,3 +116,24 @@ fn a_net_knows_where_it_is_named_and_what_its_wires_are() {
     assert_eq!(all[0].said.iter().map(|s| (&*s.text, &*s.net, s.at, &*s.place)).collect::<Vec<_>>(), [("A", "/A", [10_000_000, 0], ROOT), ("B", "/B", [0, 0], ROOT)]);
     assert_eq!(all[0].lines.len(), 1);
 }
+
+#[test]
+fn a_flag_for_the_rule_check_names_nothing() {
+    let on = Draw::first().pin("P1", [0., 0.]).pin("P2", [0., 0.]).of("Flag", "#FLG1", "PWR_FLAG", 1, [0., 0.]);
+    assert_eq!(on_one(on), "Net-(P1-Pad1): P1 P2");
+}
+
+#[test]
+fn with_several_first_sheets_each_has_its_name_before_its_nets() {
+    const OTHER: &str = "/00000026-0000-4000-8000-00000000f11e";
+    let top = |file: &str, name: &str, place: &str| format!(r#"{{"filename": "{file}", "name": "{name}", "uuid": "{}"}}"#, &place[1..]);
+    let settings = |all: &[String]| format!(r#"{{"schematic": {{"top_level_sheets": [{}]}}}}"#, all.join(", "));
+    let named = |settings: &str| {
+        let sheets =
+            [("lamp.kicad_sch", Draw::first().pin("P1", [0., 0.]).label("A", [0., 0.])), ("other.kicad_sch", Draw::used(&[OTHER]).pin("P2", [0., 0.]).label("A", [0., 0.]))];
+        pins(&project(settings, &sheets)).into_iter().map(|(n, p)| format!("{n}: {p}")).collect::<Vec<_>>().join(", ")
+    };
+    let (one, two) = (top("lamp.kicad_sch", "Main", ROOT), top("other.kicad_sch", "Motor", OTHER));
+    assert_eq!(named(&settings(&[one.clone(), two])), "/Main/A: P1, /Motor/A: P2");
+    assert_eq!(named(&settings(&[one])), "/A: P1");
+}

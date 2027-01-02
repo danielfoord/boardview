@@ -334,6 +334,14 @@ impl Projects {
         self.with(project, |p| p.change(project, name, work))
     }
 
+    /// What would come of a change. Nothing is changed.
+    pub fn try_out<T>(&self, project: &Path, work: impl FnOnce(&mut Work) -> Result<T, Refused>) -> Result<T, String> {
+        self.with(project, |p| match p.project.change("", |w| Err(work(w))) {
+            Ok(_) => unreachable!("it always says what came of it"),
+            Err(said) => said.map_err(|e| e.to_string()),
+        })
+    }
+
     fn with<T, E: From<String>>(&self, project: &Path, work: impl FnOnce(&mut Open) -> Result<T, E>) -> Result<T, E> {
         let mut projects = self.open.lock().unwrap();
         work(projects.get_mut(project).ok_or_else(|| "The project isn't open for editing.".to_string())?)
