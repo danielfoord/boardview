@@ -1,6 +1,7 @@
 // Gives a net another name wherever it is used. What changes is listed while the name is typed.
 
 import { invoke } from "@tauri-apps/api/core";
+import { counted } from "../buses.ts";
 import { plain } from "../labels.ts";
 import { type About, namesOf, type Preview, told, whereOf } from "../renaming.ts";
 import { dialogOpen } from "./ask.ts";
@@ -34,9 +35,9 @@ export async function openRename(): Promise<void> {
   const box = el("dialog", { class: "dialog rename-net", "aria-labelledby": "rename-title" }) as HTMLDialogElement, why = el("p", { class: "why", role: "alert" }), says = el("div", { class: "told" });
   const which = el("select", { "aria-label": "The name to change" }, ...names.map((n) => el("option", { value: n }, n))) as HTMLSelectElement;
   // The one that was clicked, or else the one that the net is called after.
-  which.value = names.find((n) => about.said.some((s) => s.id === where.id && s.place === where.sheet && plain(s.text) === n)) ?? names[0]!;
+  which.value = names.find((n) => [...about.said, ...about.buses].some((s) => s.id === where.id && s.place === where.sheet && plain(s.text) === n)) ?? names[0]!;
   const name = Object.assign(el("input", { "aria-label": "New name", autocomplete: "off", spellcheck: "false" }) as HTMLInputElement, { value: which.value }), go = el("button", { class: "primary", disabled: "" }, "Rename") as HTMLButtonElement;
-  const wanted = () => ({ project: tab.path, net: about.name, text: which.value, to: name.value });
+  const wanted = () => ({ project: tab.path, net: about.net, text: which.value, to: name.value });
   let turn = 0, later: ReturnType<typeof setTimeout> | undefined;
   const look = async () => {
     const mine = ++turn;
@@ -70,7 +71,7 @@ export async function openRename(): Promise<void> {
     if (!why.textContent) box.close();
   });
   box.addEventListener("close", () => (clearTimeout(later), box.remove()));
-  box.append(el("h2", { id: "rename-title" }, `Rename the Net ${plain(about.name)}`), el("p", { class: "muted" }, `It has ${about.pins === 1 ? "one pin" : `${about.pins} pins`}. All of them stay connected.`), form);
+  box.append(el("h2", { id: "rename-title" }, `Rename the ${about.is_bus ? "Bus" : "Net"} ${plain(about.name)}`), el("p", { class: "muted" }, about.is_bus ? `It has ${counted(about.members)}. They get other names with it, and all stay connected.` : `It has ${about.pins === 1 ? "one pin" : `${about.pins} pins`}. All of them stay connected.`), form);
   $("body").append(box);
   box.showModal();
   name.select();

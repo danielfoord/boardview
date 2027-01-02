@@ -35,6 +35,7 @@ import { drawDetail, select } from "./selection.ts";
 import { addSheet, newSheet, removeSheet, renameSheet, shiftSheet } from "./sheet-list.ts";
 import { askForSet, openShortcuts } from "./shortcuts.ts";
 import { type Layout, page, panes, shown, tabs } from "./shown.ts";
+import { openGroups, openOut, placeEntries } from "./buses.ts";
 import { duplicate, duplicateAsArray } from "./clipboard.ts";
 import { showStatus } from "./status.ts";
 import { editSelectedFootprint } from "./footprint-editor.ts";
@@ -152,6 +153,10 @@ const commands: Record<string, () => void> = {
   place: edits(() => openChooser()),
   "place-power": edits(() => openChooser(true)),
   wire: edits(() => onSheet() && toggle("wire")),
+  bus: edits(() => onSheet() && toggle("bus")),
+  "bus-out": edits(() => onSheet() && void openOut()),
+  "bus-entry": edits(() => onSheet() && placeEntries()),
+  "bus-groups": () => void (typing() || openGroups()),
   "wire-side": edits(() => drawer.switchSide()),
   "wire-bend": edits(switchBend),
   "rename-net": () => void (page.canEdit && !typing() && !dialogOpen() && openRename()),

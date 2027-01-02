@@ -3,7 +3,9 @@
 //! What touches is worked out for each place where a sheet is used. Names do the rest: on one sheet all labels with the
 //! same text are connected, also with the supplies of that name, and those for the whole project are on all sheets.
 
+mod groups;
 mod rename;
+pub use groups::{Group, groups, members_of, set_groups};
 pub use rename::{Renamed, Rule, rename_net};
 
 use crate::act::{id_of, name};
@@ -66,8 +68,34 @@ pub struct Net {
     pub lines: BTreeSet<(String, String)>,
 }
 
+/// One of the nets in a bus.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    /// What the bus calls it.
+    pub name: String,
+    /// Its place in the list of nets. None if it goes nowhere.
+    pub net: Option<usize>,
+}
+
+/// A bus on one sheet. With the same name somewhere else it is another one, with the same nets.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bus {
+    /// The ids down to the sheet.
+    pub place: String,
+    /// Its labels, and then the pins of sheets that it goes to. Its members are called after the first.
+    pub said: Vec<Named>,
+    /// The ids of its pieces.
+    pub lines: BTreeSet<String>,
+    pub members: Vec<Member>,
+}
+
 /// The nets of a project with at least one pin or a name, in the order of their names.
 pub fn nets<'f>(project: &Path, files: impl Iterator<Item = (&'f Path, &'f File)>) -> Vec<Net> {
+    wired(project, files).0
+}
+
+/// The same, and the buses on all sheets.
+pub fn wired<'f>(project: &Path, files: impl Iterator<Item = (&'f Path, &'f File)>) -> (Vec<Net>, Vec<Bus>) {
     let files: HashMap<&Path, &File> = files.filter(|(_, f)| matches!(f.kind(), Kind::Sheet | Kind::Project)).collect();
     let sheets = tree(project, files.iter().map(|(p, f)| (*p, *f)));
     let drawn: HashMap<&Path, Drawn> = sheets.iter().filter_map(|s| files.get_key_value(&*s.file)).map(|(p, f)| (*p, Drawn::read(p, f))).collect();
@@ -158,6 +186,10 @@ struct Drawn<'a> {
 const TILDE: u32 = 20250318;
 
 impl<'a> Drawn<'a> {
+    fn is_on_bus(&self, p: Point) -> bool {
+        self.lines.iter().any(|l| l.bus && (l.ends.map(near).contains(&near(p)) || inside(p, l.ends)))
+    }
+
     fn read(path: &Path, file: &'a File) -> Self {
         let mut to = Drawn { path: path.into(), tilde: file.saved_as() >= TILDE, ..Default::default() };
         let mut library: HashMap<String, &'a str> = HashMap::new();
@@ -349,7 +381,7 @@ struct OnBus {
     kind: Says,
 }
 /// What a label on a bus calls one of its members.
-struct Member {
+struct Called {
     sheet: usize,
     bus: usize,
     name: String,
@@ -379,7 +411,12 @@ struct All {
     /// The members of rows, each with a node of the bus and what it is called.
     rows: Vec<(usize, usize, String)>,
     /// Members of a bus have a name too, and no place of their own.
-    named: Vec<Member>,
+    named: Vec<Called>,
+    /// The pieces of buses, and what says their names.
+    bus_lines: Vec<(usize, String, String)>,
+    bus_said: Vec<(usize, Named)>,
+    /// The labels of buses, for what is on the bus itself.
+    like_wires: Vec<(usize, Named)>,
 }
 
 impl All {
@@ -417,22 +454,28 @@ impl All {
 
     fn sheet<'d>(&mut self, n: usize, sheet: &Sheet, names: &str, drawn: &'d Drawn, pins_to: &mut HashMap<(usize, &'d str), Vec<(&'d SheetPin, usize)>>) {
         let mut on = Touching::default();
-        // Wires and buses that lie in one place have nothing to do with each other.
+        // A bus has members, and it is also like a wire for a pin that is on it. Where a wire and a bus only meet, they have
+        // nothing to do with each other.
         for l in &drawn.lines {
-            let [a, b] = l.ends.map(|p| on.at(self, p, l.bus));
+            if l.bus {
+                let [a, b] = l.ends.map(|p| on.at(self, p, As::BusItself));
+                self.join(a, b);
+            }
+            let [a, b] = l.ends.map(|p| on.at(self, p, if l.bus { As::Bus } else { As::Wire }));
             self.join(a, b);
-            if !l.bus {
-                self.lines.push((a, sheet.path.clone(), l.id.clone()));
-            }
+            if l.bus { &mut self.bus_lines } else { &mut self.lines }.push((a, sheet.path.clone(), l.id.clone()));
         }
-        // A dot and a label join what goes through there. An end of a wire or a pin doesn't.
-        let joins = drawn.dots.iter().chain(drawn.labels.iter().map(|l| &l.at)).flat_map(|p| [(p, false), (p, true)]);
-        for (p, bus) in joins.chain(drawn.entries.iter().flatten().map(|p| (p, true))) {
-            let through: Vec<usize> = drawn.lines.iter().filter(|l| l.bus == bus && inside(*p, l.ends)).map(|l| on.at(self, l.ends[0], bus)).collect();
-            for node in through {
-                let here = on.at(self, *p, bus);
-                self.join(here, node);
+        // A dot and a label join all that goes through there, also a wire with a bus. A pin only joins what ends there, and
+        // what a wire and a bus are then is an error in KiCad's check.
+        for p in drawn.dots.iter().chain(drawn.labels.iter().map(|l| &l.at)) {
+            for l in drawn.lines.iter().filter(|l| inside(*p, l.ends)) {
+                let kinds: &[As] = if l.bus { &[As::Bus, As::BusItself] } else { &[As::Wire] };
+                for kind in kinds {
+                    let (here, line) = (on.at(self, *p, *kind), on.at(self, l.ends[0], *kind));
+                    self.join(here, line);
+                }
             }
+            on.pin(self, *p);
         }
         let said = |kind, text: &str, id: &str, at, part| {
             let net = if kind >= Says::Power { text.to_string() } else { format!("{names}{text}") };
@@ -443,7 +486,7 @@ impl All {
             let supply = s.is_supply();
             let unit_of = if s.has_units() { format!("{reference}{}", letter(unit)) } else { reference.clone() };
             for pin in s.pins(unit, drawn.tilde) {
-                let node = on.at(self, pin.at, false);
+                let node = on.pin(self, pin.at);
                 let is_input = pin.does == "power_in";
                 if let Some(kind) = supply.filter(|_| is_input) {
                     self.says(n, node, said(kind, &s.value, &s.id, pin.at, None));
@@ -465,15 +508,19 @@ impl All {
         }
         for l in &drawn.labels {
             let bus = members(&l.text, &self.aliases);
-            let node = on.at(self, l.at, bus.is_some());
+            let wire = on.pin(self, l.at);
+            let node = if bus.is_some() { on.at(self, l.at, As::Bus) } else { wire };
             if l.kind == Says::Above {
                 self.above.entry((n, l.text.clone())).or_default().push(node);
             }
-            if bus.is_some() || drawn.lines.iter().any(|b| b.bus && (b.ends.map(near).contains(&near(l.at)) || inside(l.at, b.ends))) {
-                let bus = on.at(self, l.at, true);
+            if bus.is_some() || drawn.is_on_bus(l.at) {
+                let bus = on.at(self, l.at, As::Bus);
                 self.labelled.push(OnBus { sheet: n, bus, text: l.text.clone(), kind: l.kind });
             }
             if let Some(members) = bus {
+                let said = said(l.kind, &l.text, &l.id, l.at, None);
+                self.like_wires.push((wire, said.clone()));
+                self.bus_said.push((node, said));
                 self.carries(n, node, members, Some(l.kind));
             } else {
                 self.says(n, node, said(l.kind, &l.text, &l.id, l.at, None));
@@ -481,18 +528,27 @@ impl All {
         }
         for p in &drawn.pins {
             let bus = members(&p.text, &self.aliases);
-            let node = on.at(self, p.at, bus.is_some());
+            let node = if bus.is_some() { on.at(self, p.at, As::Bus) } else { on.pin(self, p.at) };
             match bus {
                 // Two sheets can have pins with one name that have nothing to do with each other.
-                Some(members) => self.carries(n, node, members, None),
+                Some(members) => {
+                    self.bus_said.push((node, said(Says::SheetPin, &p.text, &p.block, p.at, None)));
+                    self.carries(n, node, members, None);
+                }
                 // It is called as on the sheet that it is a pin of.
                 None => self.said.push((node, n, Named { net: format!("{names}{}/{}", p.title, p.text), ..said(Says::SheetPin, &p.text, &p.block, p.at, None) })),
             }
             pins_to.entry((n, &p.block)).or_default().push((p, node));
         }
         for p in &drawn.crosses {
-            let node = on.at(self, *p, false);
+            let node = on.pin(self, *p);
             self.crossed.push(node);
+        }
+        // An entry to a bus connects nothing by itself. One without a bus is like a wire.
+        for [a, b] in drawn.entries.iter().filter(|e| !e.iter().any(|p| drawn.is_on_bus(*p))) {
+            if let (Some(a), Some(b)) = (on.get(*a, As::Wire), on.get(*b, As::Wire)) {
+                self.join(a, b);
+            }
         }
     }
 
@@ -525,7 +581,7 @@ impl All {
                 let all = self.everywhere(&name);
                 self.join(slot, all);
             }
-            self.named.push(Member { sheet, bus: node, name, slot, kind });
+            self.named.push(Called { sheet, bus: node, name, slot, kind });
         }
     }
     fn slot(&mut self, node: usize, key: Key) -> usize {
@@ -555,7 +611,7 @@ impl All {
         }
     }
 
-    fn done(mut self, names: &[String]) -> Vec<Net> {
+    fn done(mut self, names: &[String]) -> (Vec<Net>, Vec<Bus>) {
         // A bus can have several names, and go to several sheets: what is the same member there is one net.
         let slots: Vec<((usize, Key), usize)> = self.slots.clone().into_iter().collect();
         let mut of_bus: HashMap<(usize, Key), usize> = HashMap::new();
@@ -570,6 +626,16 @@ impl All {
         for (node, slot, name) in std::mem::take(&mut self.rows) {
             if let Some(other) = of_bus.get(&(self.root(node), Key::Name(name))) {
                 self.join(slot, *other);
+            }
+        }
+        // Pins that are on buses themselves are one net where the buses have one name.
+        let with_pins: HashSet<usize> = self.pins.iter().map(|p| p.0).collect::<Vec<_>>().into_iter().map(|n| self.root(n)).collect();
+        let like_wires = std::mem::take(&mut self.like_wires);
+        let mut by_name: HashMap<String, usize> = HashMap::new();
+        for (node, said) in &like_wires {
+            if with_pins.contains(&self.root(*node)) {
+                let first = *by_name.entry(said.net.clone()).or_insert(*node);
+                self.join(first, *node);
             }
         }
         let depth = |n: usize| names[n].matches('/').count();
@@ -591,7 +657,7 @@ impl All {
         let mut below: HashMap<usize, Best> = HashMap::new();
         let (mut own, mut everywhere) = (HashSet::new(), HashSet::new());
         for n in 0..self.named.len() {
-            let Member { sheet, bus, name, slot, kind } = &self.named[n];
+            let Called { sheet, bus, name, slot, kind } = &self.named[n];
             let (bus, slot, here, name) = (*bus, *slot, (*sheet, name.clone()), strong(*kind, *sheet, full(*kind, *sheet, name)));
             let is_everywhere = labelled[&self.root(bus)];
             if is_everywhere { &mut everywhere } else { &mut own }.insert(here);
@@ -633,7 +699,7 @@ impl All {
         for (node, place, id) in std::mem::take(&mut self.lines) {
             made.entry(self.root(node)).or_default().net.lines.insert((place, id));
         }
-        for Member { sheet, name, slot, kind, .. } in std::mem::take(&mut self.named) {
+        for Called { sheet, name, slot, kind, .. } in std::mem::take(&mut self.named) {
             let to = made.entry(self.root(slot)).or_default();
             let (name, here) = (full(kind, sheet, &name), (sheet, name));
             // Of two buses on a sheet that one counts that is only for the sheet.
@@ -653,13 +719,18 @@ impl All {
             to.single = if to.net.pins.is_empty() { Some(long) } else { None };
             to.net.pins.extend(numbers.into_iter().map(|n| (reference.clone(), n)));
         }
+        for (node, said) in like_wires {
+            if let Some(to) = made.get_mut(&self.root(node)).filter(|m| !m.net.pins.is_empty()) {
+                to.best = to.best.take().max(Some((said.kind, std::cmp::Reverse(said.sheet.matches('/').count()), std::cmp::Reverse(said.net))));
+            }
+        }
         for node in std::mem::take(&mut self.crossed) {
             made.entry(self.root(node)).or_default().crossed = true;
         }
-        let mut all: Vec<Net> = made
-            .into_values()
-            .filter(|m| m.best.is_some() || m.from_bus.is_some() || !m.net.pins.is_empty())
-            .map(|Made { mut net, best, from_bus, lead, from_pin, single, crossed }| {
+        let mut all: Vec<(usize, Net)> = made
+            .into_iter()
+            .filter(|(_, m)| m.best.is_some() || m.from_bus.is_some() || !m.net.pins.is_empty())
+            .map(|(root, Made { mut net, best, from_bus, lead, from_pin, single, crossed })| {
                 let best = if best.as_ref().is_some_and(|b| b.0 > Says::Label) { best } else { lead.or(from_bus).or(best) };
                 net.name = match (best, single, from_pin) {
                     (Some((.., name)), ..) => name.0,
@@ -667,22 +738,75 @@ impl All {
                     (_, _, Some((_, name))) => format!("{}-({name})", if crossed { "unconnected" } else { "Net" }),
                     _ => String::new(),
                 };
-                net
+                (root, net)
             })
             .collect();
-        all.sort_by(|a, b| a.name.cmp(&b.name));
-        all
+        all.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+        let places: HashMap<usize, usize> = all.iter().enumerate().map(|(n, (root, _))| (*root, n)).collect();
+        let buses = self.buses(&places);
+        (all.into_iter().map(|(_, net)| net).collect(), buses)
+    }
+
+    /// `places` has where each net is in the list, by its root.
+    fn buses(&mut self, places: &HashMap<usize, usize>) -> Vec<Bus> {
+        let mut all: BTreeMap<usize, (Bus, Vec<(usize, Named)>)> = BTreeMap::new();
+        for (node, place, id) in std::mem::take(&mut self.bus_lines) {
+            let (bus, _) = all.entry(self.root(node)).or_default();
+            bus.place = place;
+            bus.lines.insert(id);
+        }
+        for (node, said) in std::mem::take(&mut self.bus_said) {
+            let (bus, all) = all.entry(self.root(node)).or_default();
+            bus.place.clone_from(&said.place);
+            all.push((node, said));
+        }
+        let mut done = Vec::new();
+        for (mut bus, mut said) in all.into_values() {
+            said.sort_by(|(_, a), (_, b)| b.kind.cmp(&a.kind).then_with(|| (&a.text, &a.id).cmp(&(&b.text, &b.id))));
+            for (node, named) in said {
+                for (key, name) in members(&named.text, &self.aliases).unwrap_or_default() {
+                    let slot = self.slot(node, key);
+                    let net = places.get(&self.root(slot)).copied();
+                    // Another name of the bus has the same ones once more.
+                    if !bus.members.iter().any(|m| m.name == name || net.is_some() && m.net == net) {
+                        bus.members.push(Member { name, net });
+                    }
+                }
+                bus.said.push(named);
+            }
+            done.push(bus);
+        }
+        done
     }
 }
 
 /// Where something is on a sheet.
 #[derive(Default)]
 struct Touching {
-    points: HashMap<(Point, bool), usize>,
+    points: HashMap<(Point, As), usize>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum As {
+    Wire,
+    /// With its members.
+    Bus,
+    /// Like a wire.
+    BusItself,
 }
 impl Touching {
-    fn at(&mut self, all: &mut All, p: Point, bus: bool) -> usize {
-        *self.points.entry((near(p), bus)).or_insert_with(|| all.node())
+    fn at(&mut self, all: &mut All, p: Point, kind: As) -> usize {
+        *self.points.entry((near(p), kind)).or_insert_with(|| all.node())
+    }
+    /// What holds on to a wire that ends there, and to a bus.
+    fn pin(&mut self, all: &mut All, p: Point) -> usize {
+        let node = self.at(all, p, As::Wire);
+        if let Some(bus) = self.get(p, As::BusItself) {
+            all.join(node, bus);
+        }
+        node
+    }
+    fn get(&self, p: Point, kind: As) -> Option<usize> {
+        self.points.get(&(near(p), kind)).copied()
     }
 }
 /// KiCad counts in tenths of a micrometre here.

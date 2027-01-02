@@ -7,7 +7,7 @@ import type { Doc, Piece } from "./types.ts";
 
 const named = (kind: Named["kind"], text: string, place: string, net = `/${text}`): Named => ({ kind, text, net, file: "", place, sheet: "", id: "", at: [0, 0], part: null });
 const titles: Record<string, string> = { "/r": "lamp", "/r/a": "Left", "/r/b": "Right" };
-const preview = (more: Partial<Preview>): Preview => ({ was: "/EN", now: "/ON", changes: [named("label", "EN", "/r")], stay: [], nets: [["/EN", "/ON"]], on_board: 0, rules: [], in_rules: false, ...more });
+const preview = (more: Partial<Preview>): Preview => ({ was: "/EN", now: "/ON", changes: [named("label", "EN", "/r")], stay: [], nets: [["/EN", "/ON"]], on_board: 0, rules: [], in_rules: false, is_bus: false, ...more });
 const says = (p: Preview, typed = "ON") => told(p, typed, (place) => titles[place]!).map((t) => [t.title, ...t.lines]);
 
 test("each sheet says what is on it", () => {
@@ -41,7 +41,17 @@ test("the same name changes nothing", () => {
 
 test("the name that the net is called after comes first of those that can change", () => {
   const said = [named("sheet-pin", "IN", "/r", "/Left/IN"), named("label", "A{slash}B", "/r"), named("label", "IN", "/r/a", "/Left/IN")];
-  assert.deepEqual(namesOf({ name: "/A{slash}B", said, pins: 2 }), ["A/B", "IN"]);
+  const about = { name: "/A{slash}B", net: "/A{slash}B", said, buses: [], members: [], pins: 2, is_bus: false };
+  assert.deepEqual(namesOf(about), ["A/B", "IN"]);
+  // All nets in a bus change with its name, so that it comes last.
+  const buses = [named("label", "A{slash}B[0..1]", "/r"), named("sheet-pin", "X[0..1]", "/r")];
+  assert.deepEqual(namesOf({ ...about, buses, members: ["X0"] }), ["A/B", "IN", "X0", "A/B[0..1]", "X[0..1]"]);
+  assert.deepEqual(namesOf({ ...about, name: "X[0..1]", said: [], buses, members: ["X0", "X1"], is_bus: true }), ["A/B[0..1]", "X[0..1]"]);
+});
+
+test("another name for a bus lists all nets in it", () => {
+  const nets: Preview["nets"] = [["/D0", "/E0"], ["/D1", "/E1"]], changes = [named("label", "D[0..1]", "/r"), named("label", "D0", "/r")];
+  assert.deepEqual(says(preview({ was: "/D0", now: "/E0", nets, changes, is_bus: true }), "E[0..1]"), [["On the sheets", "lamp: 2 labels"], ["Nets", "/D0 becomes /E0", "/D1 becomes /E1"]]);
 });
 
 test("the net of what is selected is known by a wire, a label or a supply", () => {

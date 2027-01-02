@@ -1,4 +1,4 @@
-// The tools for wires and for no-connect marks: they give ../drawer.ts what that needs of the page, and draw it.
+// The tools for wires, buses and no-connect marks: they give ../drawer.ts what that needs of the page, and draw it.
 
 import { INK } from "../colours.ts";
 import { Drawer } from "../drawer.ts";
@@ -36,7 +36,7 @@ export const wiring = (pane: Pane): Tool => ({
     if (!sketch) return;
     const { way, to, dots, clash } = sketch, ink = INK[page.theme];
     ctx.strokeStyle = ctx.fillStyle = clash.length ? ink.onlyHere : ink.found;
-    ctx.lineWidth = Math.max(0.15, 2 * pixel);
+    ctx.lineWidth = drawer.bus ? Math.max(0.3, 4 * pixel) : Math.max(0.15, 2 * pixel);
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.beginPath();
     way.forEach((p, n) => (n ? ctx.lineTo(...p) : ctx.moveTo(...p)));

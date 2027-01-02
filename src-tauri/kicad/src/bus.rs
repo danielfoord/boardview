@@ -1,6 +1,6 @@
 //! What the name of a bus stands for: `D[0..7]`, `USB{DP DM}`, or a name for several of them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// What makes two members the same one when a bus goes on under another name: its place in a row, or its name in a group.
 /// The first of `A[8..15]` is the first of `D[0..7]`.
@@ -27,8 +27,12 @@ pub(crate) fn members(name: &str, aliases: &Aliases) -> Option<Vec<(Key, String)
     Some(all.into_iter().map(|m| (Key::Name(m.clone()), whole(&m))).collect())
 }
 
+fn parts(inside: &str) -> impl Iterator<Item = &str> {
+    inside.split([' ', '\t', ',']).filter(|m| !m.is_empty())
+}
+
 fn inside_of(text: &str, aliases: &Aliases, deep: usize, all: &mut Vec<String>) {
-    for member in text.split([' ', '\t', ',']).filter(|m| !m.is_empty()) {
+    for member in parts(text) {
         if all.len() as u32 > MOST {
             return;
         }
@@ -58,6 +62,71 @@ fn row(name: &str) -> Option<Vec<String>> {
         return None;
     }
     Some((a.min(b)..=a.max(b)).map(|n| format!("{before}{n}{after}")).collect())
+}
+
+/// Whether the name of a bus has that of a group in it.
+pub(crate) fn group_has(name: &str, other: &str) -> bool {
+    group(name).is_some_and(|(_, inside)| parts(inside).any(|p| p == other))
+}
+
+/// What a bus is called once its members have other names. `now` has those that do. None if no name can say that.
+pub(crate) fn renamed(name: &str, now: &BTreeMap<String, String>, aliases: &Aliases) -> Option<String> {
+    let of = |name: &str| members(name, aliases).map(|all| all.into_iter().map(|(_, n)| n).collect::<Vec<_>>());
+    let was = of(name)?;
+    let want: Vec<String> = was.iter().map(|n| now.get(n).unwrap_or(n).clone()).collect();
+    if want == was {
+        return Some(name.into());
+    }
+    let new = match group(name) {
+        None => row_of(name, &want)?,
+        Some((before, inside)) => {
+            let own: Vec<String> = of(&format!("{{{inside}}}"))?;
+            let under = |before: &str| -> Option<Vec<String>> {
+                want.iter().map(|w| if before.is_empty() { Some(w.clone()) } else { Some(w.strip_prefix(before)?.strip_prefix('.')?.into()) }).collect()
+            };
+            // Either the members have other names, or the group has.
+            let other = || if want[0] == own[0] { Some("") } else { want[0].strip_suffix(&*own[0])?.strip_suffix('.') };
+            let (before, want) = under(before).map(|w| (before, w)).or_else(|| other().and_then(|b| Some((b, under(b)?))))?;
+            let (mut at, mut inner) = (0, Vec::new());
+            for part in parts(inside) {
+                let many = of(&format!("{{{part}}}"))?.len();
+                let (own, want) = (&own[at..at + many], &want[at..at + many]);
+                at += many;
+                inner.push(if own == want {
+                    part.to_string()
+                } else if row(part).is_some() {
+                    row_of(part, want)?
+                } else if aliases.contains_key(part) {
+                    return None;
+                } else {
+                    want[0].clone()
+                });
+            }
+            let after = &name[name.find(&format!("{{{inside}}}"))? + inside.len() + 2..];
+            format!("{before}{{{}}}{after}", inner.join(" "))
+        }
+    };
+    (of(&new)? == want).then_some(new)
+}
+
+/// The row with these members, counting the way that `like` does.
+fn row_of(like: &str, want: &[String]) -> Option<String> {
+    let (before, after) = (&like[..like.rfind('[')?], &like[like.rfind(']')? + 1..]);
+    let (a, b) = like[before.len() + 1..like.len() - after.len() - 1].split_once("..")?;
+    let down = a.parse::<u32>().ok()? > b.parse::<u32>().ok()?;
+    let (first, last) = (want.first()?, want.last()?);
+    // `D1[0..1]` has the members D10 and D11, and keeps its numbers if it can.
+    let low = if down { b } else { a };
+    let same = first.strip_suffix(after).and_then(|n| n.strip_suffix(low)).map(|before| format!("{before}[{a}..{b}]{after}"));
+    let is_it = |name: &String| row(name).is_some_and(|all| all == want);
+    same.filter(is_it).or_else(|| {
+        let after = &first[first.trim_end_matches(|c: char| "+-PN}".contains(c)).len()..];
+        let first = first.strip_suffix(after)?;
+        let before = first.trim_end_matches(|c: char| c.is_ascii_digit());
+        let (low, high) = (&first[before.len()..], last.strip_suffix(after)?.strip_prefix(before)?);
+        let (a, b) = if down { (high, low) } else { (low, high) };
+        Some(format!("{before}[{a}..{b}]{after}")).filter(is_it)
+    })
 }
 
 /// `{slash}` is how KiCad writes the sign `/`, and so on.
@@ -126,6 +195,37 @@ mod tests {
         let keys = |name| members(name, &Aliases::new()).unwrap().into_iter().map(|(k, _)| k).collect::<Vec<_>>();
         assert_eq!(keys("A[8..15]"), keys("D[7..0]"));
         assert_eq!(keys("X{SDA SCL}"), keys("{SDA SCL}"));
+    }
+
+    #[test]
+    fn a_bus_gets_the_name_that_its_members_ask_for() {
+        let aliases = Aliases::from([("I2C".into(), vec!["SDA".into(), "SCL".into()])]);
+        let of = |name: &str, now: &str| {
+            let now = now.split(' ').map(|p| p.split_once('=').unwrap()).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            renamed(name, &now, &aliases)
+        };
+        let all = "D0=Q0 D1=Q1 D2=Q2 D3=Q3";
+        assert_eq!(of("D[0..3]", all).as_deref(), Some("Q[0..3]"));
+        assert_eq!(of("D[2..0]", all).as_deref(), Some("Q[2..0]"));
+        assert_eq!(of("D[0..4]", all), None, "D4 stays");
+        assert_eq!(of("A[0..3]", all).as_deref(), Some("A[0..3]"));
+        assert_eq!(of("D[0..1]", "D0=A8 D1=A9").as_deref(), Some("A[8..9]"));
+        assert_eq!(of("D[1..0]", "D0=A9 D1=A10").as_deref(), Some("A[10..9]"));
+        assert_eq!(of("D[0..1]", "D0=D10 D1=D11").as_deref(), Some("D1[0..1]"));
+        assert_eq!(of("D[0..1]", "D0=D1 D1=D0"), None);
+        assert_eq!(of("P[1..2]+", "P1+=Q1- P2+=Q2-").as_deref(), Some("Q[1..2]-"));
+        assert_eq!(of("~{CS[0..1]}", "~{CS0}=~{E0} ~{CS1}=~{E1}").as_deref(), Some("~{E[0..1]}"));
+        assert_eq!(of("{SCK MOSI}", "SCK=CLK").as_deref(), Some("{CLK MOSI}"));
+        assert_eq!(of("SPI{SCK, MOSI}_x", "SPI.SCK=SPI.CLK").as_deref(), Some("SPI{CLK MOSI}_x"));
+        assert_eq!(of("USB{DP DM}", "USB.DP=USB1.DP USB.DM=USB1.DM").as_deref(), Some("USB1{DP DM}"));
+        assert_eq!(of("USB{DP DM}", "USB.DP=DP USB.DM=DM").as_deref(), Some("{DP DM}"));
+        assert_eq!(of("USB{DP DM}", "USB.DP=USB1.DP"), None, "the other one isn't in there");
+        assert_eq!(of("M{D[0..1] X}", "M.D0=M.Q0 M.D1=M.Q1").as_deref(), Some("M{Q[0..1] X}"));
+        assert_eq!(of("M{I2C X}", "M.X=M.Y").as_deref(), Some("M{I2C Y}"));
+        assert_eq!(of("M{I2C X}", "M.SDA=M.Y"), None, "others use that name too");
+        assert_eq!(of("M{I2C}", "M.SDA=N.SDA M.SCL=N.SCL").as_deref(), Some("N{I2C}"));
+        assert_eq!(of("{A B}", "A=C[0..1]"), None, "that would be two");
+        assert_eq!(of("VIN", "VIN=X"), None);
     }
 
     #[test]

@@ -47,7 +47,7 @@ The [README](README.md#work-on-it) has a map of the source.
   of edit goes into `scripts/referee.py` and `src-tauri/kicad/examples/referee.rs`, so that KiCad makes
   it too.
 - What is connected on a sheet has to be what KiCad takes to be connected. `scripts/wires.mjs` draws, drags and deletes wires
-  and places labels with the page's own code, and `npm run referee` compares the nets after each step. A new way to connect
+  and buses and places labels with the page's own code, and `npm run referee` compares the nets after each step. A new way to connect
   something goes in there.
 - What is drawn has to match KiCad: compare with `kicad-cli pcb export svg` and `kicad-cli sch export svg`.
 - Titles follow [Conventional Commits](https://www.conventionalcommits.org), such as

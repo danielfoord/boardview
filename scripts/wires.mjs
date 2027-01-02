@@ -1,6 +1,6 @@
-// Draws, drags and deletes wires and places labels at random on a sheet, with the page's own code for clicks and the library that writes the
-// file, and keeps every state with what the page takes to be connected. It also takes all wires and labels off the examples and
-// puts them there again. KiCad judges what comes of it: `referee.py --wires`.
+// Draws, drags and deletes wires and buses and places labels at random on a sheet, with the page's own code for clicks and the
+// library that writes the file, and keeps every state with what the page takes to be connected. It also takes all wires and labels
+// off the examples and puts them there again, and draws a bus between two sheets. KiCad judges what comes of it: `referee.py --wires`.
 //   node scripts/wires.mjs <the built example "referee"> <folder for the states> [seed]...
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -8,6 +8,8 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { entry } from "../src/acts.ts";
+import { bundle } from "../src/buses.ts";
 import { Drawer } from "../src/drawer.ts";
 import { cornerAt, isLine, wiringOf } from "../src/follow.ts";
 import { all, parse, val } from "../src/kiviewer/sexpr.js";
@@ -48,15 +50,21 @@ function windowOn(folder, home, project) {
   };
   return Object.assign(window, { drawer: new Drawer(desk), mover: new Mover(desk) });
 }
+function asked(...what) {
+  const done = spawnSync(program, what, { encoding: "utf8" });
+  if (done.status !== 0) throw new Error(done.stderr);
+  return done.stdout;
+}
+const copies = (window, { text, name, faces, grip }) => [{ text, name, faces, grip, steps: [], doc: readPasted(text, window.pane.doc, window.project) }];
 /** Labels one after the other, as the dialog for them has them hang on the pointer. */
 async function labelling(window, label, counts) {
-  const series = new Labels(label, counts, async (l) => {
-    const done = spawnSync(program, ["--label", window.home, JSON.stringify(l), crypto.randomUUID()], { encoding: "utf8" });
-    if (done.status !== 0) throw new Error(done.stderr);
-    return done.stdout;
-  });
-  const copies = ({ text, name, faces }) => [{ text, name, faces, steps: [], doc: readPasted(text, window.pane.doc, window.project) }];
-  await window.mover.hold(window.pane, copies(await series.first()), null, "Place", async () => copies(await series.next()));
+  const series = new Labels(label, counts, async (l) => asked("--label", window.home, JSON.stringify(l)));
+  await window.mover.hold(window.pane, copies(window, await series.first()), null, "Place", async () => copies(window, await series.next()));
+}
+/** Nets out of a bus, or with none of them an entry by itself. */
+async function takingOut(window, names) {
+  const some = names.length ? bundle(asked("--out", window.home, JSON.stringify(names)), names) : { text: asked("--ready", window.home, entry([0, 0])), faces: true, grip: [0, 0] };
+  await window.mover.hold(window.pane, copies(window, some), null, "Place", async () => null);
 }
 const moment = () => new Promise((done) => setTimeout(done, 1));
 /** Until what was clicked is there, and the next one hangs on the pointer. A second one in the same place isn't put there. */
@@ -92,11 +100,14 @@ async function play(seed) {
   keep();
   while (count < STEPS) {
     const wiring = wiringOf(pane.doc), places = [...wiring.things].flatMap((t) => (isLine(t) ? t.ends : [t.at])), wires = [...pane.doc.pieces.values()].filter((p) => p.kind === "wire");
+    drawer.bus = false;
     const near = ([x, y]) => [x + (roll(25) - 12) * GRID, y + (roll(25) - 12) * GRID], some = (all) => all[roll(all.length)], kind = roll(15);
     window.did = "";
     if (kind < 6 || !wires.length) {
       drawer.bend = some(BENDS);
       if (roll(3) === 0) drawer.switchSide();
+      // They cross wires and meet them, and nothing is connected by that.
+      drawer.bus = roll(4) === 0;
       const from = some(places);
       await drawer.click(pane, pointer(from));
       for (let n = roll(3); n-- && drawer.isDrawing(); ) await drawer.click(pane, pointer(near(from)));
@@ -114,6 +125,7 @@ async function play(seed) {
       await labelling(window, { reach: some(["sheet", "sheet", "all", "above"]), text: some([...names, "D0", "D1", "A/B"]), shape: "" }, roll(2) === 0);
       for (let n = 1 + roll(3); n--; ) await put(window, some(places));
       mover.letGo();
+      if (roll(4) === 0) await takingOut(window, [[], ["D0"], ["D1", "A{slash}B"]][roll(3)]), await put(window, some(places));
     } else if (kind < 10) {
       const wire = some(wires), [start] = wire.items[0].points, corner = cornerAt(wiring, start, 0.1), drag = corner && ((window.selection = []), mover.draggingCorner(pane, pointer(corner), wire));
       if (!drag) continue;
@@ -167,8 +179,49 @@ async function drawAgain(project) {
   return [lines, labels];
 }
 
+/** A project with a connector on each of two sheets, and nothing between them. All that is drawn here is drawn with clicks. */
+function twoSheets(home) {
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, head = (n, symbols = "") => `(kicad_sch (version 20260306) (generator "eeschema") (uuid "${id(n)}") (paper "A4") (lib_symbols ${symbols})`;
+  const pins = Array.from({ length: 8 }, (_, n) => `(pin passive line (at -5.08 ${-2.54 * n} 0) (length 2.54) (name "D${n}" (effects (font (size 1.27 1.27)))) (number "${n + 1}" (effects (font (size 1.27 1.27)))))`).join(" ");
+  const symbol = `(symbol "t:J8" (in_bom yes) (on_board yes) (property "Reference" "J" (at 0 0 0)) (property "Value" "J8" (at 0 0 0)) (symbol "J8_1_1" (rectangle (start -2.54 2.54) (end 2.54 -20.32) (stroke (width 0.254) (type default)) (fill (type background))) ${pins}))`;
+  const files = { "bus.kicad_pro": "{}" };
+  const block = (n, name, x, angle) => `(sheet (at ${x} 50.8) (size 25.4 25.4) (stroke (width 0) (type solid)) (fill (color 0 0 0 0)) (uuid "${id(n)}") (property "Sheetname" "${name}" (at ${x} 50.8 0)) (property "Sheetfile" "${name}.kicad_sch" (at ${x} 76.2 0)) (pin "D[0..7]" bidirectional (at ${angle ? x : x + 25.4} ${angle ? 71.12 : 55.88} ${angle}) (uuid "${id(n + 10)}")) (instances (project "bus" (path "/${id(1)}" (page "${n}")))))`;
+  files["bus.kicad_sch"] = `${head(1)} ${block(2, "left", 50.8, 0)} ${block(3, "right", 127, 180)})`;
+  // On the left sheet the pins are to the left of the part, and on the right one to the right.
+  for (const [n, name, ref, mirror] of [[2, "left", "J1", ""], [3, "right", "J2", "(mirror y)"]])
+    files[`${name}.kicad_sch`] = `${head(n + 20, symbol)} (symbol (lib_id "t:J8") (at 101.6 50.8 0) ${mirror} (unit 1) (in_bom yes) (on_board yes) (uuid "${id(n + 30)}") (property "Reference" "${ref}" (at 101.6 45.72 0)) (property "Value" "J8" (at 101.6 76.2 0)) (instances (project "bus" (path "/${id(1)}/${id(n)}" (reference "${ref}") (unit 1))))))`;
+  mkdirSync(home, { recursive: true });
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(home, file), text);
+}
+async function drawBus() {
+  const folder = join(to, "bus"), home = join(folder, "drawn"), window = windowOn(folder, home, "bus"), { drawer, mover, pane } = window;
+  rmSync(folder, { recursive: true, force: true });
+  twoSheets(home);
+  await window.read();
+  drawer.bus = true;
+  // From the pin of the one sheet to that of the other, with a corner.
+  const pins = [...pane.doc.pieces.values()].filter((p) => p.kind === "sheet").map((p) => p.items.find((i) => i.joint).joint);
+  await drawer.click(pane, pointer(pins[0])), await drawer.click(pane, pointer([101.6, pins[0][1]])), await drawer.click(pane, pointer(pins[1]));
+  assert.equal(drawer.isDrawing(), false, "it ends at the other pin");
+  for (const [sheet, side] of [[1, -1], [2, 1]]) {
+    window.sheet = sheet;
+    await window.read();
+    const x = 101.6 + side * 12.7, names = Array.from({ length: 8 }, (_, n) => `D${n}`);
+    await drawer.click(pane, pointer([x, 40.64])), await drawer.click(pane, pointer([x, 76.2])), await drawer.finish();
+    await labelling(window, { reach: "above", text: "D[0..7]", shape: "bidirectional" }, false);
+    await put(window, [x, 40.64]);
+    mover.letGo();
+    // The ends of the wires come to the pins.
+    await takingOut(window, names);
+    if (side > 0) await mover.mirror(false);
+    await put(window, [x, 48.26]);
+  }
+  writeFileSync(join(home, "connected.json"), JSON.stringify({ did: "Draw a bus between two sheets", sheet: "bus.kicad_sch", nets: true, pins: Array.from({ length: 8 }, (_, n) => [`J1.${n + 1}`, `J2.${n + 1}`]) }));
+}
+
 const [counts, again] = await Promise.all([
   Promise.all((seeds.length ? seeds.map(Number) : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).map(play)),
   Promise.all(["night-light", "test-card"].map(drawAgain)),
+  drawBus(),
 ]), sum = (all) => all.reduce((a, b) => a + b);
-console.log(`${sum(counts)} states of a sheet on which wires were drawn, dragged and deleted and labels placed, and ${sum(again.map((a) => a[0]))} wires and ${sum(again.map((a) => a[1]))} labels of the examples put there again`);
+console.log(`${sum(counts)} states of a sheet on which wires and buses were drawn, dragged and deleted and labels placed, a bus between two sheets, and ${sum(again.map((a) => a[0]))} wires and ${sum(again.map((a) => a[1]))} labels of the examples put there again`);

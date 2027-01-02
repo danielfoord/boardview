@@ -125,8 +125,11 @@ fn text_of(label: &Label, kept: &Kept) -> Result<Text, Refused> {
 
 /// A new one at the corner of the sheet, as KiCad's text. `size` is how high its letters are, in millimetres.
 pub fn new_label(label: &Label, size: f64, id: &str) -> Result<String, Refused> {
+    label_at(label, size, id, [0.0, 0.0])
+}
+pub(crate) fn label_at(label: &Label, size: f64, id: &str, at: [f64; 2]) -> Result<String, Refused> {
     let size = number(size);
-    let kept = Kept { at: ["0".into(), "0".into()], angle: 0, font: format!("(font (size {size} {size}))"), id: id.into(), fields: Vec::new() };
+    let kept = Kept { at: at.map(number), angle: 0, font: format!("(font (size {size} {size}))"), id: id.into(), fields: Vec::new() };
     Ok(text_of(label, &kept)?[..].into())
 }
 

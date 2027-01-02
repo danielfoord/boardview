@@ -1,6 +1,6 @@
 // Which part hangs on the pointer: the one that was chosen, and after each click the next one. Of a part with several
 // units the next one that is free is offered, and another one can be chosen.
-import type { Piece } from "./types.ts";
+import type { Piece, Point } from "./types.ts";
 import { nameOf, offered, type Unit } from "./unplaced.ts";
 
 /** A symbol or a footprint from a library. Without a text there are only the units that are missing. */
@@ -24,6 +24,8 @@ export interface Some {
   choices?: Choices | null;
   /** It turns away from the wire that it is put on. */
   faces?: boolean;
+  /** Where it is held, if that is no matter of what is in it. */
+  grip?: Point;
 }
 export interface Parts {
   /** The units that aren't on a sheet. That changes with each that is placed. */

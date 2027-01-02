@@ -455,3 +455,21 @@ test("what faces nothing hangs as it is", async () => {
   for (const p of free.values()) await click(p);
   assert.deepEqual(new Set(turnsOf(window)), new Set([0]));
 });
+
+test("what comes out of a bus is held where it is on the bus, and goes away from it", async () => {
+  const window = new Window(), mover = new Mover<string, View>(window), line = (id: string, kind: string, ...points: Point[]): Piece => ({ id, kind, locked: false, items: [{ layer: kind === "bus" ? "Buses" : "Wires", x: 0, y: 0, points }] });
+  const buses = [line("down", "bus", [254, 25.4], [254, 76.2]), line("across", "bus", [279.4, 50.8], [330.2, 50.8])];
+  window.pane.doc = { ...sheet, pieces: new Map([...sheet.pieces, ...buses.map((b): [string, Piece] => [b.id, b])]) };
+  const all = [{ ...label, id: "name", at: [2.54, 2.54] as Point, angle: 0, items: label.items.map((i) => ({ ...i, x: 2.54, y: 2.54, joint: undefined })) }, line("entry", "bus_entry", [0, 0], [2.54, 2.54]), line("wire", "wire", [2.54, 2.54], [7.62, 2.54])];
+  const copy = (): Copy => ({ ...window.copy(label, undefined, { faces: true, grip: [0, 0], name: "1 net, D0" }) }), one = copy();
+  one.doc = { ...one.doc, pieces: new Map(all.map((p) => [p.id, p])) };
+  window.texts.set(one.text, one.doc);
+  const wiresAt = async (p: Point) => {
+    await mover.hold(window.pane, [one], null, "Place", async () => null);
+    mover.putDown(window.pane, at(...p)), await soon();
+    return window.added().filter((a) => a.kind === "wire").at(-1)!.items[0]!.points!.map((q) => q.map(plain));
+  };
+  assert.deepEqual(await wiresAt([254, 50.8]), [[256.54, 53.34], [261.62, 53.34]], "to the right of one that goes down");
+  assert.deepEqual(await wiresAt([304.8, 50.8]), [[307.34, 48.26], [307.34, 43.18]], "and up from one that goes across");
+  assert.equal(window.did[0]!.name, "Place 1 net, D0");
+});

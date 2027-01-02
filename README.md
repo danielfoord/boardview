@@ -85,6 +85,7 @@ turn, `F` to flip, `X` and `Y` to mirror on a sheet, `G` to move with the wires 
 | Change the value | `V` | `V` on a sheet |
 | Change the reference, the footprint | | `U`, `F` on a sheet |
 | Label for the whole project | `⇧L` | `⌘L` |
+| Draw buses | `⇧W` | `B` on a sheet |
 | Duplicate as an array | | `⌘T` |
 
 **Commands and Shortcuts** (`⇧⌘P`, or the keyboard in the toolbar) lists everything that BoardView can do. Type to find something,
@@ -177,7 +178,26 @@ the selected parts at once. A pin that gets a wire loses its mark.
 
 **Edit ▸ Rename the Net…**, also in the details of a wire, a label or a net, gives a net another name everywhere: its labels, supplies
 and pins of sheets, on the board and in the net classes. It lists what changes before you do it. No pin gets on another net: if one
-would, such as with a name that is taken, it says so and changes nothing. A net that is part of a bus can't be renamed yet.
+would, such as with a name that is taken, it says so and changes nothing. A net that is in a bus gets the name there too, and a bus
+with all of its nets. Where the name of the bus leaves no room for that, as `D[0..7]` does for one net of eight, it says which to change.
+
+### Draw buses
+
+`⇧W`, or the bus in the toolbar, draws buses the way wires are drawn. A bus has the nets in it that its name says. Put a label on it,
+on both sheets with **Sheet above** if it goes to another one:
+
+| | |
+| --- | --- |
+| `D[0..7]` | Eight nets, `D0` to `D7`. |
+| `USB{DP DM}` | `USB.DP` and `USB.DM`. Without `USB` they are `DP` and `DM`. |
+| `SENSOR{I2C}` | The nets of the group `I2C`. |
+
+- Click a bus to see its nets in the details, each with the pins that it goes to.
+- `C`, or **Take Nets out…** in the details, takes nets out of the selected bus: those that you tick hang on the pointer, each with an
+  entry, a wire and a label. Hold them on the bus and click. `X` has them on its other side.
+- `Z` places entries by themselves.
+- A wire that only ends on a bus isn't connected to it. It takes an entry, and a label with the name of a net in the bus.
+- **Edit ▸ Names for Groups of Nets…** has the groups of the project.
 
 ### Copy and paste
 
@@ -291,7 +311,7 @@ board at once. **Add a Field…** gives a part a new one.
   get their new name on the board when you update it from the schematic in KiCad.
 - `⌘E` changes [what its symbol looks like](#make-and-change-symbols), or on the board [its footprint](#make-and-change-footprints).
 - Another footprint that you type is only set in the schematic. [Swap it](#update-parts-and-swap-them) on the board to change both.
-- No buses, tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
+- No tracks or shapes can be drawn yet, and no sheet on another one: [the plan](https://github.com/danielfoord/boardview/issues/23) has what comes next.
 
 **Parts** (`⌘4`) has all parts in a table, with a column for each field. To fill in many at once, select cells with a drag or with
 `⇧`, type, and press `Enter`. `⌘` adds one or takes it out. Click a name of a column to sort by it, and type into **Filter** to only
@@ -350,7 +370,7 @@ file, and what it names but isn't there is said. macOS only, and only once the a
 
 ## What isn't there
 
-- Drawing buses, routing, rule checks and 3D. KiCad does those.
+- Routing, rule checks and 3D. KiCad does those.
 - MCP.
 - Pictures other than PNG, JPEG and GIF, and very large ones. It says so where there is one.
 - Barcodes on a board. They stay in the file, and move with the part that they are in.

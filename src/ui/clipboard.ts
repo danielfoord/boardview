@@ -55,11 +55,11 @@ let now: Pasting | null = null;
 export const usesOf = (tab: Tab, doc: Doc): string[] => (doc.schematic ? [doc, ...tab.project!.sheets.filter((s) => s.file === doc.file && s !== doc)].map((s) => s.path) : []);
 
 /** Has the app give it new ids and references, each of several copies its own. */
-async function ready({ tab, doc, text, name, faces, keep, steps }: Omit<Pasting, "pane">): Promise<Copy[]> {
+async function ready({ tab, doc, text, name, faces, grip, keep, steps }: Omit<Pasting, "pane">): Promise<Copy[]> {
   const all = await invoke<string[]>("prepare_paste", { project: tab.path, file: doc.file, text, sheets: usesOf(tab, doc), keep, times: steps.length });
   return all.map((text, n) => {
     const own = readPasted(text, doc, tab.project!), [part, ...more] = own.parts;
-    return { text, doc: own, steps: steps[n]!, name: name ?? (part && !more.length && own.pieces.size === 1 ? partName(part) : undefined), ...(faces && { faces }) };
+    return { text, doc: own, steps: steps[n]!, name: name ?? (part && !more.length && own.pieces.size === 1 ? partName(part) : undefined), ...(faces && { faces }), ...(grip && { grip }) };
   });
 }
 

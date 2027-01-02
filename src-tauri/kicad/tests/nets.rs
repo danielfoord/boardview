@@ -2,7 +2,8 @@
 //! compares the nets of whole projects.
 
 mod drawing;
-use drawing::{Draw, ROOT, all_nets, on_one, pins, project};
+use drawing::{Draw, ROOT, all_nets, on_one, path, pins, project};
+use kicad::{Says, wired};
 
 const LEFT: &str = "/00000000-0000-4000-8000-000000000000/aaaaaaaa-0000-4000-8000-000000000000";
 const RIGHT: &str = "/00000000-0000-4000-8000-000000000000/bbbbbbbb-0000-4000-8000-000000000000";
@@ -22,6 +23,42 @@ fn only_ends_a_dot_and_a_label_join_wires() {
     // On top of each other, with other ends.
     assert_eq!(on_one(wire().wire([10., 0.], [30., 0.]).pin("P2", [30., 0.])), "unconnected-(P1-Pad1): P1, unconnected-(P2-Pad1): P2");
     assert_eq!(on_one(Draw::first().pin("P1", [0., 0.]).pin("P2", [0., 0.])), "Net-(P1-Pad1): P1 P2");
+}
+
+/// KiCad's check says that it is an error, but it has nets for it.
+#[test]
+fn a_pin_a_dot_and_a_label_join_a_wire_with_a_bus() {
+    const APART: &str = "unconnected-(P1-Pad1): P1, unconnected-(P2-Pad1): P2";
+    const ONE: &str = "Net-(P1-Pad1): P1 P2";
+    let pins = || Draw::first().pin("P1", [0., 0.]).pin("P2", [40., 0.]);
+    let meet = || pins().wire([0., 0.], [10., 0.]).bus([10., 0.], [40., 0.]);
+    assert_eq!(on_one(meet()), APART);
+    assert_eq!(on_one(meet().dot([10., 0.])), ONE);
+    assert_eq!(on_one(meet().pin("P3", [10., 0.])), "Net-(P1-Pad1): P1 P2 P3");
+    assert_eq!(on_one(meet().label("A", [10., 0.])), "/A: P1 P2");
+    assert_eq!(on_one(pins().bus([0., 0.], [40., 0.])), ONE);
+    assert_eq!(on_one(pins().bus([-9., 0.], [40., 0.])), APART, "the pin isn't at an end of the bus");
+    assert_eq!(on_one(pins().bus([-9., 0.], [40., 0.]).dot([0., 0.])), ONE);
+    let across = || Draw::first().pin("P1", [20., 9.]).pin("P2", [40., 0.]).wire([20., 9.], [20., -9.]).bus([0., 0.], [40., 0.]);
+    assert_eq!(on_one(across()), APART);
+    assert_eq!(on_one(across().label("A", [20., 0.])), "/A: P1 P2");
+    // The bus's own name counts there too.
+    assert_eq!(on_one(pins().bus([0., 0.], [40., 0.]).label("D[0..1]", [20., 0.])), "/D[0..1]: P1 P2");
+    let two = || Draw::first().pin("P1", [0., 0.]).bus([0., 0.], [9., 0.]).label("D[0..1]", [5., 0.]).pin("P2", [0., 9.]);
+    assert_eq!(on_one(two().bus([0., 9.], [9., 9.]).label("D[0..1]", [5., 9.])), "/D[0..1]: P1 P2");
+    assert_eq!(on_one(two().label("D1", [0., 9.])), "/D1: P2, /D[0..1]: P1");
+}
+
+#[test]
+fn an_entry_joins_its_ends_if_neither_is_on_a_bus() {
+    let all = || Draw::first().entry([0., 0.]).wire([-9., 0.], [0., 0.]).pin("P1", [-9., 0.]).wire([2.54, 2.54], [9., 2.54]).pin("P2", [9., 2.54]);
+    assert_eq!(on_one(all()), "Net-(P1-Pad1): P1 P2");
+    for bus in [[[0., -9.], [0., 9.]], [[0., 0.], [0., 9.]], [[2.54, 0.], [2.54, 9.]]] {
+        assert_eq!(on_one(all().bus(bus[0], bus[1])), "unconnected-(P1-Pad1): P1, unconnected-(P2-Pad1): P2", "{bus:?}");
+    }
+    let through = || Draw::first().entry([0., 0.]).wire([-9., 0.], [9., 0.]).pin("P1", [-9., 0.]).pin("P2", [2.54, 2.54]);
+    assert_eq!(on_one(through()), "unconnected-(P1-Pad1): P1, unconnected-(P2-Pad1): P2");
+    assert_eq!(on_one(through().dot([0., 0.])), "Net-(P1-Pad1): P1 P2");
 }
 
 #[test]
@@ -176,4 +213,34 @@ fn with_several_first_sheets_each_has_its_name_before_its_nets() {
     let (one, two) = (top("lamp.kicad_sch", "Main", ROOT), top("other.kicad_sch", "Motor", OTHER));
     assert_eq!(named(&settings(&[one.clone(), two])), "/Main/A: P1, /Motor/A: P2");
     assert_eq!(named(&settings(&[one])), "/A: P1");
+}
+
+#[test]
+fn a_bus_has_its_members_with_the_net_of_each() {
+    let inside = Draw::used(&[LEFT]).bus([0., 0.], [0., 50.]).above("D[0..2]", [0., 0.]).pin("P1", [20., 0.]).label("D1", [20., 0.]);
+    let top = Draw::first().sheet(A, "Left", "left.kicad_sch", [50., 0.], &["D[0..2]"]).bus([50., 0.], [30., 0.]).bus([30., 0.], [30., 9.]).label("A[8..10]", [30., 0.]);
+    let top = top.pin("P2", [99., 0.]).label("A9", [99., 0.]).bus([0., 90.], [9., 90.]);
+    let all = project("{}", &[("lamp.kicad_sch", top), ("left.kicad_sch", inside)]);
+    let (nets, buses) = wired(&path("lamp.kicad_pro"), all.files());
+    let said: Vec<_> = buses
+        .iter()
+        .map(|b| {
+            let members: Vec<_> = b.members.iter().map(|m| format!("{}={}", m.name, m.net.map_or("", |n| &*nets[n].name))).collect();
+            (b.place.as_str(), b.said.iter().map(|s| (s.kind, s.text.as_str())).collect::<Vec<_>>(), b.lines.len(), members.join(" "))
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (ROOT, vec![(Says::Label, "A[8..10]"), (Says::SheetPin, "D[0..2]")], 2, "A8=/A8 A9=/A9 A10=/A10".into()),
+            (ROOT, vec![], 1, String::new()),
+            (LEFT, vec![(Says::Above, "D[0..2]")], 1, "D0=/A8 D1=/A9 D2=/A10".into()),
+        ]
+    );
+    let used = &nets[buses[0].members[1].net.unwrap()];
+    assert_eq!(used.pins.iter().map(|(r, _)| r.as_str()).collect::<Vec<_>>(), ["P1", "P2"]);
+    // Without a label it is called as the pin of the sheet, and what has no net goes nowhere.
+    let top = Draw::first().sheet(A, "Left", "left.kicad_sch", [50., 0.], &["{X Y}"]).bus([50., 0.], [30., 0.]);
+    let (_, buses) = wired(&path("lamp.kicad_pro"), project("{}", &[("lamp.kicad_sch", top)]).files());
+    assert_eq!(buses[0].members.iter().map(|m| (m.name.as_str(), m.net)).collect::<Vec<_>>(), [("X", None), ("Y", None)]);
 }

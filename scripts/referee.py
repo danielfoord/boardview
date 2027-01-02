@@ -434,7 +434,7 @@ def judge_anew(program, cli, project):
         return f"{len(parts)} parts on {len(before)} sheet{'s' * (len(before) != 1)} made again from nothing have the same {len(nets)} nets"
 
 
-def judge_wires(cli, folder):
+def judge_wires(program, cli, folder):
     """Wires that scripts/wires.mjs drew, dragged and deleted, and labels that it placed. After each step KiCad has the same
     pins connected as the page, and an example with all of its wires and labels put there again has the nets that it had."""
     states = sorted(p.parent for p in Path(folder).rglob("connected.json"))
@@ -451,6 +451,9 @@ def judge_wires(cli, folder):
         ours, kicads = ({tuple(sorted(pins)) for pins in all} for all in (said["pins"], [[f"{ref}.{pin}" for ref, pin in net] for net in nets.values()]))
         if ours != kicads:
             return f"{state.parent.name}/{state.name}, {said['did']}: the page has {sorted(ours - kicads)} connected, and KiCad {sorted(kicads - ours)}"
+        # What KiCad's demos for a pull request don't have: a bus. Its nets and their names.
+        if "nets" in said:
+            judge_nets(program, cli, (state / said["sheet"]).with_suffix(".kicad_pro"))
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         wrong = [w for w in pool.map(judge, states) if w]
@@ -521,7 +524,7 @@ def judge_nets(program, cli, project):
         run(cli, "sch", "upgrade", "--force", sheet)
         compare(f"{sheet.name} with other labels", ours, read(sheet))
         same("with other labels", does("--nets", settings), kicads())
-        return f"{len(was)} nets are KiCad's, {len(said['names'])} got other names, {changed} labels are of another kind and {new} new" + "".join(f"; {n} not: {why}" for why, n in others.most_common(3))
+        return f"{len(was)} nets are KiCad's, {said['count'][0]} got other names, {said['count'][1]} buses too, {changed} labels are of another kind and {new} new" + "".join(f"; {n} not: {why}" for why, n in others.most_common(3))
 
 
 # What is in title blocks and on papers, with what has to be written in a special way.
@@ -1117,7 +1120,7 @@ def main(program, cli, *folders):
         return
     if folders[0] == "--wires":
         try:
-            print("ok   ", judge_wires(cli, folders[1]))
+            print("ok   ", judge_wires(program, cli, folders[1]))
         except Fault as fault:
             print("WRONG", fault)
             sys.exit(1)

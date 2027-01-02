@@ -167,10 +167,132 @@ fn what_cannot_be_a_name_is_refused() {
 }
 
 #[test]
-fn a_member_of_a_bus_is_refused() {
+fn one_member_of_a_row_cant_have_a_name_of_its_own() {
     let mut all = one(Draw::first().bus(O, [0., 50.]).label("D[0..3]", O).pin("P1", [20., 0.]).label("D1", [20., 0.]).pin("P2", [20., 9.]).label("X", [20., 9.]));
-    assert_eq!(why(&mut all, "/D1", "E"), "D1 is in the bus D[0..3] on lamp.kicad_sch.");
+    assert_eq!(why(&mut all, "/D1", "E"), "D1 is in the bus D[0..3] on lamp.kicad_sch. Change the name of that.");
     assert_eq!(why(&mut all, "/X", "D2"), "D2 is in the bus D[0..3] on lamp.kicad_sch.");
+    assert_eq!(why(&mut all, "/X", "D[4..5]"), "D[4..5] is the name of a bus.");
+}
+
+/// A bus from the first sheet to one on it, with pins at `D0` and `D9` on the first and `D0` on the other.
+fn bus(inside: &str, outside: Option<&str>, first: &str) -> Project {
+    let left = Draw::used(&[LEFT]).bus(O, [0., 50.]).above(inside, O).pin("P1", [20., 0.]).label(first, [20., 0.]);
+    let top = Draw::first().sheet(A, "Left", "left.kicad_sch", [50., 0.], &[inside]).bus([50., 0.], [30., 0.]);
+    let top = outside.into_iter().fold(top, |d, text| d.label(text, [30., 0.]));
+    project("{}", &[("lamp.kicad_sch", top.pin("P2", [99., 0.]).label(first, [99., 0.])), ("left.kicad_sch", left)])
+}
+fn texts(all: &Project, file: &str) -> Vec<String> {
+    let text = all.file(&path(file)).unwrap().to_string();
+    text.split("label \"").skip(1).map(|t| t.split('"').next().unwrap().to_string()).collect()
+}
+fn of(all: &mut Project, net: &str, text: &str, to: &str) -> Result<Renamed, String> {
+    at(&path("lamp.kicad_pro"), all, net, Some(text), to)
+}
+
+#[test]
+fn a_bus_gets_another_name_with_all_its_members() {
+    for outside in [Some("D[0..3]"), None] {
+        let mut all = bus("D[0..3]", outside, "D0");
+        assert_eq!(pins(&all).into_values().collect::<Vec<_>>(), ["P1 P2"]);
+        let done = of(&mut all, if outside.is_some() { "/D0" } else { "/Left/D0" }, "D[0..3]", "DATA[0..3]").unwrap();
+        assert!(done.is_bus);
+        let on = if outside.is_some() { "/" } else { "/Left/" };
+        // Also those that nothing is on yet.
+        let nets: BTreeMap<_, _> = (0..4).map(|n| (format!("{on}D{n}"), format!("{on}DATA{n}"))).collect();
+        assert_eq!((done.nets.len(), done.nets.into_iter().collect::<BTreeMap<_, _>>()), (4, nets));
+        assert_eq!(pins(&all), BTreeMap::from([(if outside.is_some() { "/DATA0" } else { "/Left/DATA0" }.into(), "P1 P2".into())]));
+        assert_eq!(texts(&all, "left.kicad_sch"), ["DATA[0..3]", "DATA0"]);
+        assert!(all.file(&path("lamp.kicad_sch")).unwrap().to_string().contains("(pin \"DATA[0..3]\""));
+        // A label and a pin on each sheet for the net, and for the bus those on both and the pin between them.
+        let mut said: Vec<_> = done.changes.iter().map(|c| (c.text.as_str(), c.kind)).collect();
+        said.sort();
+        let bus = [("D[0..3]", Says::SheetPin), ("D[0..3]", Says::Above), ("D[0..3]", Says::Label)];
+        assert_eq!(said, [&[("D0", Says::Label); 2], &bus[..if outside.is_some() { 3 } else { 2 }]].concat());
+    }
+}
+
+#[test]
+fn a_bus_that_nothing_is_on_yet_gets_another_name() {
+    let mut all = one(Draw::first().bus(O, [0., 50.]).label("D[0..1]", O));
+    let done = of(&mut all, "/D0", "D[0..1]", "E[0..1]").unwrap();
+    assert_eq!((&*done.was, &*done.now, done.nets), ("/D0", "/E0", vec![("/D0".into(), "/E0".into()), ("/D1".into(), "/E1".into())]));
+}
+
+#[test]
+fn a_bus_that_is_called_otherwise_on_the_next_sheet_keeps_that_name() {
+    let mut all = bus("D[0..3]", Some("A[8..11]"), "A8");
+    assert!(pins(&all).contains_key("/A8"));
+    let done = of(&mut all, "/A8", "A[8..11]", "B[0..3]").unwrap();
+    assert_eq!(done.now, "/B0");
+    assert_eq!((texts(&all, "lamp.kicad_sch"), texts(&all, "left.kicad_sch")), (vec!["B[0..3]".into(), "B0".into()], vec!["D[0..3]".into(), "A8".into()]));
+}
+
+#[test]
+fn other_buses_with_the_same_members_get_the_name_too() {
+    let sheet = || Draw::first().bus(O, [0., 50.]).label("D[0..3]", O).bus([9., 0.], [9., 50.]).label("D[1..0]", [9., 0.]).pin("P1", [20., 0.]).label("D1", [20., 0.]);
+    let mut all = one(sheet());
+    assert!(of(&mut all, "/D1", "D[0..3]", "E[0..3]").is_ok());
+    assert_eq!(texts(&all, "lamp.kicad_sch"), ["E[0..3]", "E[1..0]", "E1"]);
+    let mut all = one(sheet());
+    let why = of(&mut all, "/D1", "D[1..0]", "E[0..1]").unwrap_err();
+    assert_eq!(why, "D0 is in the bus D[0..3] on lamp.kicad_sch. Change the name of that.");
+    for (to, said) in [("E", "E isn't the name of a bus."), ("E[0..4]", "D[0..3] has 4 members, and E[0..4] has 5."), (" ", "A net has to have a name.")] {
+        assert_eq!(of(&mut all, "/D1", "D[0..3]", to).unwrap_err(), said);
+    }
+}
+
+#[test]
+fn a_member_with_a_name_is_changed_in_the_bus_as_well() {
+    let mut all = bus("{SDA SCL}", Some("{SDA SCL}"), "SDA");
+    let done = rename(&mut all, "/SDA", "DATA").unwrap();
+    assert_eq!((&*done.now, done.is_bus), ("/DATA", false));
+    assert_eq!(pins(&all), BTreeMap::from([("/DATA".into(), "P1 P2".into())]));
+    assert_eq!((texts(&all, "lamp.kicad_sch"), texts(&all, "left.kicad_sch")), (vec!["{DATA SCL}".into(), "DATA".into()], vec!["{DATA SCL}".to_string(), "DATA".into()]));
+    // In another order they are the same ones, and with a name before them too.
+    assert_eq!(of(&mut all, "/DATA", "{DATA SCL}", "I2C{SCL DATA}").unwrap().now, "/I2C.DATA");
+    assert_eq!(names(&all), ["/I2C.DATA"]);
+}
+
+#[test]
+fn a_group_gets_another_name() {
+    let sheet = Draw::first().bus(O, [0., 50.]).label("USB{DP DM}", O).pin("P1", [20., 0.]).label("USB.DP", [20., 0.]).pin("P2", [20., 9.]).label("USB.DM", [20., 9.]);
+    let mut all = one(sheet);
+    let done = of(&mut all, "/USB.DP", "USB{DP DM}", "HOST{DM DP}").unwrap();
+    assert_eq!(pins(&all), BTreeMap::from([("/HOST.DP".into(), "P1".into()), ("/HOST.DM".into(), "P2".into())]));
+    assert_eq!(done.nets.len(), 2);
+}
+
+#[test]
+fn what_goes_through_a_bus_by_its_name_stays_together() {
+    // On the first sheet it is USB.DP, and DP on the other.
+    let left = Draw::used(&[LEFT]).bus(O, [0., 50.]).above("{DP DM}", O).pin("P1", [20., 0.]).label("DP", [20., 0.]);
+    let top = Draw::first().sheet(A, "Left", "left.kicad_sch", [50., 0.], &["{DP DM}"]).bus([50., 0.], [30., 0.]).label("USB{DP DM}", [30., 0.]);
+    let mut all = project("{}", &[("lamp.kicad_sch", top.pin("P2", [99., 0.]).label("USB.DP", [99., 0.])), ("left.kicad_sch", left)]);
+    assert_eq!(pins(&all), BTreeMap::from([("/USB.DP".into(), "P1 P2".into())]));
+    assert_eq!(why(&mut all, "/USB.DP", "USB.X"), "The bus goes on as {DP DM} on lamp.kicad_sch, by the names of its members, so that DP has to stay.");
+    assert!(of(&mut all, "/USB.DP", "USB{DP DM}", "HOST{DP DM}").is_ok());
+    assert_eq!(pins(&all), BTreeMap::from([("/HOST.DP".into(), "P1 P2".into())]));
+}
+
+#[test]
+fn a_group_with_a_name_keeps_its_members() {
+    let settings = r#"{"schematic": {"bus_aliases": {"I2C": ["SDA", "SCL"]}}}"#;
+    let sheet = Draw::first().bus(O, [0., 50.]).label("M{I2C}", O).pin("P1", [20., 0.]).label("M.SDA", [20., 0.]);
+    let mut all = project(settings, &[("lamp.kicad_sch", sheet)]);
+    assert_eq!(why(&mut all, "/M.SDA", "M.DATA"), "M.SDA is in the bus M{I2C} on lamp.kicad_sch, by the group I2C. Change it there.");
+    assert!(of(&mut all, "/M.SDA", "M{I2C}", "N{I2C}").is_ok());
+    assert_eq!(names(&all), ["/N.SDA"]);
+}
+
+#[test]
+fn a_net_that_only_a_bus_names_has_that_name() {
+    // The label is for the sheet above, and a bus comes before that.
+    let left = Draw::used(&[LEFT]).bus(O, [0., 50.]).above("{X Y}", O).pin("P1", [20., 0.]).label("X", [20., 0.]);
+    let top = Draw::first().sheet(A, "Left", "left.kicad_sch", [50., 0.], &["{X Y}"]).bus([50., 0.], [30., 0.]).label("{X Y}", [30., 0.]);
+    let mut all = project("{}", &[("lamp.kicad_sch", top), ("left.kicad_sch", left)]);
+    assert_eq!(names(&all), ["/X"]);
+    assert_eq!(rename(&mut all, "/X", "Z").unwrap().now, "/Z");
+    assert_eq!(names(&all), ["/Z"]);
 }
 
 const BOARD: &str = r#"(kicad_pcb (version 20260206) (generator "pcbnew") (layers (0 "F.Cu" signal))

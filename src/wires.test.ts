@@ -11,12 +11,16 @@ import { arrives, BENDS, clash, crossAt, crossesFor, drawn, freeSide, groupsByNa
 const { sheets } = await openProject(fileURLToPath(new URL("../examples/night-light/night-light.kicad_pro", import.meta.url)), (p) => readFile(p));
 
 const piece = (id: string, kind: string, more: Partial<Piece> = {}): Piece => ({ id, kind, locked: false, items: [], ...more });
-/** A sheet, as `wire 0,0 10,0`, `pin 5,0`, `label 5,0 VIN`, `dot 5,0`, `cross 5,0`. */
+/** A sheet, as `wire 0,0 10,0`, `pin 5,0`, `label 5,0 VIN`, `entry 5,0`, `dot 5,0`, `cross 5,0`. */
 function sheet(...all: string[]): Wiring {
   const wiring = new Wiring();
   for (const [n, said] of all.entries()) {
     const [kind, ...rest] = said.split(" "), [a, b] = rest.map((p) => p.split(",").map(Number) as unknown as Point);
     if (kind === "wire" || kind === "bus") wiring.add({ from: piece(said, kind), bus: kind === "bus", ends: [a!, b!] });
+    else if (kind === "entry") {
+      const from = piece(said, "bus_entry");
+      for (const by of [0, 2]) wiring.add({ from, at: [a![0] + by, a![1] + by], kind: "pin" });
+    }
     else if (kind === "label") wiring.add({ from: piece(said, "label", { items: [{ str: rest[1] } as never] }), at: a!, kind: "label" });
     else if (kind === "supply") wiring.add({ from: piece(said, "symbol", { items: [{ net: rest[1] } as never] }), at: a!, kind: "pin" });
     else wiring.add({ from: piece(`${said} ${n}`, { pin: "symbol", dot: "junction", cross: "no_connect" }[kind!]!), at: a!, kind: ({ pin: "pin", dot: "junction", cross: "cross" } as const)[kind as "pin"] } satisfies Spot);
@@ -41,6 +45,12 @@ test("a wire turns at right angles, by half of one, or goes straight", () => {
 test("a wire that only crosses another one isn't connected, and has no dot", () => {
   const d = draw(sheet("wire 0,0 10,0"), [5, -5], [5, 5]);
   assert.deepEqual([d.lines, d.dots, isJoined(d.after, [5, -5], [0, 0])], [["5,-5 5,5"], [], false]);
+});
+
+test("an entry connects what is at its ends, but not with a bus", () => {
+  const all = ["entry 0,0", "wire -9,0 0,0", "wire 2,2 9,2"];
+  assert.ok(isJoined(sheet(...all), [-9, 0], [9, 2]));
+  for (const bus of ["bus 0,-9 0,9", "bus 2,2 2,9"]) assert.ok(!isJoined(sheet(...all, bus), [-9, 0], [9, 2]), bus);
 });
 
 test("where three ends meet there is a dot, and where two meet there is none", () => {

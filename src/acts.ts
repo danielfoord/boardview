@@ -19,6 +19,8 @@ const id = () => `(uuid "${crypto.randomUUID()}")`;
 const at = (p: Point) => p.map(tidy).join(" ");
 
 export const wire = ([a, b]: readonly [Point, Point], bus: boolean) => `(${bus ? "bus" : "wire"} (pts (xy ${at(a)}) (xy ${at(b)})) (stroke (width 0) (type default)) ${id()})`;
+/** From a bus to a wire, always as large as KiCad's. */
+export const entry = (p: Point, size: Point = [2.54, 2.54]) => `(bus_entry (at ${at(p)}) (size ${at(size)}) (stroke (width 0) (type default)) ${id()})`;
 export const junction = (p: Point) => `(junction (at ${at(p)}) (diameter 0) (color 0 0 0 0) ${id()})`;
 
 export const cross = (p: Point) => `(no_connect (at ${at(p)}) ${id()})`;

@@ -1,6 +1,7 @@
 // Asks what a label is to be, and has it hang on the pointer. What there is to choose is in ../labels.ts.
 
 import { invoke } from "@tauri-apps/api/core";
+import { counted, looksLikeBus } from "../buses.ts";
 import { doubt, Labels, type Names, offers, raised, type Reach, REACHES, shapeFor, SHAPES } from "../labels.ts";
 import { dialogOpen } from "./ask.ts";
 import { paste } from "./clipboard.ts";
@@ -37,11 +38,20 @@ export async function openLabel(reach: Reach): Promise<void> {
   const counts = Object.assign(el("input", { type: "checkbox" }) as HTMLInputElement, { checked: last.counts }), next = el("span");
   const kinds = REACHES.map(([value, label, about]) => radio("reach", value, label, about)), shapes = [el("span", {}, "Shape"), shape], goesUp = el("label", { class: "check" }, counts, next);
   const list = offered(name, (typed) => offers(names, reach, doc.path, typed), "Names that there are");
+  let turn = 0;
+  /** What would be in it, if that is the name of a bus. */
+  const sayBus = async () => {
+    const mine = ++turn, typed = name.value;
+    if (reach === "class" || !looksLikeBus(typed)) return;
+    const members = await invoke<string[]>("members_of", { project: tab.path, name: typed }).catch(() => []);
+    if (mine === turn && members.length) mind.textContent = `The name of a bus with ${counted(members)}. Put it on a bus. ${mind.textContent}`;
+  };
   const say = () => {
     const up = reach === "class" ? null : raised(name.value.trim());
     goesUp.style.visibility = up ? "" : "hidden";
     next.textContent = `The next one is ${up ?? ""}`;
     mind.textContent = doubt(names, { reach, text: name.value }, doc.path);
+    void sayBus();
     why.textContent = "";
   };
   const show = () => {
