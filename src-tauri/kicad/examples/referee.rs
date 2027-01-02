@@ -16,6 +16,8 @@
 //! `referee --anew <a.kicad_pro> <folder>` makes that project in another folder from nothing: its parts are placed one by one, from
 //! their libraries.
 //!
+//! `referee --nets <a.kicad_pro>` says which pins of that project are connected, by the names of the nets.
+//!
 //! `referee --update <job.json>` compares the parts in files with libraries, and brings them up to date with others.
 
 use kicad::{
@@ -135,6 +137,15 @@ fn again(project: &mut Project, path: &Path, name: &str, clipboard: &Path) {
     let to = Target { file: path, project: name, sheets: &sheets, keep };
     let text = prepare(project, &text, &to, 1, &mut new_id).unwrap_or_else(|e| panic!("{e}")).remove(0);
     project.change("paste", |w| act(w, path, &[Act::Paste { text, steps: vec![] }])).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A label as it is to be pasted on a sheet, as the app has it hang on the pointer.
+fn label(folder: &str, label: &str, id: &str) -> String {
+    let mut project = Project::default();
+    walk(Path::new(folder), &mut project);
+    let file = project.files().map(|(p, _)| p.to_path_buf()).find(|p| p.extension().is_some_and(|e| e == "kicad_sch")).unwrap();
+    let text = kicad::new_label(&serde_json::from_str(label).unwrap(), 1.27, id).unwrap();
+    prepare(&project, &text, &Target { file: &file, project: "", sheets: &[], keep: false }, 1, &mut || id.to_string()).unwrap_or_else(|e| panic!("{e}")).remove(0)
 }
 
 /// Places parts of libraries as the app does. Each one by itself first, and then all at once: it gets slow with so many.
@@ -627,7 +638,17 @@ fn anew(from: &Path, folder: &Path) {
                 project.change("reference", |w| set_reference(w, from, to, None)).unwrap_or_else(|e| panic!("{from} to {to}: {e}"));
             }
         }
-        let rest = ["wire", "bus", "bus_entry", "junction", "no_connect", "label", "global_label", "hierarchical_label", "netclass_flag"];
+        let file = old.file(path).unwrap();
+        for piece in ["label", "global_label", "hierarchical_label", "netclass_flag"].iter().flat_map(|kind| pieces(&old, path, kind)) {
+            let list = parse(&piece).unwrap();
+            let id = value(&list, "uuid").unwrap();
+            let text = kicad::new_label(&kicad::label_of(file, &id).unwrap(), 1.27, &id).unwrap();
+            let before: Vec<Text> = pieces(&project, &to, list.name());
+            put(&mut project, &to, &text, steps_to(&list));
+            let new = pieces(&project, &to, list.name()).into_iter().find(|p| !before.contains(p)).unwrap();
+            assert_eq!(new[parse(&new).unwrap().get("at").unwrap().at.clone()], piece[list.get("at").unwrap().at.clone()], "{id} is somewhere else");
+        }
+        let rest = ["wire", "bus", "bus_entry", "junction", "no_connect"];
         let rest: Vec<String> = rest.iter().flat_map(|kind| pieces(&old, path, kind)).map(|p| p.to_string()).collect();
         if !rest.is_empty() {
             project.change("the rest", |w| act(w, &to, &[Act::Add { pieces: rest }])).unwrap();
@@ -639,6 +660,94 @@ fn anew(from: &Path, folder: &Path) {
     }
 }
 
+/// All sheets in the folder of a project, and its settings. Older ones too.
+fn to_look(settings: &Path, files: &mut Vec<(PathBuf, File)>, folder: &Path) {
+    for path in std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+        if path.is_dir() {
+            to_look(settings, files, &path);
+        } else if let Some(kind) = Kind::at(&path).filter(|k| *k == Kind::Sheet || path == settings) {
+            files.push((path.clone(), File::read(kind, std::fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()))));
+        }
+    }
+}
+
+fn say_nets(settings: &Path) {
+    let mut files = Vec::new();
+    to_look(settings, &mut files, settings.parent().unwrap());
+    let all = kicad::nets(settings, files.iter().map(|(p, f)| (&**p, f)));
+    println!("{}", serde_json::json!(all.iter().filter(|n| !n.pins.is_empty()).map(|n| serde_json::json!([n.name, n.pins])).collect::<Vec<_>>()));
+}
+
+/// Gives up to `most` of the nets other names, one after the other, and writes the files. It says which, and which not and why.
+fn rename(settings: &Path, most: usize) {
+    let (mut files, mut project) = (Vec::new(), Project::default());
+    to_look(settings, &mut files, settings.parent().unwrap());
+    files.extend(Some(settings.with_extension("kicad_pcb")).filter(|p| p.exists()).map(|p| (p.clone(), File::read(Kind::Board, std::fs::read_to_string(&p).unwrap()).unwrap())));
+    let was: HashMap<PathBuf, String> = files.iter().map(|(p, f)| (p.clone(), f.to_string())).collect();
+    files.into_iter().for_each(|(p, f)| project.open(&p, f));
+    let named: Vec<String> = kicad::nets(settings, project.files()).into_iter().filter(|n| !n.said.is_empty()).map(|n| n.name).collect();
+    let (mut names, mut not) = (Vec::new(), Vec::new());
+    for (n, name) in named.iter().step_by(named.len().div_ceil(most).max(1)).enumerate() {
+        // One that was renamed with another before has the other name by now.
+        let name = names.iter().flatten().fold(name.clone(), |at, (a, b): &(String, String)| if *a == at { b.clone() } else { at });
+        let to = format!("New {}{n}", ["~{A}/", "", "z"][n % 3]);
+        let mut done = None;
+        match project.change("Rename a Net", |work| kicad::rename_net(work, settings, &name, None, &to).map(|r| done = Some(r))) {
+            Ok(_) => names.push(done.unwrap().nets),
+            Err(why) => not.push((name, why.to_string())),
+        }
+    }
+    for (path, file) in project.files().filter(|(p, f)| was[*p] != f.to_string()) {
+        std::fs::write(path, file.to_string()).unwrap();
+    }
+    println!("{}", serde_json::json!({"names": names, "not": not}));
+}
+
+/// Puts labels of every kind, shape and direction on the first sheet, and as many that were of another kind before. All
+/// labels that were there get another kind too.
+fn labels(settings: &Path) {
+    use kicad::{Label, Reach};
+    const KINDS: [(Reach, &[&str]); 4] = [
+        (Reach::Sheet, &[""]),
+        (Reach::All, &["input", "output", "bidirectional", "tri_state", "passive"]),
+        (Reach::Above, &["input", "output", "bidirectional", "tri_state", "passive"]),
+        (Reach::Class, &["round", "dot", "diamond", "rectangle"]),
+    ];
+    let path = settings.with_extension("kicad_sch");
+    let mut project = Project::default();
+    project.open(&path, File::read(Kind::Sheet, std::fs::read_to_string(&path).unwrap()).unwrap());
+    let is_label = |p: &str| ["label", "global_label", "hierarchical_label", "netclass_flag"].iter().any(|k| p.trim_start()[1..].starts_with(&format!("{k} ")));
+    let id_of = |p: &str| parse(p).unwrap().get("uuid").unwrap().atom(1).unwrap().value().into_owned();
+    let old: Vec<String> = project.file(&path).unwrap().pieces().iter().filter(|p| is_label(p)).map(|p| id_of(p)).collect();
+    let mut count = 0;
+    project
+        .change::<Refused>("Labels", |work| {
+            for (n, id) in old.iter().enumerate() {
+                let was = kicad::label_of(work.files().next().unwrap().1, id)?;
+                let to = KINDS.iter().map(|k| k.0).cycle().skip_while(|k| *k != was.reach).nth(1 + n % 3).unwrap();
+                // That of a bus stays one.
+                let text = if was.text.contains(['[', '{']) { was.text } else { format!("{} a/b", was.text) };
+                kicad::set_label(work, &path, id, &Label { reach: to, text, shape: String::new() })?;
+            }
+            for (from, _) in KINDS {
+                for (to, shapes) in KINDS {
+                    for (n, angle) in shapes.iter().flat_map(|s| [0.0, 90.0, 180.0, 270.0].map(|a| (s, a))) {
+                        count += 1;
+                        let id = format!("{count:08x}-0000-4000-8000-00000000abcd");
+                        let text = kicad::new_label(&Label { reach: from, text: "~{A}/B C".into(), shape: String::new() }, 1.27, &id)?;
+                        let steps = [Step::Turn { about: [0.0, 0.0], by: angle }, Step::Move([25.4 + 12.7 * (count % 30) as f64, 254.0 + 12.7 * (count / 30) as f64])];
+                        act(work, &path, &[Act::Add { pieces: vec![text] }, Act::Place { ids: vec![id.clone()], steps: steps.into() }])?;
+                        kicad::set_label(work, &path, &id, &Label { reach: to, text: format!("N{count}"), shape: n.to_string() })?;
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    std::fs::write(&path, project.file(&path).unwrap().to_string()).unwrap();
+    println!("{}", serde_json::json!([old.len(), count]));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match &*args[1] {
@@ -647,6 +756,10 @@ fn main() {
         "--packages" => return packages(&args[2]),
         "--project" => return project(Path::new(&args[2]), &serde_json::from_str::<Vec<Value>>(&std::fs::read_to_string(&args[3]).unwrap()).unwrap()),
         "--anew" => return anew(Path::new(&args[2]), Path::new(&args[3])),
+        "--rename" => return rename(Path::new(&args[2]), args[3].parse().unwrap()),
+        "--label" => return println!("{}", label(&args[2], &args[3], &args[4])),
+        "--labels" => return labels(Path::new(&args[2])),
+        "--nets" => return say_nets(Path::new(&args[2])),
         "--update" => return update(&serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap()),
         _ => {}
     }

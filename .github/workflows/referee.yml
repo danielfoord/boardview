@@ -12,6 +12,9 @@ on:
       - src/acts.ts
       - src/drawer.ts
       - src/follow.ts
+      - src/kiviewer/connectivity.js
+      - src/kiviewer/schematic.js
+      - src/labels.ts
       - src/mover.ts
       - src/wires.ts
       - .github/workflows/referee.yml
@@ -47,6 +50,7 @@ jobs:
         with:
           node-version: 24
       - name: Draw wires
+        timeout-minutes: 10
         run: node scripts/wires.mjs src-tauri/target/release/examples/referee "$RUNNER_TEMP/wires"
       # Only the demos of KiCad's repository. They aren't part of BoardView, so they aren't in ours.
       - name: Get KiCad's demos

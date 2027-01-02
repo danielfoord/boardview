@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { isLine, type Line, type Spot, Wiring, wiringOf } from "./follow.ts";
 import { openProject } from "./project.ts";
 import type { Piece, Point } from "./types.ts";
-import { arrives, BENDS, clash, crossAt, crossesFor, drawn, groupsByName, unused, wayTo } from "./wires.ts";
+import { arrives, BENDS, clash, crossAt, crossesFor, drawn, freeSide, groupsByName, unused, wayTo } from "./wires.ts";
 
 const { sheets } = await openProject(fileURLToPath(new URL("../examples/night-light/night-light.kicad_pro", import.meta.url)), (p) => readFile(p));
 
@@ -146,4 +146,16 @@ test("whatever is drawn on a sheet, what is connected is what the drawing shows"
       }
     }
   }
+});
+
+test("a label turns to the side where nothing is yet", () => {
+  const free = (...all: string[]) => freeSide(sheet(...all), [0, 0]);
+  assert.deepEqual([free("wire -9,0 0,0"), free("wire 0,0 9,0"), free("wire 0,0 0,9"), free("wire 0,0 0,-9")], [0, 180, 90, 270]);
+  assert.equal(free("wire -9,0 9,0"), 90, "on the middle of a wire it stands on it");
+  assert.equal(free("wire 0,-9 0,9"), 0);
+  assert.equal(free("wire -9,0 0,0", "wire 0,0 9,0", "wire 0,-9 0,0"), 270);
+  assert.deepEqual([free("wire 5,5 9,9"), free("wire -9,0 9,0", "wire 0,-9 0,9")], [null, null]);
+  // A pin points away from its part.
+  const wiring = wiringOf(sheets[0]!), pins = [...wiring.things].filter((t): t is Spot => !isLine(t) && t.kind === "pin" && !wiring.at(t.at).ends.length);
+  assert.ok(pins.every((p) => freeSide(wiring, p.at) !== null));
 });

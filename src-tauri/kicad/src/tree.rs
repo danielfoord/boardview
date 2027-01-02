@@ -130,7 +130,7 @@ fn old_page(files: &HashMap<&Path, &File>, path: &str) -> Option<String> {
 }
 
 /// What is written at the sheet where it is on another one.
-fn title(piece: &str) -> String {
+pub(crate) fn title(piece: &str) -> String {
     fields(piece).into_iter().find(|(n, _)| matches!(n.as_str(), "Sheetname" | "Sheet name")).map(|(_, v)| v).unwrap_or_default()
 }
 

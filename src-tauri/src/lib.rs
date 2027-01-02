@@ -12,6 +12,7 @@ mod link;
 mod lock;
 #[cfg(target_os = "macos")]
 mod menu;
+mod nets;
 mod parts;
 mod places;
 mod renew;
@@ -230,6 +231,13 @@ pub fn run() {
             sheets::remove_sheet,
             sheets::page_settings,
             sheets::set_pages,
+            nets::net_names,
+            nets::net_at,
+            nets::preview_rename,
+            nets::rename_net,
+            nets::new_label,
+            nets::label_of,
+            nets::set_label,
             edit::undo,
             edit::redo,
             edit::edit_anyway,

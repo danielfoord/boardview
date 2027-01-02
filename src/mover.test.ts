@@ -5,13 +5,14 @@ import { readFile } from "node:fs/promises";
 import { beforeEach, mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Act } from "./acts.ts";
-import { cornerAt, wiringOf } from "./follow.ts";
+import { cornerAt, isLine, wiringOf } from "./follow.ts";
 import { type Copy, type Desk, type Drawing, Mover, type Next, NUDGED } from "./mover.ts";
 import type { Pointer } from "./pane.ts";
 import { openProject } from "./project.ts";
 import { thing } from "./select.ts";
 import { type Step, through } from "./steps.ts";
 import type { Doc, Piece, Point, Selection } from "./types.ts";
+import { freeSide } from "./wires.ts";
 
 // Pictures are put together, but nobody looks at them.
 Object.assign(globalThis, { Path2D: class { constructor() { return new Proxy({}, { get: () => () => {} }); } } });
@@ -423,4 +424,34 @@ test("a corner of a wire can be dragged, and is one edit", async () => {
   hold(corner, wire)!.cancel();
   const onBoard = new Window(board);
   assert.equal(new Mover(onBoard).draggingCorner(onBoard.pane, at(0, 0), wire), null);
+});
+
+/** Places where a wire ends, by the side on which there is room. */
+const free = new Map([...wiringOf(sheet).things].filter(isLine).flatMap((l) => l.ends).map((p): [number, Point] => [freeSide(wiringOf(sheet), p) ?? -1, p]));
+const label = [...sheet.pieces.values()].find((p) => p.kind === "label")!;
+/** How far each that was placed was turned. */
+const turnsOf = (w: Window) => w.did.map((d) => d.acts.flatMap((a) => ("paste" in a ? a.paste.steps : [])).reduce((sum, s) => sum + ("turn" in s ? s.turn.by : 0), 0));
+async function labelling(more: Partial<Copy>) {
+  const window = new Window(), copies = () => [window.copy({ ...label, angle: 0 }, undefined, more)], mover = new Mover<string, View>(window);
+  await mover.hold(window.pane, copies(), null, "Place", async () => copies());
+  return { window, mover, click: async (p: Point) => (mover.putDown(window.pane, at(...p)), await soon()) };
+}
+
+test("a label turns away from the wire that it is put on, and a turn by hand stays", async () => {
+  const sides = [180, 0, 90, 270].filter((s) => free.has(s)), { window, mover, click } = await labelling({ faces: true });
+  assert.ok(sides.length >= 2, `${[...free.keys()]}`);
+  for (const s of sides) await click(free.get(s)!);
+  assert.deepEqual(turnsOf(window), sides);
+  // Where nothing is it stays as it was.
+  await click([20.32, 20.32]);
+  assert.equal(turnsOf(window).at(-1), sides.at(-1));
+  await mover.turn(90);
+  for (const s of sides) await click(free.get(s)!);
+  assert.deepEqual(turnsOf(window).slice(-sides.length), sides.map(() => sides.at(-1)! + 90), "the user wants it like that");
+});
+
+test("what faces nothing hangs as it is", async () => {
+  const { window, click } = await labelling({});
+  for (const p of free.values()) await click(p);
+  assert.deepEqual(new Set(turnsOf(window)), new Set([0]));
 });
