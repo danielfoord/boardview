@@ -12,9 +12,9 @@ import { page, type Tab } from "./shown.ts";
 let apply = async (_tab: Tab, _file: string, _id: string, _to: Label): Promise<string> => "";
 export const onLabelChange = (then: typeof apply): void => void (apply = then);
 
-/** They come a moment later. */
-export function labelFields(tab: Tab, piece: Piece, file: string, rename: () => void): HTMLElement {
-  const host = el("div", { class: "fields" });
+/** They come a moment later, in the place of `said`, which stays if it can only be looked at. */
+export function labelFields(tab: Tab, piece: Piece, file: string, said: HTMLElement, rename: () => void): HTMLElement {
+  const host = el("div", { class: "fields" }, said);
   const fill = async () => {
     let label: Label;
     try {

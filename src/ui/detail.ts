@@ -99,8 +99,9 @@ export function showDetail(to: Ways): void {
   if (type === "item" && piece?.kind !== "sheet") {
     if (!piece || !doc) return side.replaceChildren(head("No longer there", ""));
     const on = piece.items.find((i) => i.net)?.net;
-    const label = /label$|^netclass_flag$/.test(piece.kind), own = label ? [labelFields(shown, piece, doc.file, () => rename())] : on && doc.schematic ? renames() : [];
-    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...factsAbout(piece, doc)]), ...own);
+    const label = /label$|^netclass_flag$/.test(piece.kind), about = factsAbout(piece, doc), isText = ([name]: (typeof about)[number]) => label && name === "Text";
+    const own = label ? [labelFields(shown, piece, doc.file, facts(about.filter(isText)), () => rename())] : on && doc.schematic ? renames() : [];
+    side.replaceChildren(head(nameOf(piece), doc.title), facts([["Net", on ? net(on) : undefined], ...placeOf(home!, [piece]), ...about.filter((a) => !isText(a))]), ...own);
     return;
   }
   if (type === "item") {

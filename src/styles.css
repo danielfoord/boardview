@@ -307,6 +307,10 @@ select.value:hover { background: var(--hover); border-color: var(--hover-line); 
 .facts dd input[aria-invalid] { border-color: var(--select); }
 .facts dd input[aria-invalid] + .muted { color: var(--select); }
 .pins { padding: 0 12px; }
+.fields { padding: 0 12px 12px; }
+.fields .prop :is(input, select) { min-width: 0; }
+.fields .facts { padding: 0; }
+.fields > button { margin-top: 8px; }
 .pins li { display: flex; gap: 12px; min-height: 22px; align-items: center; }
 .pins li > :first-child { flex: 0 0 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
 ul.plain li > :first-child { flex: auto; color: var(--accent); }
@@ -347,7 +351,7 @@ button.update { color: var(--accent); }
 .offers li .muted { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: 12px; text-align: right; text-overflow: ellipsis; }
 .offers li[aria-selected="true"] { color: var(--on-text); background: var(--on); }
 .offers li[aria-selected="true"] .muted { color: inherit; opacity: .75; }
-.rename-net .told { height: min(300px, 40vh); margin-top: 4px; overflow: auto; overscroll-behavior: contain; }
+.rename-net .told { height: min(230px, 40vh); margin-top: 4px; overflow: auto; overscroll-behavior: contain; }
 .rename-net .told h3 { margin: 12px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .rename-net .told ul { margin: 0; padding: 0; list-style: none; }
 .rename-net .told li { padding: 2px 0; overflow-wrap: anywhere; }
@@ -456,11 +460,12 @@ button.update { color: var(--accent); }
 .editor .checks:empty { display: none; }
 .editor :is(.props, .checks) h3 { margin: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .editor .props > button.primary { width: 100%; margin-top: 12px; text-align: center; justify-content: center; }
-.editor .prop { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 5px 0; }
-.editor .prop > span:first-child { color: var(--muted); font-size: 12px; }
+:is(.editor, .fields) .prop { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 5px 0; }
+.fields .prop { grid-template-columns: 70px 1fr; }
+:is(.editor, .fields) .prop > span:first-child { color: var(--muted); font-size: 12px; }
 .editor .prop.check { display: flex; align-items: flex-start; }
 .editor .prop.check > span { color: var(--text); font-size: 13px; }
-.editor :is(.prop, .pin-table, .saving) :is(input:not([type="checkbox"]), select) { height: 25px; padding: 0 7px; }
+:is(.editor, .fields) :is(.prop, .pin-table, .saving) :is(input:not([type="checkbox"]), select) { height: 25px; padding: 0 7px; }
 .editor select { min-width: 0; width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
 .editor textarea { width: 100%; padding: 5px 7px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); resize: vertical; }
 .editor :is(select, textarea):focus { outline: none; border-color: var(--accent); }
