@@ -47,6 +47,10 @@ fn row(name: &str) -> Option<Vec<String>> {
     let open = name.rfind('[')?;
     let (before, rest) = (&name[..open], &name[open + 1..]);
     let (range, after) = rest.split_once(']')?;
+    // The two sides of a pair can come after it, and the end of a line above the name.
+    if !after.chars().all(|c| "+-PN}".contains(c)) {
+        return None;
+    }
     let (a, b) = range.split_once("..")?;
     let number = |t: &str| t.parse::<u32>().ok().filter(|_| t.bytes().all(|b| b.is_ascii_digit()));
     let (a, b) = (number(a)?, number(b)?);
@@ -56,14 +60,17 @@ fn row(name: &str) -> Option<Vec<String>> {
     Some((a.min(b)..=a.max(b)).map(|n| format!("{before}{n}{after}")).collect())
 }
 
-/// What is before the brackets, and what is in them. Those after `~`, `_` and `^` only say how the text looks.
+/// `{slash}` is how KiCad writes the sign `/`, and so on.
+const SIGNS: [&str; 11] = ["slash", "backslash", "lt", "gt", "colon", "dblquote", "space", "tab", "return", "brace", "bar"];
+
+/// What is before the brackets, and what is in them. What comes after them says nothing. Brackets after `~`, `_` and `^` only say how the text looks.
 fn group(name: &str) -> Option<(&str, &str)> {
     let (mut deep, mut looks, mut open) = (0, 0, None);
     for (at, c) in name.char_indices() {
         match c {
             '{' => {
                 if open.is_none() {
-                    if name[..at].ends_with(['~', '_', '^', '$']) {
+                    if name[..at].ends_with(['~', '_', '^', '$']) || SIGNS.iter().any(|s| name[at + 1..].strip_prefix(s).is_some_and(|r| r.starts_with('}'))) {
                         looks += 1;
                     } else if looks == 0 {
                         open = Some(at);
@@ -74,7 +81,7 @@ fn group(name: &str) -> Option<(&str, &str)> {
             '}' => {
                 deep -= 1;
                 if let Some(open) = open.filter(|_| deep == 0) {
-                    return (at + 1 == name.len()).then_some((&name[..open], &name[open + 1..at]));
+                    return Some((&name[..open], &name[open + 1..at]));
                 }
                 looks = if open.is_none() { 0 } else { looks };
             }
@@ -103,6 +110,10 @@ mod tests {
         assert_eq!(of("D[0..3]").as_deref(), Some("D0 D1 D2 D3"));
         assert_eq!(of("A[10..8]").as_deref(), Some("A8 A9 A10"));
         assert_eq!(of("P[1..2]+").as_deref(), Some("P1+ P2+"));
+        assert_eq!(of("D{slash}E[0..1]").as_deref(), Some("D{slash}E0 D{slash}E1"));
+        assert_eq!(of("A{slash}B{X}").as_deref(), Some("A{slash}B.X"));
+        assert_eq!(of("~{CS[0..1]}").as_deref(), Some("~{CS0} ~{CS1}"));
+        assert_eq!(of("USB{DP DM}_2").as_deref(), Some("USB.DP USB.DM"));
         assert_eq!(of("USB{DP DM}").as_deref(), Some("USB.DP USB.DM"));
         assert_eq!(of("I2C{SCL, SDA}").as_deref(), Some("I2C.SCL I2C.SDA"));
         assert_eq!(of("ANALOG{A[0..2]}").as_deref(), Some("ANALOG.A0 ANALOG.A1 ANALOG.A2"));
@@ -119,7 +130,24 @@ mod tests {
 
     #[test]
     fn names_that_only_look_like_one_are_none() {
-        for name in ["VIN", "~{RESET}", "TX_{2}+", "+V_{ADJ}", "D[0]", "D[a..b]", "[0..3]", "D[0..3", "A{B}C", "${NAME}", "D[0..99999999]", "A {B C}", "}{"] {
+        for name in [
+            "VIN",
+            "SDA{slash}MOSI",
+            "~{RESET}",
+            "TX_{2}+",
+            "+V_{ADJ}",
+            "D[0]",
+            "D[a..b]",
+            "[0..3]",
+            "D[0..3",
+            "D[0..3]_N",
+            "D[0..3]2",
+            "D[0..3] a",
+            "${NAME}",
+            "D[0..99999999]",
+            "A {B C}",
+            "}{",
+        ] {
             assert_eq!(members(name, &Aliases::new()), None, "{name}");
         }
     }

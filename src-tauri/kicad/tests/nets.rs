@@ -99,6 +99,46 @@ fn the_members_of_a_bus_go_to_another_sheet_by_their_place() {
     assert_eq!(pins(&all).into_iter().collect::<Vec<_>>(), [("/A11".to_string(), "P1 P2".to_string())]);
 }
 
+/// Two sheets, each with a bus `D[0..1]` of two pins, `A0 A1` and `B0 B1`. On the first sheet each bus is by itself, and only
+/// has its name from the pin of its sheet.
+fn two_buses(more: impl Fn(Draw) -> Draw) -> String {
+    let inside = |place, a: &str, b: &str| {
+        let bus = Draw::used(&[place]).bus([0., 0.], [0., 50.]).above("D[0..1]", [0., 0.]);
+        bus.pin(a, [20., 0.]).label("D0", [20., 0.]).pin(b, [20., 9.]).label("D1", [20., 9.])
+    };
+    let top = Draw::first().sheet(A, "A", "a.kicad_sch", [50., 0.], &["D[0..1]"]).bus([50., 0.], [30., 0.]);
+    let top = top.sheet(B, "B", "b.kicad_sch", [50., 100.], &["D[0..1]"]).bus([50., 100.], [30., 100.]);
+    let all = project("{}", &[("lamp.kicad_sch", more(top)), ("a.kicad_sch", inside(LEFT, "A0", "A1")), ("b.kicad_sch", inside(RIGHT, "B0", "B1"))]);
+    pins(&all).into_iter().map(|(n, p)| format!("{n}: {p}")).collect::<Vec<_>>().join(", ")
+}
+
+#[test]
+fn a_bus_without_a_label_joins_what_is_called_like_its_members() {
+    assert_eq!(two_buses(|d| d), "/A/D0: A0, /A/D1: A1, /B/D0: B0, /B/D1: B1");
+    // It is called as in the sheet then.
+    assert_eq!(two_buses(|d| d.pin("P1", [0., 0.]).label("D0", [0., 0.])), "/A/D0: A0 B0 P1, /A/D1: A1, /B/D1: B1");
+    assert_eq!(two_buses(|d| d.pin("P1", [0., 0.]).global("D0", [0., 0.])), "/A/D1: A1, /B/D1: B1, D0: A0 B0 P1");
+    assert_eq!(two_buses(|d| d.label("D[0..1]", [30., 0.])), "/B/D0: A0 B0, /B/D1: A1 B1");
+    assert_eq!(two_buses(|d| d.label("D[0..1]", [30., 0.]).label("D[0..1]", [30., 100.])), "/D0: A0 B0, /D1: A1 B1");
+    // With a label it is called after that alone, also if that is no name of a bus.
+    assert_eq!(two_buses(|d| d.label("Q[0..1]", [30., 0.]).pin("P1", [0., 0.]).label("D1", [0., 0.])), "/B/D0: B0, /B/D1: B1 P1, /Q0: A0, /Q1: A1");
+    assert_eq!(two_buses(|d| d.label("X", [40., 0.]).label("X", [40., 100.]).pin("P1", [0., 0.]).label("D1", [0., 0.])), "/A/D0: A0, /A/D1: A1, /B/D0: B0, /B/D1: B1, /D1: P1");
+}
+
+#[test]
+fn a_bus_for_the_whole_project_is_called_so_unless_another_one_on_the_sheet_is_not() {
+    assert_eq!(two_buses(|d| d.global("D[0..1]", [30., 0.])), "/B/D0: B0, /B/D1: B1, D0: A0, D1: A1");
+    assert_eq!(two_buses(|d| d.global("D[0..1]", [30., 0.]).label("D[0..1]", [40., 0.])), "/B/D0: B0, /B/D1: B1, D0: A0, D1: A1");
+    assert_eq!(two_buses(|d| d.global("D[0..1]", [30., 0.]).label("D[0..1]", [30., 100.])), "D0: A0 B0, D1: A1 B1");
+    assert_eq!(two_buses(|d| d.global("D[0..1]", [30., 0.]).label("D[0..3]", [30., 100.])), "/D0: A0 B0, /D1: A1 B1");
+    assert_eq!(two_buses(|d| d.global("D[0..1]", [30., 0.]).label("D[0..3]", [40., 0.]).label("X", [30., 100.])), "/B/D0: B0, /B/D1: B1, D0: A0, D1: A1");
+}
+
+#[test]
+fn a_group_and_a_row_have_the_same_members_by_their_names() {
+    assert_eq!(two_buses(|d| d.label("G{D1 D0 X}", [30., 0.])), "/B/D0: B0, /B/D1: B1, /G.D0: A0, /G.D1: A1");
+}
+
 #[test]
 fn a_group_has_its_members_from_the_projects_settings() {
     let top = Draw::first().bus([0., 0.], [0., 50.]).label("PORT{USB}", [0., 0.]).pin("P1", [20., 0.]).label("PORT.DP", [20., 0.]).pin("P2", [20., 9.]).label("DP", [20., 9.]);

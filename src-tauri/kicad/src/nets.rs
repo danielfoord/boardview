@@ -17,7 +17,7 @@ use crate::sexpr::{List, parse};
 use crate::sheets::text_of;
 use crate::tree::{Sheet, title, tree};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// What gives a net its name, the strongest last.
@@ -330,6 +330,33 @@ impl Symbol<'_> {
 /// A name that a net can have from a pin. Those without the number of the pin are better.
 type FromPin = (bool, String);
 
+/// How strong a name is. The first sheet comes before those below it, and then the first in the alphabet.
+type Best = (Says, std::cmp::Reverse<usize>, std::cmp::Reverse<String>);
+
+/// A member of a bus, as the pin of a sheet calls it.
+struct OnlyPin {
+    sheet: usize,
+    bus: usize,
+    name: String,
+    slot: usize,
+}
+
+/// A label on a bus.
+struct OnBus {
+    sheet: usize,
+    bus: usize,
+    text: String,
+    kind: Says,
+}
+/// What a label on a bus calls one of its members.
+struct Member {
+    sheet: usize,
+    bus: usize,
+    name: String,
+    slot: usize,
+    kind: Says,
+}
+
 #[derive(Default)]
 struct All {
     aliases: Aliases,
@@ -345,12 +372,14 @@ struct All {
     lines: Vec<(usize, String, String)>,
     pins: Vec<(usize, FromPin, String, Vec<String>, String)>,
     crossed: Vec<usize>,
-    /// From a wire to a bus.
-    entries: Vec<(usize, usize)>,
     /// The members of a bus that has its name from the pin of a sheet.
-    only_pins: Vec<(usize, String, usize)>,
+    only_pins: Vec<OnlyPin>,
+    /// Buses with a label on them, also with one that is no name of a bus.
+    labelled: Vec<OnBus>,
+    /// The members of rows, each with a node of the bus and what it is called.
+    rows: Vec<(usize, usize, String)>,
     /// Members of a bus have a name too, and no place of their own.
-    named: Vec<(usize, usize, Says, String)>,
+    named: Vec<Member>,
 }
 
 impl All {
@@ -440,6 +469,10 @@ impl All {
             if l.kind == Says::Above {
                 self.above.entry((n, l.text.clone())).or_default().push(node);
             }
+            if bus.is_some() || drawn.lines.iter().any(|b| b.bus && (b.ends.map(near).contains(&near(l.at)) || inside(l.at, b.ends))) {
+                let bus = on.at(self, l.at, true);
+                self.labelled.push(OnBus { sheet: n, bus, text: l.text.clone(), kind: l.kind });
+            }
             if let Some(members) = bus {
                 self.carries(n, node, members, Some(l.kind));
             } else {
@@ -461,12 +494,6 @@ impl All {
             let node = on.at(self, *p, false);
             self.crossed.push(node);
         }
-        for [a, b] in &drawn.entries {
-            for (wire, bus) in [(a, b), (b, a)] {
-                let ends = (on.at(self, *wire, false), on.at(self, *bus, true));
-                self.entries.push(ends);
-            }
-        }
     }
 
     /// Joins a node with everything that has the same name.
@@ -483,9 +510,13 @@ impl All {
     /// The members of a bus. Without a kind they have no names on this sheet.
     fn carries(&mut self, sheet: usize, node: usize, members: Vec<(Key, String)>, kind: Option<Says>) {
         for (key, name) in members {
+            let is_row = matches!(key, Key::Place(_));
             let slot = self.slot(node, key);
+            if is_row {
+                self.rows.push((node, slot, name.clone()));
+            }
             let Some(kind) = kind else {
-                self.only_pins.push((node, name, slot));
+                self.only_pins.push(OnlyPin { sheet, bus: node, name, slot });
                 continue;
             };
             let here = self.called(sheet, &name);
@@ -494,7 +525,7 @@ impl All {
                 let all = self.everywhere(&name);
                 self.join(slot, all);
             }
-            self.named.push((slot, sheet, kind, name));
+            self.named.push(Member { sheet, bus: node, name, slot, kind });
         }
     }
     fn slot(&mut self, node: usize, key: Key) -> usize {
@@ -535,49 +566,84 @@ impl All {
                 None => drop(of_bus.insert((root, key), slot)),
             }
         }
-        // Such a bus has a member that is called like a wire only if the wire goes into it.
-        let mut by_bus: HashMap<usize, Vec<(String, usize)>> = HashMap::new();
-        for (node, name, slot) in std::mem::take(&mut self.only_pins) {
-            by_bus.entry(self.root(node)).or_default().push((name, slot));
-        }
-        let mut texts: HashMap<usize, Vec<String>> = HashMap::new();
-        for n in 0..self.said.len() {
-            let (node, _, said) = &self.said[n];
-            let (node, text) = (*node, said.text.clone());
-            texts.entry(self.root(node)).or_default().push(text);
-        }
-        for (wire, bus) in std::mem::take(&mut self.entries) {
-            let (wire, bus) = (self.root(wire), self.root(bus));
-            let (Some(called), Some(members)) = (texts.get(&wire), by_bus.get(&bus)) else { continue };
-            for (_, slot) in members.iter().filter(|(name, _)| called.contains(name)) {
-                self.join(wire, *slot);
+        // A row and a group have the same members by their names.
+        for (node, slot, name) in std::mem::take(&mut self.rows) {
+            if let Some(other) = of_bus.get(&(self.root(node), Key::Name(name))) {
+                self.join(slot, *other);
             }
         }
-        type Best = (Says, std::cmp::Reverse<usize>, std::cmp::Reverse<String>);
+        let depth = |n: usize| names[n].matches('/').count();
+        let full = |kind: Says, sheet: usize, text: &str| if kind >= Says::Power { text.to_string() } else { format!("{}{text}", names[sheet]) };
+        let strong = |kind: Says, sheet: usize, name: String| (kind, std::cmp::Reverse(depth(sheet)), std::cmp::Reverse(name));
+        // A bus without a label is called as in the sheet that it goes to. What has the name of a member on this sheet is
+        // joined with that, and is called so too.
+        let labels = std::mem::take(&mut self.labelled);
+        let mut kinds: HashMap<(usize, &str), Says> = HashMap::new();
+        for l in &labels {
+            let kind = kinds.entry((l.sheet, &l.text)).or_insert(l.kind);
+            *kind = l.kind.max(*kind);
+        }
+        // Whether a bus has a name that counts everywhere, or is called like one that has.
+        let mut labelled: HashMap<usize, bool> = HashMap::new();
+        for l in &labels {
+            *labelled.entry(self.root(l.bus)).or_default() |= kinds[&(l.sheet, &*l.text)] == Says::Global;
+        }
+        let mut below: HashMap<usize, Best> = HashMap::new();
+        let (mut own, mut everywhere) = (HashSet::new(), HashSet::new());
+        for n in 0..self.named.len() {
+            let Member { sheet, bus, name, slot, kind } = &self.named[n];
+            let (bus, slot, here, name) = (*bus, *slot, (*sheet, name.clone()), strong(*kind, *sheet, full(*kind, *sheet, name)));
+            let is_everywhere = labelled[&self.root(bus)];
+            if is_everywhere { &mut everywhere } else { &mut own }.insert(here);
+            let root = self.root(slot);
+            if below.get(&root).is_none_or(|b| *b < name) {
+                below.insert(root, name);
+            }
+        }
+        let mut leads: Vec<(usize, Best)> = Vec::new();
+        for pin in std::mem::take(&mut self.only_pins) {
+            let here = (pin.sheet, pin.name);
+            if labelled.contains_key(&self.root(pin.bus)) || everywhere.contains(&here) && !own.contains(&here) {
+                continue;
+            }
+            if let Some(same) = self.local.get(&here).copied() {
+                let name = below.get(&self.root(pin.slot)).cloned();
+                leads.extend(name.map(|name| (pin.slot, name)));
+                self.join(pin.slot, same);
+            }
+        }
         #[derive(Default)]
         struct Made {
             net: Net,
             best: Option<Best>,
             /// What it is called in a bus. That comes before the labels for a sheet on its wires.
             from_bus: Option<Best>,
+            /// The same, from the sheet that a bus without a label goes to. That comes before both.
+            lead: Option<Best>,
             from_pin: Option<FromPin>,
             single: Option<String>,
             crossed: bool,
         }
         let mut made: BTreeMap<usize, Made> = BTreeMap::new();
-        let depth = |n: usize| names[n].matches('/').count();
-        let full = |kind: Says, sheet: usize, text: &str| if kind >= Says::Power { text.to_string() } else { format!("{}{text}", names[sheet]) };
         for (node, sheet, said) in std::mem::take(&mut self.said) {
             let to = made.entry(self.root(node)).or_default();
-            to.best = to.best.take().max(Some((said.kind, std::cmp::Reverse(depth(sheet)), std::cmp::Reverse(said.net.clone()))));
+            to.best = to.best.take().max(Some(strong(said.kind, sheet, said.net.clone())));
             to.net.said.insert(said);
         }
         for (node, place, id) in std::mem::take(&mut self.lines) {
             made.entry(self.root(node)).or_default().net.lines.insert((place, id));
         }
-        for (node, sheet, kind, text) in std::mem::take(&mut self.named) {
+        for Member { sheet, name, slot, kind, .. } in std::mem::take(&mut self.named) {
+            let to = made.entry(self.root(slot)).or_default();
+            let (name, here) = (full(kind, sheet, &name), (sheet, name));
+            // Of two buses on a sheet that one counts that is only for the sheet.
+            if kind < Says::Global || !own.contains(&here) {
+                to.from_bus = to.from_bus.take().max(Some(strong(kind, sheet, name)));
+            }
+        }
+        for (node, name) in leads {
             let to = made.entry(self.root(node)).or_default();
-            to.from_bus = to.from_bus.take().max(Some((kind, std::cmp::Reverse(depth(sheet)), std::cmp::Reverse(full(kind, sheet, &text)))));
+            to.lead = to.lead.take().max(Some(name));
         }
         for (node, short, long, numbers, reference) in std::mem::take(&mut self.pins) {
             let to = made.entry(self.root(node)).or_default();
@@ -593,8 +659,8 @@ impl All {
         let mut all: Vec<Net> = made
             .into_values()
             .filter(|m| m.best.is_some() || m.from_bus.is_some() || !m.net.pins.is_empty())
-            .map(|Made { mut net, best, from_bus, from_pin, single, crossed }| {
-                let best = if best.as_ref().is_some_and(|b| b.0 > Says::Label) { best } else { from_bus.or(best) };
+            .map(|Made { mut net, best, from_bus, lead, from_pin, single, crossed }| {
+                let best = if best.as_ref().is_some_and(|b| b.0 > Says::Label) { best } else { lead.or(from_bus).or(best) };
                 net.name = match (best, single, from_pin) {
                     (Some((.., name)), ..) => name.0,
                     (_, Some(single), _) => format!("unconnected-({single})"),

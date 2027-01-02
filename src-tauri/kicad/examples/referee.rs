@@ -725,7 +725,9 @@ fn labels(settings: &Path) {
             for (n, id) in old.iter().enumerate() {
                 let was = kicad::label_of(work.files().next().unwrap().1, id)?;
                 let to = KINDS.iter().map(|k| k.0).cycle().skip_while(|k| *k != was.reach).nth(1 + n % 3).unwrap();
-                kicad::set_label(work, &path, id, &Label { reach: to, text: format!("{} a/b", was.text), shape: String::new() })?;
+                // That of a bus stays one.
+                let text = if was.text.contains(['[', '{']) { was.text } else { format!("{} a/b", was.text) };
+                kicad::set_label(work, &path, id, &Label { reach: to, text, shape: String::new() })?;
             }
             for (from, _) in KINDS {
                 for (to, shapes) in KINDS {
